@@ -76,7 +76,7 @@ commands!(
 
 gpui::actions!(
     n2n,
-    [About, Quit, Hide, HideOthers, ShowAll, Minimize, Zoom]
+    [About, Quit, Hide, HideOthers, ShowAll, Minimize, Zoom, Tip]
 );
 
 /// Handle the commands that act on the whole application. Call once at startup.
@@ -198,6 +198,21 @@ pub(crate) fn install(shortcuts: &Shortcuts, cx: &mut App) {
         Menu::new(tr!("窗口", "Window")).items([
             MenuItem::action(tr!("最小化", "Minimize"), Minimize),
             MenuItem::action(tr!("缩放", "Zoom"), Zoom),
+        ]),
+        // Mouse gestures from the title-bar Help menu. Nothing handles Tip, so they show as
+        // disabled notes.
+        Menu::new(tr!("帮助", "Help")).items([
+            MenuItem::action(
+                tr!("调整列顺序：拖动顶部标签", "Reorder Columns: Drag a Tab"),
+                Tip,
+            ),
+            MenuItem::action(
+                tr!(
+                    "关闭终端：中键点击标签",
+                    "Close Terminal: Middle-Click a Tab"
+                ),
+                Tip,
+            ),
         ]),
     ]);
 }
