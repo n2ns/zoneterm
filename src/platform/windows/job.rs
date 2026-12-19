@@ -15,10 +15,10 @@ use windows_sys::Win32::{
     },
 };
 
-pub(super) struct Job(OwnedHandle);
+pub(crate) struct Job(OwnedHandle);
 
 impl Job {
-    pub(super) fn new() -> io::Result<Self> {
+    pub(crate) fn new() -> io::Result<Self> {
         // Use an anonymous job with a non-inheritable handle. Children inherit membership only.
         let handle = unsafe { CreateJobObjectW(null(), null()) };
         if handle.is_null() {
@@ -70,12 +70,12 @@ impl Job {
             })
     }
 
-    pub(super) fn ensure_application() -> io::Result<()> {
+    pub(crate) fn ensure_application() -> io::Result<()> {
         Self::application().map(|_| ())
     }
 
     #[cfg(test)]
-    pub(super) fn active_processes() -> u32 {
+    pub(crate) fn active_processes() -> u32 {
         use windows_sys::Win32::System::JobObjects::{
             JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
             QueryInformationJobObject,
@@ -96,7 +96,7 @@ impl Job {
         info.ActiveProcesses
     }
 
-    pub(super) fn attach(&self, pty: &Pty) -> io::Result<()> {
+    pub(crate) fn attach(&self, pty: &Pty) -> io::Result<()> {
         // Borrow the PTY process handle. A name or reused PID could target another session.
         let process = pty.child_watcher().raw_handle();
         if let Err(error) = self.assign(process) {
@@ -105,4 +105,18 @@ impl Job {
         }
         Ok(())
     }
+}
+
+/// Handles open in this process, for leak tests.
+#[cfg(test)]
+pub(crate) fn process_handles() -> u32 {
+    use windows_sys::Win32::System::Threading::GetProcessHandleCount;
+    let mut count = 0;
+    // SAFETY: The current process pseudo-handle needs no close. The count stays writable
+    // throughout the call.
+    assert_ne!(
+        unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) },
+        0
+    );
+    count
 }

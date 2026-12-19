@@ -6,7 +6,7 @@ use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 
 /// The clipboard text, or an empty string when there is none.
-pub(super) fn text() -> String {
+pub(crate) fn text() -> String {
     // Another program may hold the clipboard for a moment.
     let mut opened = false;
     for _ in 0..10 {

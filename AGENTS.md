@@ -6,7 +6,7 @@ N2N is a native Windows terminal for independent WSL shells and AI CLIs. Build o
 
 | Area | Entry points | Constraint |
 | --- | --- | --- |
-| Terminal engine | `src/lib.rs`, `src/session.rs`, `src/host.rs` | Keep the engine independent of GPUI. Isolate Windows process ownership in `src/session/job.rs`. |
+| Terminal engine | `src/lib.rs`, `src/session.rs`, `src/host.rs` | Keep the engine independent of GPUI. Isolate Windows process ownership in `src/platform/windows/job.rs`. |
 | Tabs and panes | `src/tabs.rs`, `src/panes.rs`, `src/order.rs` | Use the tab ID for identity. Display numbers are reusable. Update pane membership, split ratios and zoom through `Panes`. |
 | Window and controls | `src/workspace.rs`, `src/workspace/`, `src/ui/` | Share workspace actions across menus, shortcuts and pointer handlers. Keep view construction in the UI layer. |
 | Rendering | `src/screen.rs`, `src/screen/`, `src/workspace/paint.rs` | Keep PTY dimensions, text metrics and the IME caret in sync. Preserve per-tab frame caching and coalesced updates. |
@@ -19,7 +19,7 @@ N2N is a native Windows terminal for independent WSL shells and AI CLIs. Build o
 - Keep process startup and blocking I/O off the GPUI thread. Release grid locks before expensive rendering. Closing a terminal must only reap its own processes.
 - Keep AI adapters local to each launch. Never infer a Codex thread from a directory or timestamp. Leave ambiguous IDs unset and clear stale bindings on exit. Manual titles take precedence.
 - Write documentation and code comments in English. Use `tr!` or `tr_fmt!` from `src/i18n.rs` for UI text, Chinese first and English second. System language defaults to English outside Chinese locales.
-- Keep platform code where [docs/macos.md](docs/macos.md#current-platform-ties) lists it. Add Windows API calls, `wsl.exe` commands, `/proc` reads and Bash-only shell code only to those files, or to the `host/`, `platform/` and `integration/` modules once they exist. Keep shared logic free of them.
+- Keep platform code where [docs/macos.md](docs/macos.md#current-platform-ties) lists it. Add Windows API calls, `wsl.exe` commands, `/proc` reads and Bash-only shell code only to those files, or to `host/`, `platform/` and `desktop/`, and later `integration/`. Keep shared logic free of them.
 - Define configurable actions in `src/shortcuts.rs` and encode terminal keys in `src/keys.rs`. Keep plain Tab available to the shell. Show shortcut hints only in the top menus, the sidebar layout menu and settings.
 
 ## Project skills

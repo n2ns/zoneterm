@@ -9,10 +9,10 @@ use windows_sys::Win32::{
     },
 };
 
-pub(super) struct Composition(std::num::NonZeroIsize);
+pub(crate) struct Composition(std::num::NonZeroIsize);
 
 impl Composition {
-    pub(super) fn begin(window: &gpui::Window) -> Option<Self> {
+    pub(crate) fn begin(window: &gpui::Window) -> Option<Self> {
         let RawWindowHandle::Win32(raw) = HasWindowHandle::window_handle(window).ok()?.as_raw()
         else {
             return None;
@@ -24,7 +24,7 @@ impl Composition {
         Some(Self(raw.hwnd))
     }
 
-    pub(super) fn ctrl_tab(&self) -> bool {
+    pub(crate) fn ctrl_tab(&self) -> bool {
         let mut flag = 0;
         // SAFETY: GetWindowSubclass writes the current window's flag to a local value.
         unsafe {
@@ -33,7 +33,7 @@ impl Composition {
         }
     }
 
-    pub(super) fn cancel(&self) {
+    pub(crate) fn cancel(&self) {
         // SAFETY: Only touch the composing window while it still has keyboard focus.
         // Borrow and release the input context on its UI thread.
         unsafe {

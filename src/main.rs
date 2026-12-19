@@ -3,6 +3,7 @@
 #[macro_use]
 extern crate n2n_terminal;
 
+mod desktop;
 mod glyph;
 mod history;
 mod inbox;

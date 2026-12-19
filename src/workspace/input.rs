@@ -17,7 +17,7 @@ enum Target {
 }
 
 #[cfg(windows)]
-mod native;
+use crate::desktop::ime as native;
 
 impl Workspace {
     // Pinyin can consume Ctrl+Tab's key-down but still deliver key-up.

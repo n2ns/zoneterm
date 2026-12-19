@@ -1,13 +1,13 @@
 # macOS support plan
 
-Status: phase 0 done. N2N currently builds and runs only on Windows, where every shell runs in WSL. On macOS, shells run on the local machine. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
+Status: phases 0 and 1 done. N2N currently builds and runs only on Windows, where every shell runs in WSL. On macOS, shells run on the local machine. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
 
 ## Current platform ties
 
 ### Process and PTY
 
 - `src/session.rs` starts each shell through `host::shell`, which on Windows runs `wsl.exe --distribution <distro> --cd <dir>`. Alacritty creates the ConPTY.
-- `src/session/job.rs` places each shell in a Windows job object, so closing a terminal reaps only its own processes.
+- `src/platform/windows/job.rs` places each shell in a Windows job object, so closing a terminal reaps only its own processes.
 - `vendor/conpty` bundles `conpty.dll` and `OpenConsole.exe`. `build.rs` copies them next to the executable and handles only x86_64 Windows.
 - The Alacritty patch makes several Windows-only changes, recorded in `vendor/alacritty_terminal/N2N.md`. These changes cover ConPTY handle ownership, IOCP draining and the 250 ms exit drain. Its grid, history, find and wide-character changes are platform independent. The VTE patch is platform independent.
 
@@ -29,14 +29,14 @@ Status: phase 0 done. N2N currently builds and runs only on Windows, where every
 
 | File | Windows dependency |
 | --- | --- |
-| `src/notifications.rs` | Tray balloon notifications and their click callback (`NIN_BALLOONUSERCLICK`) |
-| `src/placement.rs`, `src/main.rs` | Restore bounds and monitor placement through the native window handle |
-| `src/workspace/input.rs`, `src/workspace/input/native.rs` | IME composition cancel and the Ctrl+Tab modifier hook |
-| `src/session/clipboard.rs` | `CF_UNICODETEXT` read for OSC 52 |
-| `src/workspace/hibernate.rs` | `HeapOptimizeResources` after startup |
-| `src/i18n.rs` | `GetUserDefaultUILanguage` |
+| `src/notifications.rs`, `src/desktop/windows/notifications.rs` | Tray balloon notifications and their click callback (`NIN_BALLOONUSERCLICK`) |
+| `src/placement.rs`, `src/desktop/windows/placement.rs`, `src/main.rs` | Restore bounds and monitor placement through the native window handle |
+| `src/workspace/input.rs`, `src/desktop/windows/ime.rs` | IME composition cancel and the Ctrl+Tab modifier hook |
+| `src/platform/windows/clipboard.rs` | `CF_UNICODETEXT` read for OSC 52 |
+| `src/workspace/hibernate.rs`, `src/platform/windows/memory.rs` | `HeapOptimizeResources` after startup |
+| `src/i18n.rs`, `src/platform/windows/locale.rs` | `GetUserDefaultUILanguage` |
 | `src/settings.rs` | Configuration under `%APPDATA%\N2N Terminal` |
-| `src/workspace/sync.rs`, `src/workspace/sync/watch.rs` | Shared settings sync between instances through directory change notifications. It is already compiled only on Windows |
+| `src/workspace/sync.rs`, `src/platform/windows/watch.rs` | Shared settings sync between instances through directory change notifications. It is already compiled only on Windows |
 | `src/settings/fonts.rs` | Default faces Segoe UI, Cascadia Mono, Consolas and Microsoft YaHei UI |
 | `src/shortcuts.rs` | Default bindings use Ctrl |
 | `app.rc`, `assets/n2n-terminal.ico` | Windows icon and resources |
@@ -52,7 +52,7 @@ The scripts that N2N injects into the shell assume Linux and Bash:
 
 ### Tests
 
-- The window tests use Win32 `SendInput` and UI Automation.
+- The window tests use Win32 `SendInput` and UI Automation. `src/workspace/window_test/ime.rs` and `ime_stream.rs` call Win32 directly.
 - The session and live tests start `Ubuntu_26`.
 - Process cleanup tests count job object processes.
 
@@ -60,15 +60,19 @@ The scripts that N2N injects into the shell assume Linux and Bash:
 
 ```
 src/
-  host/          where shells run: launch command, default host, start directory,
+  host.rs        where shells run: launch command, default host, start directory,
                  background query, path conversion, folder listing
-    mod.rs       one set of functions used by the rest of the code
-    wsl.rs       Windows: today's wsl.rs plus wslpath and \\wsl$ handling
+  host/
+    wsl.rs       Windows: WSL commands, later also wslpath and \\wsl$ handling
     local.rs     macOS: the user's login shell, native paths, std::fs listing
-  platform/      operating system APIs outside the terminal engine
-    mod.rs
-    windows/     job, clipboard, notifications, placement, IME, locale, memory, config dir
-    macos/       process group, pasteboard, notifications, locale, config dir
+  platform.rs    engine crate: operating system services without GPUI
+  platform/
+    windows/     job, clipboard, locale, memory, file watch
+    macos/       process group, pasteboard, locale, config dir
+  desktop.rs     application crate: services bound to the GPUI window
+  desktop/
+    windows/     notifications, placement, IME
+    macos/       notifications, placement, IME
   integration/   scripts injected into the shell
     common/      signing, OSC reports, adapter logic shared by both systems
     proc_linux   reads /proc
@@ -80,9 +84,9 @@ Rules:
 
 1. Select each implementation at compile time with `#[cfg(target_os = …)]` and identical function signatures. One binary serves one system, so trait objects add nothing.
 2. Code outside `host/` names the shell host `host`, not `distro`. On Windows its value is the distribution name, so saved settings, history and layouts keep their keys.
-3. The engine (`src/lib.rs`, `src/session.rs`, `src/screen.rs`) stays independent of GPUI and reaches the system only through `host` and `platform`.
+3. The engine (the library crate rooted at `src/lib.rs`) stays independent of GPUI and reaches the system only through `host` and `platform`. The application reaches window-bound services through `desktop`.
 4. The GPUI views stay shared. Platform differences there are limited to default fonts, default shortcuts (Cmd on macOS, Option as Meta) and title bar style.
-5. No module outside `platform/windows` uses `windows-sys`, and no module outside `host/wsl.rs` calls `wsl.exe`.
+5. Only `platform/windows/`, `desktop/windows/` and the Windows window-test harness use `windows-sys`, and only `host/wsl.rs` calls `wsl.exe`. The library and the application share one `src` directory, so window-bound code cannot also be called `platform`.
 
 ## Open problems on macOS
 
@@ -100,7 +104,7 @@ These have not been tested on a Mac.
 | Phase | Work | Verification |
 | --- | --- | --- |
 | 0 (done) | Rename `distro` to the host name and move `src/wsl.rs` to `src/host/wsl.rs`. No change in behavior | On Windows: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, the window test and the live session suite |
-| 1 | Move every `windows-sys` use into `platform/windows/` | Same checks; `windows_sys` and `wsl.exe` appear only in the allowed modules |
+| 1 (done) | Move every `windows-sys` use into `platform/windows/` and `desktop/windows/` | Same checks; `windows_sys` and `wsl.exe` appear only in the allowed modules |
 | 2 | Build on macOS: `host/local.rs`, process group cleanup, macOS config dir | `cargo build` on a Mac; session tests pass against the local shell |
 | 3 | Shell integration: `proc_darwin` and zsh wrappers, Claude first, then Codex | Real Claude and Codex runs on a Mac: hooks load, status, session ID and restore |
 | 4 | Desktop integration: clipboard and OSC 52, notification click, IME, placement, language, fonts and shortcuts | Each checked in the running app on a Mac |

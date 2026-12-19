@@ -25,10 +25,10 @@ use async_channel::Sender;
 
 mod access;
 #[cfg(windows)]
-mod clipboard;
+use crate::platform::clipboard;
 pub mod find;
 #[cfg(windows)]
-mod job;
+use crate::platform::job;
 pub use access::{InputTarget, SessionIdentity};
 mod viewport;
 
@@ -1718,17 +1718,7 @@ mod tests {
     #[test]
     #[ignore = "requires Ubuntu_26 and --test-threads=1 for process-wide handle counts"]
     fn closing_terminals_releases_windows_handles() {
-        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
-        fn handles() -> u32 {
-            let mut count = 0;
-            // SAFETY: The current process pseudo-handle needs no close. The count stays writable
-            // throughout the call.
-            assert_ne!(
-                unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) },
-                0
-            );
-            count
-        }
+        let handles = job::process_handles;
         let cycle = || {
             let (session, rx) = test_session(WindowSize {
                 num_cols: 80,

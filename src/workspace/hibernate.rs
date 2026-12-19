@@ -7,30 +7,6 @@ use std::time::{Duration, Instant};
 const DELAY: Duration = Duration::from_secs(30 * 60);
 const CACHE_DELAY: Duration = Duration::from_secs(60);
 
-#[cfg(windows)]
-fn release_startup_allocations() {
-    use windows_sys::Win32::System::{
-        Memory::{GetProcessHeap, HeapOptimizeResources, HeapSetInformation},
-        SystemServices::{
-            HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, HEAP_OPTIMIZE_RESOURCES_INFORMATION,
-        },
-    };
-    let info = HEAP_OPTIMIZE_RESOURCES_INFORMATION {
-        Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
-        Flags: 0,
-    };
-    // SAFETY: Only the process heap's unused caches are eligible for release.
-    // The structure and its size remain valid throughout the synchronous call.
-    unsafe {
-        HeapSetInformation(
-            GetProcessHeap(),
-            HeapOptimizeResources,
-            (&raw const info).cast(),
-            std::mem::size_of_val(&info),
-        );
-    }
-}
-
 pub(crate) struct Idle {
     since: Instant,
     visible: bool,
@@ -194,7 +170,7 @@ impl Workspace {
             let timer = cx.background_executor().timer(Duration::from_secs(4));
             cx.background_spawn(async move {
                 timer.await;
-                release_startup_allocations();
+                n2n_terminal::platform::memory::release_startup_allocations();
             })
             .detach();
         }

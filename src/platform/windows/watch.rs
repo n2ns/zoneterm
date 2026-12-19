@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
 };
 
-pub(super) struct Stop(Arc<OwnedHandle>);
+pub struct Stop(Arc<OwnedHandle>);
 
 impl Drop for Stop {
     fn drop(&mut self) {
@@ -24,7 +24,7 @@ impl Drop for Stop {
     }
 }
 
-pub(super) fn start(dir: PathBuf) -> io::Result<(Stop, async_channel::Receiver<()>)> {
+pub fn start(dir: PathBuf) -> io::Result<(Stop, async_channel::Receiver<()>)> {
     let (tx, rx) = async_channel::bounded(1);
     // SAFETY: Create an unnamed event with default security, owned until the wait ends.
     let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };

@@ -10,6 +10,7 @@ pub mod dirs;
 pub mod host;
 pub mod order;
 pub mod panes;
+pub mod platform;
 pub mod session;
 
 pub use ai::{Agent, SessionId, activity, activity::Status};
