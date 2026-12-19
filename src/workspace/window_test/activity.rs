@@ -1,0 +1,213 @@
+use super::*;
+use crate::tabs::activity::summary;
+
+// Opt-in live mode: a single real Pi turn, then a restart with no additional prompt.
+pub(super) async fn resume_pi(t: Desktop, cx: &mut gpui::AsyncApp) {
+    let handle = t.handle;
+    t.click(24., 130., cx);
+    t.click(120., 130., cx);
+    let (thread, shell) = handle
+        .update(cx, |app, win, _| {
+            assert!(app.sidebar.activity && app.focus.is_focused(win));
+            assert_eq!(app.tabs.active, Some(2));
+            let tab = app.current().unwrap();
+            assert!(
+                tab.reply_preview
+                    .as_deref()
+                    .is_some_and(|s| s.contains("N2NLIVEOK"))
+            );
+            assert!(app.tabs[0].reply_preview.is_none());
+            eprintln!("Pi reply preview and live activity selection verified");
+            (tab.thread.clone().unwrap(), tab.session.identity())
+        })
+        .unwrap();
+    t.press("ctrl-d", cx);
+    live::until(handle, cx, "Pi exit and restart offer", |a| {
+        a.current()
+            .unwrap()
+            .restart_offer()
+            .is_some_and(|r| r.visible && r.thread.as_ref() == Some(&thread))
+    })
+    .await;
+    let (x, y) = handle
+        .update(cx, |app, _, _| {
+            let tab = app.current().unwrap();
+            assert!(tab.reply_preview.is_none());
+            assert!(shell.matches(&tab.session));
+            let bounds = tab.view.bounds;
+            (
+                f32::from(bounds.right()) - 33. - 1.5 * f32::from(app.settings.ui_extent(80.)),
+                f32::from(bounds.top()) + 14.,
+            )
+        })
+        .unwrap();
+    t.click(x, y, cx);
+    live::until(handle, cx, "Pi resume in place", |a| {
+        let tab = a.current().unwrap();
+        tab.agent == Some(Agent::Pi)
+            && tab.thread.as_ref() == Some(&thread)
+            && live::screen(tab).contains("N2NLIVEOK")
+    })
+    .await;
+    handle
+        .update(cx, |app, win, _| {
+            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.tabs.len(), 2);
+            assert_eq!(app.project_root(), Some("/home/user"));
+            let tab = app.current().unwrap();
+            assert_eq!(tab.cwd, "/home/user/_projects");
+            assert!(!tab.launch_policy.auto_approves(Agent::Pi));
+            assert!(app.focus.is_focused(win));
+            assert!(tab.shell.is_some());
+            eprintln!("Same Pi ID, transcript, directory, launch policy and tab verified");
+        })
+        .unwrap();
+    t.press("ctrl-d", cx);
+    live::until(handle, cx, "original shell restored", |app| {
+        let tab = app.current().unwrap();
+        tab.shell.is_none() && !tab.exited && shell.matches(&tab.session) && tab.agent.is_none()
+    })
+    .await;
+    eprintln!("Original shell PTY restored");
+}
+
+pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
+    let handle = t.handle;
+    let (original, second) = handle
+        .update(cx, |app, _, cx| {
+            let original = app.tabs.active.unwrap();
+            app.open("/var/tmp".into(), cx);
+            (original, app.tabs.active.unwrap())
+        })
+        .unwrap();
+    live::until(handle, cx, "second workspace", |app| {
+        let tab = app.current().unwrap();
+        tab.cwd == "/var/tmp" && live::screen(tab).contains('$')
+    })
+    .await;
+    // Split the term in the command so its echo cannot count as a result.
+    handle
+        .update(cx, |app, _, _| {
+            app.active_session().unwrap().input(
+                b" printf 'N2N%s-1\\n' FIND; seq 1 120; printf 'N2N%s-2\\n' FIND\r".to_vec(),
+            );
+        })
+        .unwrap();
+    live::until(handle, cx, "scrollback", |app| {
+        live::screen(app.current().unwrap()).contains("N2NFIND-2")
+    })
+    .await;
+    t.press("ctrl-f", cx);
+    handle
+        .update(cx, |app, _, cx| app.commit("N2NFIND", cx))
+        .unwrap();
+    live::until(handle, cx, "find both matches", |app| {
+        app.overlays
+            .find
+            .as_ref()
+            .is_some_and(|f| f.matches.len() == 2)
+    })
+    .await;
+    t.press("up", cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(app.overlays.find.as_ref().unwrap().selected, 0);
+            assert!(live::screen(app.current().unwrap()).contains("N2NFIND-1"));
+        })
+        .unwrap();
+    t.press("down", cx);
+    let (right, _) = t.viewport(cx);
+    t.click(right - 101., 55., cx);
+    handle
+        .update(cx, |app, _, cx| {
+            assert!(app.overlays.find.as_ref().unwrap().regex);
+            app.commit("-[2]", cx);
+        })
+        .unwrap();
+    live::until(handle, cx, "regex narrows results", |app| {
+        app.overlays
+            .find
+            .as_ref()
+            .is_some_and(|f| f.matches.len() == 1)
+    })
+    .await;
+    t.press("escape", cx);
+    let (first_index, second_index) = handle
+        .update(cx, |app, win, _| {
+            assert!(app.overlays.find.is_none() && app.focus.is_focused(win));
+            assert!(live::screen(app.current().unwrap()).contains("N2NFIND-2"));
+            (
+                app.tabs.index_of(original).unwrap(),
+                app.tabs.index_of(second).unwrap(),
+            )
+        })
+        .unwrap();
+
+    // Controlled foreground clients give us simultaneous failure and permission states.
+    t.foreground(first_index, Some(Agent::Claude), cx).await;
+    t.foreground(second_index, Some(Agent::Codex), cx).await;
+    t.send_title(first_index, "Claude Code · Waiting for input", cx);
+    t.send_title(second_index, "Codex · Failed", cx);
+    live::until(handle, cx, "pending in two workspaces", |app| {
+        app.tabs[first_index].status == Status::Waiting
+            && app.tabs[second_index].status == Status::Failed
+    })
+    .await;
+    handle
+        .update(cx, |app, win, cx| {
+            assert_eq!(summary(&app.tabs), Some(Status::Waiting));
+            assert_eq!(summary(app.project_tabs("/var/tmp")), Some(Status::Failed));
+            let root = app.tabs[first_index].directory.clone();
+            if !app.sidebar.collapsed.contains(&root) {
+                app.toggle_group(&root, win, cx);
+            }
+        })
+        .unwrap();
+    t.click(24., 130., cx);
+    for id in [original, second] {
+        t.press("f9", cx);
+        handle
+            .update(cx, |app, win, _| {
+                assert_eq!(app.tabs.active, Some(id));
+                assert!(app.sidebar.activity && !app.sidebar.hidden);
+                assert!(
+                    !app.sidebar
+                        .collapsed
+                        .contains(&app.current().unwrap().directory)
+                );
+                assert!(app.focus.is_focused(win));
+            })
+            .unwrap();
+    }
+    t.click(120., 130., cx);
+    let width = handle
+        .update(cx, |app, win, _| {
+            assert_eq!(app.tabs.active, Some(original));
+            assert!(app.focus.is_focused(win));
+            assert!(app.sidebar.activity_clock.is_some());
+            app.pane_area(win).left
+        })
+        .unwrap();
+    t.click(width - 20., 55., cx);
+    handle
+        .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(second)))
+        .unwrap();
+    t.click(24., 130., cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.sidebar.hidden && app.sidebar.activity_clock.is_none());
+        })
+        .unwrap();
+    t.press("f9", cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.sidebar.hidden);
+            assert_eq!(app.tabs.active, Some(original));
+        })
+        .unwrap();
+    t.foreground(first_index, None, cx).await;
+    t.foreground(second_index, None, cx).await;
+    handle
+        .update(cx, |app, _, _| assert!(app.next_pending().is_none()))
+        .unwrap();
+}

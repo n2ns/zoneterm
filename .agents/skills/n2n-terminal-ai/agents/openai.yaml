@@ -1,0 +1,3 @@
+interface:
+  display_name: "N2N Terminal AI"
+  short_description: "Integrate AI CLIs and isolate per-terminal state"

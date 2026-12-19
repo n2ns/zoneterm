@@ -1,0 +1,35 @@
+use crate::Agent;
+
+/// Per-launch choices that the shell monitor script receives as fixed literals.
+#[derive(Clone, Copy, Debug)]
+pub struct LaunchPolicy {
+    /// Whether each AI client starts with automatic approval, in [`Agent::ALL`] order.
+    pub auto_approve: [bool; Agent::ALL.len()],
+    /// Optional isolation for tests that exercise idle clients without third-party extensions.
+    pub isolate_extensions: bool,
+}
+
+impl Default for LaunchPolicy {
+    // Matches the settings default: every client auto-approves.
+    fn default() -> Self {
+        Self {
+            auto_approve: [true; Agent::ALL.len()],
+            isolate_extensions: false,
+        }
+    }
+}
+
+impl LaunchPolicy {
+    pub fn restrict_approval(&mut self, agent: Agent, allowed: bool) {
+        if !allowed && let Some(i) = Agent::ALL.iter().position(|a| *a == agent) {
+            self.auto_approve[i] = false;
+        }
+    }
+
+    pub fn auto_approves(&self, agent: Agent) -> bool {
+        Agent::ALL
+            .iter()
+            .position(|a| *a == agent)
+            .is_some_and(|i| self.auto_approve[i])
+    }
+}

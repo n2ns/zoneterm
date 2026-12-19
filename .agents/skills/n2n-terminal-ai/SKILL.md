@@ -1,0 +1,31 @@
+---
+name: n2n-terminal-ai
+description: Implement or diagnose N2N Terminal integrations for Codex, Claude Code, Pi and agy. Use for CLI discovery, launch policy, foreground identity, AI status, session titles, handoff and recovery.
+---
+
+# AI CLI integration
+
+Register a client once in `src/ai/adapters/mod.rs`. The macro in `src/ai/registry.rs` generates the client list and static dispatch. Each adapter owns its launch options, status rules and saved-record verifier. Declare its store overrides once in `LaunchSpec.store_env`. Both verification and the login shell use that list. Keep the registry order stable for settings and menus.
+
+Separate a missing launcher from a missing event. Check the WSL login-shell probe in `src/cli.rs` for the former. For the latter, trace `src/ai/launch.rs` and `src/foreground.sh`. Keep the compiled bridge in the child environment and user data in positional arguments. A direct executable path can bypass the interactive Bash wrapper.
+
+## Locate the signal
+
+| Client | First evidence to inspect |
+| --- | --- |
+| Codex | OSC 7501 reports status. For identity, trace the foreground lock owner in `src/ai/adapters/codex/codex.pl` and validated resume signals in `src/ai/adapters/codex/identity.rs`. Keep the PTY token out of arguments and logs. |
+| Claude Code | Check the temporary plugin in `src/ai/adapters/claude/hooks.json` and event forwarding in `src/ai/adapters/claude/event.pl`. |
+| Pi | Follow the extension in `src/ai/adapters/pi/pi.ts`. Distinguish an explicit session name from the current branch's first eligible user message. |
+| agy | Inspect `src/ai/adapters/agy/agy.sh` for custom status and title commands. When forwarding a user's title command, preserve its input, output and exit status. |
+
+## Resolve competing events
+
+- Follow private OSC dispatch in the VTE parser through Alacritty to `src/session.rs` and `src/ai/protocol.rs`. Keep foreground titles and native events in stream order across partial reads and synchronized frames.
+- Follow `native_event` in `src/ai/activity.rs` for the active turn. Check the client and session ID on late events, especially after resume or switching CLIs in one shell. For fallback detection, inspect the live grid footer even when the user is reading history.
+- Distinguish approval, cancellation, failure, retry and completion. Silence and a shell command ending do not prove success. A draft can arrive before the previous turn's final event.
+
+## Protect user intent
+
+Keep `LaunchPolicy` scoped to newly created terminals and preserve explicit CLI permission options. For hibernation, recheck the candidate after asynchronous work in `src/workspace/hibernate.rs`. For handoff, leave the destination draft unsent until the user submits it.
+
+Use the [test guide](../n2n-terminal-test/SKILL.md) to distinguish parser coverage, wrapper fixtures and real client behavior.

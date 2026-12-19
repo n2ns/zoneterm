@@ -1,0 +1,3 @@
+interface:
+  display_name: "N2N Terminal UI"
+  short_description: "Build GPUI layouts, focus, settings and localization"

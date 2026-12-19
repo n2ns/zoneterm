@@ -1,0 +1,324 @@
+//! Window chrome actions: full screen, menus, sidebar, pane arrangement and the tab
+//! context menu.
+
+use super::*;
+use crate::panes::{Arrangement, Destination, Direction, Divider, DividerId};
+use crate::ui::{LaunchTarget, Menu, overlays::FullscreenPanel};
+use gpui::Point;
+
+impl Workspace {
+    pub(crate) fn toggle_fullscreen(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_terminal_drag(win, cx);
+        self.panes.layout_mut().cancel_resize();
+        self.end_sidebar_drag();
+        self.overlays.menu = None;
+        self.overlays.context_menu = None;
+        self.overlays.launcher = None;
+        self.overlays.revealed = None;
+        if !win.is_fullscreen() {
+            crate::placement::save(win, cx, &self.storage);
+        }
+        win.toggle_fullscreen();
+        self.focus.focus(win, cx);
+        cx.notify();
+    }
+
+    // GPUI applies native full screen asynchronously. Always lay out the frame
+    // for the actual window state, including transitions initiated by the OS.
+    pub(crate) fn sync_fullscreen(&mut self, win: &Window) {
+        self.fullscreen = win.is_fullscreen();
+        if !self.fullscreen
+            || self.overlays.preferences.is_some()
+            || self.overlays.blocks_chrome()
+            || self.overlays.search.is_some()
+        {
+            self.overlays.revealed = None;
+        }
+    }
+
+    pub(crate) fn fullscreen_titlebar_visible(&self) -> bool {
+        self.fullscreen
+            && (self.overlays.revealed == Some(FullscreenPanel::TitleBar)
+                || self
+                    .overlays
+                    .menu
+                    .is_some_and(|m| !m.in_footer() && m != Menu::Layout))
+    }
+
+    pub(crate) fn fullscreen_sidebar_visible(&self) -> bool {
+        self.fullscreen
+            && (self.overlays.revealed == Some(FullscreenPanel::Sidebar)
+                || self.overlays.menu == Some(Menu::Layout))
+    }
+
+    pub(crate) fn reveal_panel(&mut self, panel: Option<FullscreenPanel>, cx: &mut Context<Self>) {
+        if self.overlays.revealed != panel {
+            self.overlays.revealed = panel;
+            cx.notify();
+        }
+    }
+}
+
+impl Workspace {
+    pub(crate) fn toggle_menu(&mut self, menu: Menu, win: &mut Window, cx: &mut Context<Self>) {
+        self.focus_workspace(win, cx);
+        self.overlays.menu = (self.overlays.menu != Some(menu)).then_some(menu);
+        cx.notify();
+    }
+    pub(crate) fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fullscreen() && self.overlays.preferences.is_none() {
+            if self.fullscreen_sidebar_visible() {
+                self.reveal_panel(None, cx);
+            }
+            return;
+        }
+        self.settings.sidebar_hidden = !self.settings.sidebar_hidden;
+        self.sync_sidebar_visibility();
+        self.focus.focus(window, cx);
+        self.save_settings(cx);
+    }
+
+    pub(super) fn sync_sidebar_visibility(&mut self) {
+        // Microsoft Pinyin keeps an open candidate popup at its original screen
+        // position. Apply the requested layout once preedit ends or is cancelled.
+        if self.sidebar.hidden == self.settings.sidebar_hidden || !self.text.marked.is_empty() {
+            return;
+        }
+        self.sidebar.hidden = self.settings.sidebar_hidden;
+        if let Some(id) = self.tabs.active {
+            self.reveal_tab(id);
+        }
+    }
+}
+
+impl Workspace {
+    pub(crate) fn resize_sidebar(&mut self, x: gpui::Pixels, window: &Window) {
+        let width = f32::from(window.viewport_size().width);
+        let count = self.panes.layout().outer_count(self.panes.len());
+        let value = self.sidebar_width(width, Some(f32::from(x).round()), count);
+        if value != self.sidebar_width(width, self.sidebar.width, count) {
+            self.sidebar.width = Some(value);
+        }
+    }
+}
+
+impl Workspace {
+    pub(crate) fn show_tab_menu(
+        &mut self,
+        id: usize,
+        position: Point<Pixels>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.overlays.pending_close.is_some() || !self.tabs.contains(id) {
+            return;
+        }
+        self.overlays.menu = None;
+        self.overlays.context_menu = Some((ContextMenu::Tab(id), position));
+        self.pointer.pressed.clear();
+        self.focus_workspace(win, cx);
+        cx.notify();
+    }
+    pub(crate) fn merge_neighbor(
+        &mut self,
+        id: usize,
+        direction: Direction,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.panes.index(id) else {
+            return;
+        };
+        if let Some(i) =
+            self.panes
+                .layout()
+                .neighbor(index, self.panes.len(), self.pane_area(window), direction)
+        {
+            let target = self.panes[i];
+            let slot = self.panes.members(target).len();
+            self.relocate(id, Destination::Merge { target, slot }, cx);
+        }
+    }
+}
+
+impl Workspace {
+    pub(crate) fn arrange(&mut self, mode: Arrangement, cx: &mut Context<Self>) {
+        let Some(active) = self.tabs.active else {
+            return;
+        };
+        self.panes.layout_mut().arrange(mode);
+        // Only a failure below may skip activation. Activation clears older errors anyway.
+        self.error = None;
+        let min_count = if mode == Arrangement::Grid { 4 } else { 2 };
+        let directory = self.wsl.directory.clone();
+        for _ in self.panes.len()..min_count {
+            self.open_at(directory.clone(), self.panes.last().copied(), cx);
+            if self.error.is_some() {
+                break;
+            }
+        }
+        if self.error.is_none() {
+            self.activate(active, cx);
+        }
+        cx.notify();
+    }
+
+    /// Leave the rename field without renaming.
+    pub(crate) fn cancel_rename(&mut self, cx: &mut Context<Self>) {
+        self.text.edit = None;
+        self.text.cancel_composition();
+        self.error = None;
+        cx.notify();
+    }
+
+    /// GPUI started dragging a tab.
+    pub(crate) fn start_terminal_drag(&mut self, drag: crate::ui::TerminalDrag) {
+        self.pointer.drag = Some(drag);
+    }
+
+    /// Open the new-terminal launcher anchored at `bounds`.
+    pub(crate) fn open_launcher(
+        &mut self,
+        target: LaunchTarget,
+        bounds: gpui::Bounds<Pixels>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.overlays.launcher = Some((target, bounds));
+        self.overlays.menu = None;
+        self.focus_workspace(win, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_launcher(&mut self, cx: &mut Context<Self>) {
+        self.overlays.launcher = None;
+        cx.notify();
+    }
+
+    /// Start a shell or AI client chosen in the launcher.
+    pub(crate) fn launch_from_launcher(
+        &mut self,
+        agent: Option<Agent>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((target, _)) = self.overlays.launcher.take() else {
+            return;
+        };
+        self.focus.focus(win, cx);
+        cx.notify();
+        match target {
+            LaunchTarget::Current(cwd) => self.launch_at(cwd, None, agent, cx),
+            LaunchTarget::Workspace(root) => self.launch_in_project(
+                root.clone(),
+                root,
+                None,
+                agent.map(crate::session::Launch::New),
+                cx,
+            ),
+        }
+    }
+
+    pub(crate) fn start_divider_drag(&mut self, id: DividerId, offset: f32) {
+        self.panes.layout_mut().start_resize(id, offset);
+    }
+
+    pub(crate) fn drag_divider(&mut self, divider: Divider, position: f32) {
+        self.panes.layout_mut().drag_divider(divider, position);
+    }
+
+    pub(crate) fn end_divider_drag(&mut self) {
+        self.panes.layout_mut().cancel_resize();
+    }
+
+    pub(crate) fn zoom_pane(&mut self, id: usize, win: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(win, cx);
+        self.activate(id, cx);
+        self.panes.layout_mut().toggle_zoom(id);
+        self.sync_visible_tabs(cx);
+        cx.notify();
+    }
+
+    /// Where the IME candidate window anchors, measured while painting.
+    pub(crate) fn set_caret(&mut self, bounds: gpui::Bounds<Pixels>) {
+        self.text.caret = bounds;
+    }
+
+    pub(crate) fn start_sidebar_drag(&mut self, offset: Pixels) {
+        self.sidebar.drag_offset = Some(offset);
+    }
+
+    /// Stop dragging the sidebar divider and return the pointer offset, if dragging.
+    pub(crate) fn end_sidebar_drag(&mut self) -> Option<Pixels> {
+        self.sidebar.drag_offset.take()
+    }
+
+    /// Collapse or expand a directory group in the sidebar.
+    pub(crate) fn toggle_group(&mut self, dir: &str, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.sidebar.collapsed.remove(dir) {
+            self.sidebar.collapsed.insert(dir.to_owned());
+        }
+        self.focus.focus(win, cx);
+        cx.notify();
+    }
+
+    /// Run a tab context-menu item if the menu still belongs to `id`.
+    pub(crate) fn run_tab_menu_item(
+        &mut self,
+        id: usize,
+        run: fn(&mut Self, usize, &mut Window, &mut Context<Self>),
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.overlays.tab_menu_id() != Some(id) {
+            return;
+        }
+        self.overlays.context_menu = None;
+        self.focus.focus(win, cx);
+        run(self, id, win, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_tab_theme(&mut self, id: usize, win: &mut Window, cx: &mut Context<Self>) {
+        self.activate(id, cx);
+        self.open_settings(win, cx);
+        self.select_theme_scope(crate::theme::Scope::Tab, cx);
+    }
+
+    pub(crate) fn close_context_menu(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.overlays.context_menu = None;
+        self.focus.focus(win, cx);
+        cx.notify();
+    }
+
+    /// Switch to a terminal chosen in a menu.
+    pub(crate) fn switch_from_menu(&mut self, id: usize, win: &mut Window, cx: &mut Context<Self>) {
+        self.overlays.menu = None;
+        self.activate(id, cx);
+        self.focus.focus(win, cx);
+    }
+
+    /// Move between title-bar menus while one is open.
+    pub(crate) fn hover_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
+        self.overlays.menu = Some(menu);
+        cx.notify();
+    }
+
+    pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) {
+        self.overlays.menu = None;
+        cx.notify();
+    }
+
+    /// Run a command chosen in a title-bar menu.
+    pub(crate) fn run_menu_command(
+        &mut self,
+        action: Action,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.overlays.menu = None;
+        self.focus.focus(win, cx);
+        self.run_shortcut(action, win, cx);
+        cx.notify();
+    }
+}

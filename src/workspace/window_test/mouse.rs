@@ -1,0 +1,551 @@
+use super::*;
+use alacritty_terminal::{
+    grid::Dimensions,
+    index::{Column, Line},
+    term::TermMode,
+};
+use gpui::WindowHandle;
+
+fn screen(app: &Workspace) -> String {
+    screen_of(app, app.tabs.active.unwrap())
+}
+
+/// The screen with soft-wrapped output joined, for counting reports.
+fn flat(app: &Workspace) -> String {
+    screen(app).lines().map(str::trim_end).collect()
+}
+
+fn screen_of(app: &Workspace, id: usize) -> String {
+    let term = app.tabs.get(id).unwrap().session.grid_lock();
+    let grid = term.grid();
+    let mut text = String::new();
+    for line in 0..grid.screen_lines() as i32 {
+        for column in 0..grid.columns() {
+            text.push(grid[Line(line)][Column(column)].c);
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// Runs in the main window test: GPUI allows one application per process.
+pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
+    let window: AnyWindowHandle = handle.into();
+    handle
+        .update(cx, |app, _, cx| app.open("/tmp".into(), cx))
+        .unwrap();
+    let wait = async |cx: &mut gpui::AsyncApp, what: &str, done: &dyn Fn(&Workspace) -> bool| {
+        let start = Instant::now();
+        // Draw each round: rendering drives focus reports.
+        while {
+            window
+                .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+                .unwrap();
+            !handle.update(cx, |app, _, _| done(app)).unwrap()
+        } {
+            assert!(start.elapsed().as_secs() < 15, "timed out: {what}");
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+        }
+    };
+    wait(cx, "shell prompt", &|app| screen(app).contains('$')).await;
+    let (area, cell_w, cell_h) = handle
+        .update(cx, |app, _, _| {
+            let tab = app.current().unwrap();
+            (tab.view.bounds, app.metrics.cell_w, app.metrics.cell_h)
+        })
+        .unwrap();
+    let at = |column: f32, row: f32| {
+        area.origin + point(px(cell_w * (column + 0.5)), px(cell_h * (row + 0.5)))
+    };
+    let event = |input: PlatformInput, cx: &mut gpui::AsyncApp| {
+        window
+            .update(cx, |_, win, cx| {
+                win.dispatch_event(input, cx);
+                win.draw(cx).clear(cx);
+            })
+            .unwrap();
+    };
+    // A selection keeps following the pointer above the pane.
+    event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at(6., 3.),
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    for position in [at(12., 3.), point(area.left() + px(cell_w * 4.), px(6.))] {
+        event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position,
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            }),
+            cx,
+        );
+    }
+    handle
+        .update(cx, |app, _, _| {
+            let term = app.current().unwrap().session.grid_lock();
+            let range = term.selection.as_ref().unwrap().to_range(&*term).unwrap();
+            assert_eq!(
+                range.start.line,
+                Line(0),
+                "selection stopped at the pane edge"
+            );
+        })
+        .unwrap();
+    event(
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position: point(area.left() + px(cell_w * 4.), px(6.)),
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    // Motion inside one cell is reported once.
+    handle
+        .update(cx, |app, _, _| {
+            app.active_session()
+                .unwrap()
+                .input(b" clear; printf '\\e[?1003h\\e[?1006h'; cat -v\r".to_vec())
+        })
+        .unwrap();
+    wait(cx, "motion reporting", &|app| {
+        let term = app.current().unwrap().session.grid_lock();
+        term.mode().contains(TermMode::MOUSE_MOTION)
+    })
+    .await;
+    let center = at(8., 10.);
+    for position in [center, center + point(px(1.), px(1.)), center] {
+        event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position,
+                ..Default::default()
+            }),
+            cx,
+        );
+    }
+    wait(cx, "first report", &|app| screen(app).contains("[<35;")).await;
+    cx.background_executor()
+        .timer(Duration::from_millis(500))
+        .await;
+    handle
+        .update(cx, |app, _, _| {
+            let reports = flat(app).matches("[<35;").count();
+            assert_eq!(reports, 1, "{}", screen(app));
+        })
+        .unwrap();
+    // Moving to another cell reports again.
+    event(
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position: at(9., 10.),
+            ..Default::default()
+        }),
+        cx,
+    );
+    wait(cx, "report in the next cell", &|app| {
+        flat(app).matches("[<35;").count() == 2
+    })
+    .await;
+    let restart = async |cx: &mut gpui::AsyncApp, command: &'static [u8]| {
+        handle
+            .update(cx, |app, _, _| {
+                app.active_session().unwrap().input(b"\x03".to_vec())
+            })
+            .unwrap();
+        wait(cx, "prompt after ^C", &|app| {
+            let text = screen(app);
+            text.contains("^C") && text.trim_end().ends_with('$')
+        })
+        .await;
+        handle
+            .update(cx, |app, _, _| {
+                app.active_session().unwrap().input(command.to_vec())
+            })
+            .unwrap();
+    };
+    // A button drag (1002) reports motion only when the cell changes, counting
+    // from the pressed cell.
+    restart(cx, b" clear; printf '\\e[?1003l\\e[?1002h'; cat -v\r").await;
+    wait(cx, "drag reporting", &|app| {
+        let term = app.current().unwrap().session.grid_lock();
+        term.mode().contains(TermMode::MOUSE_DRAG) && !term.mode().contains(TermMode::MOUSE_MOTION)
+    })
+    .await;
+    event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: center,
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    for position in [center + point(px(1.), px(1.)), at(9., 10.)] {
+        event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position,
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            }),
+            cx,
+        );
+    }
+    event(
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at(9., 10.),
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    wait(cx, "release report", &|app| {
+        flat(app).contains("[<0;10;11m")
+    })
+    .await;
+    handle
+        .update(cx, |app, _, _| {
+            let reports = flat(app).matches("[<32;").count();
+            assert_eq!(reports, 1, "{}", screen(app));
+        })
+        .unwrap();
+    restart(cx, b" clear; printf '\\e[?1002l\\e[?1004h'; cat -v\r").await;
+    // Focus reporting follows terminal switches.
+    window
+        .update(cx, |_, win, _| win.activate_window())
+        .unwrap();
+    wait(cx, "focus reporting", &|app| {
+        let term = app.current().unwrap().session.grid_lock();
+        term.mode().contains(TermMode::FOCUS_IN_OUT) && !term.mode().contains(TermMode::MOUSE_DRAG)
+    })
+    .await;
+    let first = handle
+        .update(cx, |app, _, cx| {
+            let first = app.tabs.active.unwrap();
+            app.open_at("/tmp".into(), None, cx);
+            first
+        })
+        .unwrap();
+    wait(cx, "focus out", &|app| {
+        screen_of(app, first).contains("^[[O")
+    })
+    .await;
+    handle
+        .update(cx, |app, _, cx| app.activate(first, cx))
+        .unwrap();
+    wait(cx, "focus in", &|app| {
+        screen_of(app, first).contains("^[[O^[[I")
+    })
+    .await;
+    handle
+        .update(cx, |app, win, cx| {
+            use gpui::EntityInputHandler;
+            let other = app.tabs.iter().find(|tab| tab.id != first).unwrap().id;
+            app.activate(other, cx);
+            app.replace_and_mark_text_in_range(None, "pin", None, win, cx);
+            app.activate(first, cx);
+            app.replace_text_in_range(None, "STALE_IME", win, cx);
+            app.begin_edit(cx);
+            app.replace_and_mark_text_in_range(None, "ming", None, win, cx);
+            app.submit(cx);
+            assert!(app.text.edit.is_some());
+            app.replace_text_in_range(None, "名字", win, cx);
+            app.submit(cx);
+            assert_eq!(app.current().unwrap().name.as_deref(), Some("名字"));
+            app.replace_text_in_range(None, "FRESH_IME", win, cx);
+        })
+        .unwrap();
+    wait(cx, "fresh input after a delayed IME result", &|app| {
+        screen(app).contains("FRESH_IME")
+    })
+    .await;
+    handle
+        .update(cx, |app, _, _| {
+            assert!(!screen(app).contains("STALE_IME"));
+            assert!(!screen(app).contains("名字"));
+        })
+        .unwrap();
+}
+
+/// Copy on select and right-click paste belong to N2N only while no program reports the mouse.
+/// The caller restores the clipboard.
+pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
+    use gpui::{ClipboardItem, Modifiers};
+    let window: AnyWindowHandle = handle.into();
+    let wait = async |cx: &mut gpui::AsyncApp, what: &str, done: &dyn Fn(&Workspace) -> bool| {
+        let start = Instant::now();
+        while {
+            window
+                .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+                .unwrap();
+            !handle.update(cx, |app, _, _| done(app)).unwrap()
+        } {
+            if start.elapsed().as_secs() >= 15 {
+                let text = handle.update(cx, |app, _, _| screen(app)).unwrap();
+                panic!("timed out: {what}\n{text}");
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+        }
+    };
+    let input = |text: &str, cx: &mut gpui::AsyncApp| {
+        handle
+            .update(cx, |app, _, _| {
+                app.active_session()
+                    .unwrap()
+                    .input(text.as_bytes().to_vec())
+            })
+            .unwrap();
+    };
+    let set = |text: &str, cx: &mut gpui::AsyncApp| {
+        handle
+            .update(cx, |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.into()))
+            })
+            .unwrap();
+    };
+    let clipboard = |cx: &mut gpui::AsyncApp| {
+        handle
+            .update(cx, |_, _, cx| {
+                cx.read_from_clipboard().and_then(|c| c.text())
+            })
+            .unwrap()
+    };
+    let event = |input: PlatformInput, cx: &mut gpui::AsyncApp| {
+        window
+            .update(cx, |_, win, cx| {
+                win.dispatch_event(input, cx);
+                win.draw(cx).clear(cx);
+            })
+            .unwrap();
+    };
+    let at = |cx: &mut gpui::AsyncApp, word: &str| {
+        handle
+            .update(cx, |app, _, _| {
+                let tab = app.current().unwrap();
+                let (row, column) = screen(app)
+                    .lines()
+                    .enumerate()
+                    .find_map(|(row, line)| {
+                        line.find(word).map(|i| (row, line[..i].chars().count()))
+                    })
+                    .unwrap();
+                // A selection starts on the left half of the first cell and ends on the right
+                // half of the last.
+                let cell = |c: f32| {
+                    tab.view.bounds.origin
+                        + point(
+                            px(app.metrics.cell_w * c),
+                            px(app.metrics.cell_h * (row as f32 + 0.5)),
+                        )
+                };
+                let end = column + word.chars().count();
+                (cell(column as f32 + 0.25), cell(end as f32 - 0.25))
+            })
+            .unwrap()
+    };
+    let drag = |from, to, button, modifiers, cx: &mut gpui::AsyncApp| {
+        event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position: from,
+                modifiers,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        if from != to {
+            event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: to,
+                    pressed_button: Some(button),
+                    modifiers,
+                }),
+                cx,
+            );
+        }
+        event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button,
+                position: to,
+                modifiers,
+                click_count: 1,
+            }),
+            cx,
+        );
+    };
+    let none = Modifiers::default();
+    // The previous test leaves `cat -v` running with focus and motion reports on.
+    input("\x03", cx);
+    wait(cx, "prompt after cat", &|app| {
+        screen(app)
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .is_some_and(|l| l.trim_end().ends_with('$'))
+    })
+    .await;
+    input(
+        " printf '\\e[?1004l\\e[?1003l\\e[?1006l'; clear; echo COPYME_N2N tail\r",
+        cx,
+    );
+    wait(cx, "text to copy", &|app| {
+        screen(app).lines().any(|l| l.starts_with("COPYME_N2N"))
+    })
+    .await;
+    let (first, last) = at(cx, "COPYME_N2N");
+    set("sentinel", cx);
+    drag(first, first, MouseButton::Left, none, cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("sentinel"), "a click copied");
+    drag(first, last, MouseButton::Left, none, cx);
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("COPYME_N2N"),
+        "selection copy"
+    );
+
+    // Right-click pastes at the prompt.
+    set("PASTED_N2N", cx);
+    let (_, prompt) = at(cx, "$");
+    drag(prompt, prompt, MouseButton::Right, none, cx);
+    wait(cx, "right-click paste", &|app| {
+        screen(app).contains("PASTED_N2N")
+    })
+    .await;
+
+    // A program that reports the mouse keeps both buttons, with or without Shift.
+    input(
+        "\x15 clear; echo COPYME_N2N tail; printf '\\e[?1000h\\e[?1006h'; cat -v\r",
+        cx,
+    );
+    wait(cx, "mouse reporting", &|app| {
+        app.current()
+            .unwrap()
+            .session
+            .grid_lock()
+            .mode()
+            .contains(TermMode::MOUSE_REPORT_CLICK)
+    })
+    .await;
+    let (first, last) = at(cx, "COPYME_N2N");
+    set("sentinel", cx);
+    for modifiers in [none, Modifiers::shift()] {
+        drag(first, last, MouseButton::Left, modifiers, cx);
+        drag(last, last, MouseButton::Right, modifiers, cx);
+    }
+    wait(cx, "reported right press", &|app| {
+        screen(app).contains("^[[<2;")
+    })
+    .await;
+    assert_eq!(
+        clipboard(cx).as_deref(),
+        Some("sentinel"),
+        "mouse mode copy"
+    );
+    handle
+        .update(cx, |app, _, _| assert!(!screen(app).contains("sentinel")))
+        .unwrap();
+    input("\x03", cx);
+    wait(cx, "prompt after cat", &|app| {
+        screen(app)
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .is_some_and(|l| l.trim_end().ends_with('$'))
+    })
+    .await;
+    input(" printf '\\e[?1000l\\e[?1006l'; clear\r", cx);
+    wait(cx, "mouse reporting off", &|app| {
+        !app.current()
+            .unwrap()
+            .session
+            .grid_lock()
+            .mode()
+            .intersects(TermMode::MOUSE_MODE)
+    })
+    .await;
+
+    // Programs copy with OSC 52 and may read the clipboard back.
+    set("sentinel", cx);
+    input(
+        " printf '\\e]52;c;%s\\a' $(printf OSC52_N2N | base64)\r",
+        cx,
+    );
+    let start = Instant::now();
+    while clipboard(cx).as_deref() != Some("OSC52_N2N") {
+        assert!(
+            start.elapsed().as_secs() < 15,
+            "OSC 52 copy: {:?}",
+            clipboard(cx)
+        );
+        window
+            .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+            .unwrap();
+        cx.background_executor()
+            .timer(Duration::from_millis(40))
+            .await;
+    }
+    set("READ_N2N", cx);
+    // The reply ends with BEL. Print it without the leading ESC.
+    input(
+        " clear; printf '\\e]52;c;?\\a'; read -rs -t 5 -d $'\\a' r; echo \"R=${r:1}\"\r",
+        cx,
+    );
+    // base64 of READ_N2N.
+    wait(cx, "OSC 52 read", &|app| {
+        screen(app).contains("R=]52;c;UkVBRF9OMk4=")
+    })
+    .await;
+
+    // Cascadia Mono lacks U+23F5, Claude's permission mode marker. Its fallback glyph has an
+    // em-wide advance but ink that fits one cell, so it keeps the text size and its cell.
+    // The Thai cluster U+0E01 U+0E35 shapes to two glyphs and fits by advance.
+    input(
+        " clear; printf 'GLYPH_N2N A\\xe2\\x8f\\xb5 \\xe0\\xb8\\x81\\xe0\\xb8\\xb5\\n'\r",
+        cx,
+    );
+    let row = |app: &Workspace| {
+        screen(app)
+            .lines()
+            .position(|line| line.starts_with("GLYPH_N2N A\u{23f5}"))
+    };
+    wait(cx, "fallback glyph", &|app| {
+        row(app).is_some_and(|row| {
+            app.current().unwrap().view.frame.painted_char(row, 11) == Some('\u{23f5}')
+        })
+    })
+    .await;
+    handle
+        .update(cx, |app, win, _| {
+            let frame = &app.current().unwrap().view.frame;
+            let row = row(app).unwrap();
+            let text = frame.painted_font_size(row, 0);
+            assert_eq!(frame.painted_font_size(row, 11), text, "U+23F5");
+            assert_eq!(frame.painted_font_size(row, 13), text, "Thai");
+            let (x, line) = frame.painted_glyphs(row, 11, app.metrics.cell_w).unwrap();
+            let run = &line.runs[0];
+            let glyph = run.glyphs.iter().next().unwrap();
+            let ink = win
+                .text_system()
+                .typographic_bounds(run.font_id, line.font_size, '\u{23f5}')
+                .unwrap();
+            let left = x + glyph.position.x + ink.origin.x;
+            let right = left + ink.size.width;
+            let cell = px(app.metrics.cell_w);
+            assert!(
+                left >= px(-0.01) && right <= cell + px(0.01),
+                "U+23F5 ink {left:?}..{right:?} outside its {cell:?} cell"
+            );
+        })
+        .unwrap();
+
+    input(" clear\r", cx);
+}

@@ -1,0 +1,53 @@
+//! Workbench colors paired with the existing Dracula and One Dark terminal palettes.
+
+use super::Workbench;
+
+pub(super) const DRACULA: Workbench = Workbench {
+    background: 0x282a36,
+    foreground: 0xf8f8f2,
+    text: 0xf8f8f2,
+    strip: 0x21222c,
+    title: 0x191a21,
+    inactive_title: 0x282a36,
+    panel: 0x21222c,
+    divider: 0x7886b5,
+    border: 0x373948,
+    strong_border: 0x545870,
+    tab: 0x303240,
+    input: 0x303240,
+    raised: 0x44475a,
+    hover: 0x343746,
+    selected: 0x44475a,
+    accent_bg: 0x3c3351,
+    accent_hover: 0x504066,
+    mint: 0xd6acff,
+    quiet: 0xa0a8c8,
+    muted: 0xb9bfd7,
+    subtle: 0xd9dbea,
+    accent: 0xbd93f9,
+};
+
+pub(super) const ONE_DARK: Workbench = Workbench {
+    background: 0x282c34,
+    foreground: 0xabb2bf,
+    text: 0xdce1ea,
+    strip: 0x21252b,
+    title: 0x1e2127,
+    inactive_title: 0x282c34,
+    panel: 0x21252b,
+    divider: 0x78869c,
+    border: 0x353b45,
+    strong_border: 0x515969,
+    tab: 0x2c313a,
+    input: 0x2c313a,
+    raised: 0x3e4451,
+    hover: 0x323842,
+    selected: 0x3e4451,
+    accent_bg: 0x253e54,
+    accent_hover: 0x2d4c68,
+    mint: 0x8acbff,
+    quiet: 0x959faf,
+    muted: 0xabb2bf,
+    subtle: 0xc5cbd6,
+    accent: 0x61afef,
+};

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#223657"/>
+      <stop offset="1" stop-color="#0a142b"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#7399be"/>
+      <stop offset="1" stop-color="#213560"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="1" y2="0.7">
+      <stop stop-color="#a6ffe3"/>
+      <stop offset="0.52" stop-color="#49ebcc"/>
+      <stop offset="1" stop-color="#39a8ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="122" height="122" rx="29" fill="url(#tile)" stroke="url(#rim)" stroke-width="3"/>
+  <path d="M23 95V37c0-8 10-12 16-6l34 38V32a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v58c0 9-11 13-17 6L41 59v36a4 4 0 0 1-4 4H27a4 4 0 0 1-4-4Z" fill="url(#ribbon)"/>
+  <path d="M41 59 23 39v32l18 19Z" fill="#12315e" opacity=".22"/>
+  <path d="m73 69 18 20V57L73 38Z" fill="#12315e" opacity=".23"/>
+  <rect x="98" y="84" width="13" height="15" rx="3" fill="#a4ffdc"/>
+</svg>

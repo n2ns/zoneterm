@@ -1,0 +1,180 @@
+use super::*;
+use gpui::WindowHandle;
+
+pub(super) async fn round_trip(
+    handle: WindowHandle<Workspace>,
+    press: &impl Fn(&'static str, &mut gpui::AsyncApp),
+    click: &impl Fn(f32, f32, &mut gpui::AsyncApp),
+    cx: &mut gpui::AsyncApp,
+) {
+    let window: AnyWindowHandle = handle.into();
+    // A collapsed sidebar should still reveal the full workspace temporarily.
+    click(24., 51., cx);
+    window
+        .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+        .unwrap();
+    let (display, screen, original, terminal) = handle
+        .update(cx, |app, win, cx| {
+            let monitor = win.display(cx).unwrap();
+            assert!(!win.is_fullscreen() && !app.fullscreen());
+            (
+                monitor.id(),
+                monitor.bounds().size,
+                win.viewport_size(),
+                app.current().unwrap().view.bounds,
+            )
+        })
+        .unwrap();
+    for (enabled, expected) in [(true, screen), (false, original)] {
+        press("f11", cx);
+        // Windows posts the native transition and the viewport resize separately.
+        let start = Instant::now();
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(20))
+                .await;
+            let (native, viewport) = window
+                .update(cx, |_, win, cx| {
+                    win.draw(cx).clear(cx);
+                    (win.is_fullscreen(), win.viewport_size())
+                })
+                .unwrap();
+            if native == enabled && viewport == expected {
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "expected fullscreen={enabled} {expected:?}, got {native} {viewport:?}"
+            );
+        }
+        let bounds = handle
+            .update(cx, |app, win, cx| {
+                assert_eq!(win.display(cx).unwrap().id(), display);
+                assert_eq!(app.fullscreen(), enabled);
+                assert!(app.sidebar.hidden && app.settings.sidebar_hidden);
+                assert!(app.focus.is_focused(win));
+                assert_eq!(app.tabs.active, Some(2));
+                assert_eq!(app.panes.members(2), [1, 2]);
+                app.current().unwrap().view.bounds
+            })
+            .unwrap();
+        if !enabled {
+            assert_eq!(bounds, terminal);
+            continue;
+        }
+        assert_eq!(bounds.left(), px(16.));
+        assert_eq!(bounds.top(), px(ui::HEAD + 12.));
+        assert!((screen.height - bounds.bottom() - px(ui::FOOT + 12.)).abs() < px(1.));
+        for (offset, menu) in [
+            (82., Some(ui::Menu::Terminals)),
+            (17., Some(ui::Menu::Inbox)),
+            (17., None),
+        ] {
+            click(
+                f32::from(screen.width) - offset,
+                f32::from(screen.height) - 11.,
+                cx,
+            );
+            handle
+                .update(cx, |app, _, _| {
+                    assert!(app.overlays.menu == menu);
+                    assert!(!app.fullscreen_titlebar_visible());
+                    assert_eq!(app.current().unwrap().view.bounds, bounds);
+                })
+                .unwrap();
+        }
+        let move_pointer = |x, y, cx: &mut gpui::AsyncApp| {
+            window
+                .update(cx, |_, win, cx| {
+                    win.dispatch_event(
+                        PlatformInput::MouseMove(MouseMoveEvent {
+                            position: point(px(x), px(y)),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    win.draw(cx).clear(cx);
+                })
+                .unwrap();
+        };
+        // Settings replaces the edge panel. Its categories stay visible away from the edge.
+        move_pointer(1., 150., cx);
+        click(24., 58., cx);
+        handle
+            .update(cx, |app, _, _| {
+                assert!(app.sidebar.tree.is_some() && app.fullscreen_sidebar_visible());
+            })
+            .unwrap();
+        let settings_y = f32::from(screen.height) - 44.;
+        click(24., settings_y, cx);
+        move_pointer(420., 150., cx);
+        click(82., 182., cx);
+        handle
+            .update(cx, |app, _, _| {
+                let page = app.overlays.preferences.as_ref().unwrap();
+                assert!(page.section == ui::preferences::Section::Fonts);
+                assert!(!app.fullscreen_sidebar_visible());
+                assert!(app.sidebar.hidden && app.settings.sidebar_hidden);
+            })
+            .unwrap();
+        press("escape", cx);
+        window
+            .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+            .unwrap();
+        handle
+            .update(cx, |app, _, _| {
+                assert!(app.overlays.preferences.is_none() && !app.fullscreen_sidebar_visible());
+                assert!(app.sidebar.tree.is_some() && app.settings.sidebar_hidden);
+            })
+            .unwrap();
+        // Both reselecting the same panel and switching panels should reveal it only temporarily.
+        for (y, files) in [(58., true), (22., false)] {
+            move_pointer(1., 150., cx);
+            click(24., settings_y, cx);
+            click(24., ui::TITLE + y, cx);
+            handle
+                .update(cx, |app, win, _| {
+                    assert!(app.overlays.preferences.is_none() && app.fullscreen_sidebar_visible());
+                    assert_eq!(app.sidebar.tree.is_some(), files);
+                    assert!(app.sidebar.hidden && app.settings.sidebar_hidden);
+                    assert!(app.focus.is_focused(win));
+                    assert_eq!(app.current().unwrap().view.bounds, bounds);
+                })
+                .unwrap();
+            move_pointer(420., 150., cx);
+            handle
+                .update(cx, |app, _, _| assert!(!app.fullscreen_sidebar_visible()))
+                .unwrap();
+        }
+        // Neither edge overlay should resize the terminal underneath it.
+        for (x, y, title, sidebar) in [
+            (110., 100., false, false),
+            (110., 1., true, false),
+            (110., 18., true, false),
+            (110., 100., false, false),
+            (1., 150., false, true),
+            (120., 150., false, true),
+            (420., 150., false, false),
+            (120., 150., false, false),
+        ] {
+            move_pointer(x, y, cx);
+            handle
+                .update(cx, |app, _, _| {
+                    assert_eq!(
+                        (
+                            app.fullscreen_titlebar_visible(),
+                            app.fullscreen_sidebar_visible()
+                        ),
+                        (title, sidebar),
+                        "pointer ({x}, {y})"
+                    );
+                    if sidebar {
+                        assert!(app.scroll.bounds_for_item(1).unwrap().size.width > px(120.));
+                    }
+                    assert_eq!(app.current().unwrap().view.bounds, bounds);
+                })
+                .unwrap();
+        }
+    }
+    click(24., 51., cx);
+}

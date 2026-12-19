@@ -1,0 +1,167 @@
+use super::*;
+
+pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
+    let handle = t.handle;
+    let click = |x, y, cx: &mut gpui::AsyncApp| t.click(x, y, cx);
+    let press = |key, cx: &mut gpui::AsyncApp| t.press(key, cx);
+    let gesture = |start, end, cx: &mut gpui::AsyncApp| t.gesture(start, end, cx);
+    // Close the centered About dialog using its top-right button.
+    t.click(244., 18., cx);
+    t.click(280., 260., cx);
+    t.click(735., 294., cx);
+    handle
+        .update(cx, |app, win, _| {
+            assert!(!app.overlays.about && app.overlays.menu.is_none());
+            assert!(app.focus.is_focused(win));
+        })
+        .unwrap();
+    // The status bar list switches between terminals in the same
+    // directory and preserves focus with the sidebar collapsed.
+    // Settings uses the same category positions regardless of the previous view.
+    let return_from_settings = |hidden: bool, cx: &mut gpui::AsyncApp| {
+        explorer::settings_round_trip(handle, &click, (24., t.viewport(cx).1 - 44.), cx);
+        t.open_settings(cx);
+        t.click(24., 60., cx);
+        handle
+            .update(cx, |app, _, _| {
+                assert!(
+                    app.overlays.preferences.is_none()
+                        && !app.sidebar.hidden
+                        && app.sidebar.tree.is_none()
+                );
+            })
+            .unwrap();
+        t.click(95., 118., cx);
+        if hidden {
+            t.click(24., 60., cx);
+        }
+        handle
+            .update(cx, |app, win, _| {
+                assert!(app.overlays.preferences.is_none() && app.focus.is_focused(win));
+                assert_eq!(app.sidebar.hidden, hidden);
+                assert_eq!(app.tabs.active, Some(1));
+            })
+            .unwrap();
+    };
+    let (right, bottom) = t.viewport(cx);
+    explorer::exercise(handle, &click, &gesture, cx).await;
+    t.open_terminals(cx);
+    t.click_count(cx);
+    handle
+        .update(cx, |app, _, _| assert!(app.overlays.menu.is_none()))
+        .unwrap();
+    for (hidden, offset, active) in [(false, 83., 1), (true, 49., 2)] {
+        if hidden {
+            t.click(24., 51., cx);
+            for hidden in [false, true] {
+                t.click(24., 96., cx);
+                handle
+                    .update(cx, |app, _, _| {
+                        assert!(app.sidebar.tree.is_some());
+                        assert_eq!(app.sidebar.hidden, hidden);
+                    })
+                    .unwrap();
+            }
+            return_from_settings(true, cx);
+            t.open_layout(cx);
+            t.press("escape", cx);
+            t.open_terminals(cx);
+            t.press("escape", cx);
+            handle
+                .update(cx, |app, _, _| {
+                    assert!(app.overlays.menu.is_none() && app.tabs.active == Some(1));
+                })
+                .unwrap();
+        }
+        t.open_terminals(cx);
+        t.click(right - 170., bottom - offset, cx);
+        handle
+            .update(cx, |app, win, _| {
+                assert!(app.overlays.menu.is_none() && app.focus.is_focused(win));
+                assert_eq!(app.sidebar.hidden, hidden);
+                assert_eq!(app.tabs.active, Some(active));
+            })
+            .unwrap();
+    }
+    t.click(24., 51., cx);
+    t.click(335., 51., cx);
+    handle
+        .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(1)))
+        .unwrap();
+    t.press("ctrl-p", cx);
+    handle
+        .update(cx, |app, _, cx| {
+            assert!(app.overlays.search.is_some());
+            app.commit("第二个会话", cx);
+        })
+        .unwrap();
+    t.press("enter", cx);
+    handle
+        .update(cx, |app, win, _| {
+            assert!(app.overlays.search.is_none() && app.focus.is_focused(win));
+            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.panes.members(2), [1, 2]);
+        })
+        .unwrap();
+    fullscreen::round_trip(handle, &press, &click, cx).await;
+    t.click(154., 51., cx);
+    handle
+        .update(cx, |app, _, _| assert!(app.overlays.search.is_none()))
+        .unwrap();
+    t.click(580., 18., cx);
+    handle
+        .update(cx, |app, _, _| assert!(app.overlays.search.is_some()))
+        .unwrap();
+    t.press("escape", cx);
+    t.click(66., 84., cx);
+    handle
+        .update(cx, |app, win, cx| {
+            assert!(app.sidebar.collapsed.contains(&app.tabs[0].directory));
+            assert!(app.scroll.bounds_for_item(1).is_none());
+            assert_eq!(app.tabs.len(), 2);
+            assert_eq!(&*app.panes, [2]);
+            assert!(app.focus.is_focused(win));
+            let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
+            parser.advance(&mut *app.tabs[0].session.grid_lock(), b"\x07");
+            assert!(app.refresh_tab(0, win, cx));
+            assert!(app.tab_indicator(&app.tabs[0]).is_none());
+        })
+        .unwrap();
+    t.open_root_launcher(cx);
+    handle
+        .update(cx, |app, _, _| assert_eq!(app.sidebar.collapsed.len(), 1))
+        .unwrap();
+    t.press("escape", cx);
+    for hidden in [true, false] {
+        t.click(24., 60., cx);
+        handle
+            .update(cx, |app, win, _| {
+                assert_eq!(app.sidebar.hidden, hidden);
+                assert!(app.sidebar.collapsed.contains(&app.tabs[0].directory));
+                assert_eq!(app.tabs.active, Some(2));
+                assert!(app.focus.is_focused(win));
+            })
+            .unwrap();
+    }
+    t.click(66., 84., cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.sidebar.collapsed.is_empty());
+            assert!(app.scroll.bounds_for_item(2).is_some());
+        })
+        .unwrap();
+    t.click(66., 84., cx);
+    t.press("ctrl-tab", cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.sidebar.collapsed.is_empty());
+            assert_eq!(app.tabs.active, Some(1));
+        })
+        .unwrap();
+    t.press("ctrl-tab", cx);
+    t.open_root_launcher(cx);
+    t.press("escape", cx);
+    t.cycle_sidebar(None, cx);
+    return_from_settings(false, cx);
+    t.click(80., 152., cx);
+}

@@ -1,0 +1,3 @@
+interface:
+  display_name: "N2N Terminal Development"
+  short_description: "Implement WSL sessions and terminal engine changes"

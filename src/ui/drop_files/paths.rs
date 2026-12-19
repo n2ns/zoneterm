@@ -1,0 +1,160 @@
+use std::path::{Component, Path, PathBuf, Prefix};
+
+// Use the distribution's actual mount points. Pass file names
+// as separate arguments to keep them out of shell code.
+const CONVERT: &str = r#"for file do
+    path=$(/usr/bin/wslpath -au "$file") && [ -e "$path" ] || exit 1
+    printf "%s\000" "$path"
+done"#;
+
+fn supported(path: &Path, distro: &str) -> bool {
+    if !path.is_absolute() || !path.to_str().is_some_and(|s| !s.contains(char::is_control)) {
+        return false;
+    }
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    match prefix.kind() {
+        Prefix::Disk(_) | Prefix::VerbatimDisk(_) => true,
+        Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) => {
+            (host.eq_ignore_ascii_case("wsl$") || host.eq_ignore_ascii_case("wsl.localhost"))
+                && share.eq_ignore_ascii_case(distro)
+        }
+        _ => false,
+    }
+}
+
+fn valid_path(path: &str) -> bool {
+    path.starts_with('/') && !path.starts_with("//") && !path.contains(char::is_control)
+}
+
+fn shell_word(path: &str) -> String {
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
+/// Insert a reference as a draft, without submitting it or accepting a CLI suggestion.
+pub(crate) fn reference(path: &str, ai: bool) -> Option<String> {
+    if !valid_path(path) {
+        return None;
+    }
+    if !ai {
+        return Some(format!("{} ", shell_word(path)));
+    }
+    if path.contains(char::is_whitespace) || path.contains(['"', '\\']) {
+        return Some(format!(
+            " @\"{}\" ",
+            path.replace('\\', "\\\\").replace('"', "\\\"")
+        ));
+    }
+    Some(format!(" @{path} "))
+}
+
+fn shell_words(output: &[u8], count: usize) -> Option<String> {
+    let fields = std::str::from_utf8(output).ok()?.strip_suffix('\0')?;
+    let mut words = Vec::new();
+    for path in fields.split('\0') {
+        if !valid_path(path) {
+            return None;
+        }
+        words.push(shell_word(path));
+    }
+    (words.len() == count).then(|| words.join(" "))
+}
+
+pub(crate) fn convert(
+    query: &n2n_terminal::wsl::Query,
+    distro: &str,
+    files: &[PathBuf],
+) -> Result<String, &'static str> {
+    if files.is_empty() || !files.iter().all(|p| supported(p, distro)) {
+        return Err(tr!(
+            "请拖入本机磁盘或当前 WSL 发行版中的文件",
+            "Drop files from a local drive or the current WSL distribution."
+        ));
+    }
+    let mut command = n2n_terminal::wsl::command(distro, "/")
+        .ok_or(tr!("WSL 发行版名称无效", "Invalid WSL distribution name."))?;
+    let output = query
+        .run(
+            command
+                .args(["/bin/sh", "-c", CONVERT, "n2n-drop"])
+                .args(files),
+        )
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::TimedOut => tr!(
+                "WSL 文件路径转换超时",
+                "WSL file path conversion timed out."
+            ),
+            _ => tr!(
+                "无法启动 WSL 转换文件路径",
+                "Could not start WSL to convert file paths."
+            ),
+        })?;
+    if !output.status.success() {
+        return Err(tr!(
+            "当前 WSL 无法访问拖入的文件",
+            "WSL cannot access the dropped files."
+        ));
+    }
+    shell_words(&output.stdout, files.len()).ok_or(tr!(
+        "WSL 返回的文件路径无效",
+        "WSL returned invalid file paths."
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn references_preserve_the_path_and_never_submit_input() {
+        assert_eq!(reference("/src/lib.rs", true).unwrap(), " @/src/lib.rs ");
+        assert_eq!(
+            reference("/a b/图.png", true).unwrap(),
+            " @\"/a b/图.png\" "
+        );
+        assert_eq!(reference("/a b/o'k", false).unwrap(), r"'/a b/o'\''k' ");
+        for bad in ["relative", "//host/file", "/a\rb", "/a\nb", "/a\x1b[201~"] {
+            assert!(reference(bad, true).is_none() && reference(bad, false).is_none());
+        }
+    }
+
+    #[test]
+    fn quotes_each_path_without_commands_or_control_sequences() {
+        assert_eq!(
+            shell_words("/mnt/d/中文 图.png\0/tmp/it's $(test)&!\0".as_bytes(), 2).unwrap(),
+            r"'/mnt/d/中文 图.png' '/tmp/it'\''s $(test)&!'"
+        );
+        for bad in [
+            "//share/x\0",
+            "relative\0",
+            "/ok\0/bad\0",
+            "/tmp/\nls\0",
+            "/tmp/\x1b[201~\0",
+            "/missing",
+        ] {
+            assert!(shell_words(bad.as_bytes(), 1).is_none());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_other_distros_network_shares_and_control_characters() {
+        for valid in [
+            r"D:\1 2.jpg",
+            r"\\wsl.localhost\Ubuntu_26\home\x",
+            r"\\WSL$\ubuntu_26\tmp",
+        ] {
+            assert!(supported(Path::new(valid), "Ubuntu_26"));
+        }
+        for invalid in [
+            r"D:relative",
+            r"\\wsl$\Ubuntu\home",
+            r"\\server\Ubuntu_26\tmp",
+            r"\\.\COM1",
+            "D:\\x\ry",
+        ] {
+            assert!(!supported(Path::new(invalid), "Ubuntu_26"));
+        }
+    }
+}

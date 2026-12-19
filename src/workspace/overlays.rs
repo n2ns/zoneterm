@@ -1,0 +1,168 @@
+//! Overlay priority, modal keyboard handling and navigation from notifications.
+
+use super::{Workspace, folder::FolderPicker, handoff::Handoff};
+use crate::{
+    CloseTarget,
+    ui::{LaunchTarget, Menu, Preferences, Search, overlays::FullscreenPanel},
+};
+use gpui::{Bounds, Context, Pixels, Point, Window};
+
+pub(crate) enum ContextMenu {
+    Tab(usize),
+    File(super::preview::FileMenu),
+}
+
+/// Open menus, popups and dialogs. Several may be open at once; key handling gives
+/// them priority in a fixed order.
+#[derive(Default)]
+pub(crate) struct Overlays {
+    pub revealed: Option<FullscreenPanel>,
+    pub about: bool,
+    /// A close waiting for confirmation because an AI client is busy.
+    pub pending_close: Option<CloseTarget>,
+    pub search: Option<Search>,
+    pub find: Option<super::find::Find>,
+    pub context_menu: Option<(ContextMenu, Point<Pixels>)>,
+    pub preview: Option<super::preview::FilePreview>,
+    pub handoff: Option<Handoff>,
+    /// The settings page, which replaces the workspace view.
+    pub preferences: Option<Preferences>,
+    /// The new-terminal launcher: starting directory and anchor.
+    pub launcher: Option<(LaunchTarget, Bounds<Pixels>)>,
+    pub menu: Option<Menu>,
+    pub picker: Option<FolderPicker>,
+}
+
+impl Overlays {
+    pub(crate) fn tab_menu_id(&self) -> Option<usize> {
+        match &self.context_menu {
+            Some((ContextMenu::Tab(id), _)) => Some(*id),
+            _ => None,
+        }
+    }
+
+    pub(super) fn protects_confirmation(&self) -> bool {
+        self.pending_close.is_some() || self.handoff.is_some()
+    }
+
+    /// Notifications can dismiss temporary navigation surfaces, but must never
+    /// interrupt a confirmation or mark its destination read behind a dialog.
+    fn dismiss_for_notification(&mut self) -> bool {
+        if self.protects_confirmation() {
+            return false;
+        }
+        *self = Self::default();
+        true
+    }
+
+    /// Modal surfaces that take no text: typed and pasted text is dropped while one
+    /// is open.
+    pub fn blocks_text(&self) -> bool {
+        self.blocks_chrome()
+            || (self.preview.is_some() && self.search.is_none() && self.preferences.is_none())
+    }
+
+    pub fn blocks_chrome(&self) -> bool {
+        self.about
+            || self.protects_confirmation()
+            || self.picker.is_some()
+            || self.launcher.is_some()
+            || self.context_menu.is_some()
+    }
+}
+
+impl Workspace {
+    pub(crate) fn open_from_notification(
+        &mut self,
+        id: usize,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.tabs.contains(id) {
+            return;
+        }
+        win.activate_window();
+        let leaving_field = self.overlays.search.is_some()
+            || self.overlays.find.is_some()
+            || self.overlays.preferences.is_some();
+        if !self.overlays.dismiss_for_notification() {
+            return;
+        }
+        if leaving_field {
+            self.text.cancel_composition();
+        }
+        self.activate(id, cx);
+        self.focus.focus(win, cx);
+    }
+
+    pub(crate) fn set_about(&mut self, visible: bool, win: &mut Window, cx: &mut Context<Self>) {
+        self.overlays.about = visible;
+        self.close_menu(cx);
+        self.focus.focus(win, cx);
+    }
+
+    pub(super) fn handle_modal_key(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.overlays.pending_close.is_some() {
+            if name == "escape" {
+                self.cancel_close(window, cx);
+            }
+        } else if self.overlays.about {
+            if matches!(name, "escape" | "enter") {
+                self.set_about(false, window, cx);
+            }
+        } else if self.overlays.handoff.is_some() {
+            if name == "escape" {
+                self.cancel_handoff(window, cx);
+            }
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notification_dismisses_navigation_only_after_confirmation() {
+        let mut overlays = Overlays {
+            about: true,
+            pending_close: Some(CloseTarget::Window),
+            ..Default::default()
+        };
+        assert!(!overlays.dismiss_for_notification());
+        assert!(overlays.about && overlays.pending_close.is_some());
+        overlays.pending_close = None;
+        assert!(overlays.dismiss_for_notification());
+        assert!(!overlays.blocks_text());
+
+        overlays.search = Some(Search::default());
+        assert!(overlays.dismiss_for_notification());
+        assert!(overlays.search.is_none());
+    }
+
+    #[test]
+    fn notification_preserves_handoff_draft() {
+        let mut overlays = Overlays {
+            handoff: Some(Handoff {
+                source: 1,
+                directory: "/".into(),
+                text: "draft".into(),
+                agent: crate::Agent::Pi,
+                target: Some(2),
+            }),
+            ..Default::default()
+        };
+        assert!(!overlays.dismiss_for_notification());
+        let draft = overlays.handoff.unwrap();
+        assert_eq!(draft.target, Some(2));
+        assert_eq!(&*draft.text, "draft");
+    }
+}

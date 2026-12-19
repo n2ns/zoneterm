@@ -1,0 +1,42 @@
+[package]
+name = "n2n-terminal"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+async-channel = "2.5.0"
+base64 = "0.23.1"
+getrandom = "0.4.4"
+gpui = "0.3.0"
+gpui-base = "1.0.0"
+gpui_platform = "0.3.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+jsonxf = "1.1.1"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+subtle = "2.6.1"
+syntect = { version = "5.3.0", default-features = false, features = ["default-themes", "regex-fancy"] }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
+url = "2.5.9"
+uuid = { version = "1.29.3", features = ["serde"] }
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6.2"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
+[dev-dependencies]
+polling = "3.12.0"
+gpui_platform = { version = "0.3.0", features = ["test-support"] }
+
+# Upstream alacritty_terminal 0.26.0 leaks four handles per PTY on Windows.
+# See vendor/alacritty_terminal/N2N.md for the local patch.
+[patch.crates-io]
+alacritty_terminal = { path = "vendor/alacritty_terminal" }
+vte = { path = "vendor/vte" }

@@ -1,0 +1,15 @@
+//! N2N's terminal engine: WSL processes, PTY sessions, AI client detection and the pane
+//! model. Nothing in this crate depends on GPUI, so it can be tested without a window.
+
+#[macro_use]
+pub mod i18n;
+pub mod ai;
+pub mod cli;
+pub mod colors;
+pub mod dirs;
+pub mod order;
+pub mod panes;
+pub mod session;
+pub mod wsl;
+
+pub use ai::{Agent, SessionId, activity, activity::Status};

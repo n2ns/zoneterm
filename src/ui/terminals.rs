@@ -1,0 +1,88 @@
+use super::*;
+use sidebar::SidebarRow;
+
+pub(super) const RIGHT: f32 = inbox::RIGHT + inbox::WIDTH + FOOT_GAP;
+pub(super) const COUNT_WIDTH: f32 = 100.;
+
+impl Workspace {
+    pub(super) fn terminals_popup(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let max = (f32::from(window.viewport_size().height) - TITLE - FOOT - 32.).min(460.);
+        self.menu_frame(window, cx)
+            .right(px(RIGHT))
+            .w(self.settings().ui_extent(340.))
+            .p(px(6.))
+            .child(self.terminal_list(max, cx))
+    }
+
+    fn terminal_list(&self, max: f32, cx: &Context<Self>) -> Stateful<Div> {
+        let ink = self.ink();
+        let mut list = div().id("terminal-list").max_h(px(max)).overflow_y_scroll();
+        // Include terminals in collapsed directories and use the
+        // same pinned order as the sidebar and terminal cycling.
+        for entry in self.sidebar_rows(true) {
+            match entry {
+                SidebarRow::Folder(folder) => {
+                    if folder.tabs.is_empty() {
+                        continue;
+                    }
+                    let path: gpui::SharedString = folder.root.to_owned().into();
+                    list = list.child(
+                        row()
+                            .id(("terminal-folder", folder.index))
+                            .h(px(30.))
+                            .px(px(9.))
+                            .gap(px(7.))
+                            .text_size(self.settings().ui_px(12.))
+                            .text_color(ink.rgb(MUTED))
+                            .child(ink.glyph("folder", 14., MUTED))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis_start()
+                                    .child(path.clone()),
+                            )
+                            .tooltip(move |_, cx| cx.new(|_| Tip(path.clone())).into()),
+                    );
+                }
+                SidebarRow::Session(tab) => {
+                    let id = tab.id;
+                    let current = Some(id) == self.tabs().active;
+                    list = list.child(
+                        row()
+                            .id(("switch-terminal", id))
+                            .h(px(34.))
+                            .pl(px(20.))
+                            .pr(px(10.))
+                            .gap(px(9.))
+                            .rounded(px(5.))
+                            .text_size(self.settings().ui_px(14.))
+                            .text_color(ink.rgb(if tab.exited { QUIET } else { TEXT }))
+                            .cursor_pointer()
+                            .when(current, |s| s.bg(ink.rgb(0x20332f)))
+                            .hover(move |s| s.bg(ink.rgb(HOVER)))
+                            .child(ink.session_icon(tab.agent))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(tab.display_name()),
+                            )
+                            .when(self.tabs().is_pinned(id), |s| {
+                                s.child(ink.glyph("pinned", 12., MUTED))
+                            })
+                            .children(self.tab_indicator(tab))
+                            .when(current, |s| s.child(ink.glyph("check", 15., MINT)))
+                            .on_click(cx.listener(move |app, _, win, cx| {
+                                app.switch_from_menu(id, win, cx);
+                            })),
+                    );
+                }
+            }
+        }
+        list
+    }
+}

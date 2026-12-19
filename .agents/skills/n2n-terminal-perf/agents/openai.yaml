@@ -1,0 +1,3 @@
+interface:
+  display_name: "N2N Terminal Performance"
+  short_description: "Measure and optimize rendering, latency and memory"

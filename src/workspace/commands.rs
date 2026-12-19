@@ -1,0 +1,100 @@
+//! Shortcut and menu commands.
+
+use super::*;
+use crate::panes::Arrangement;
+use crate::ui::Menu;
+use alacritty_terminal::grid::Scroll;
+
+impl Workspace {
+    pub(crate) fn next_pending(&self) -> Option<usize> {
+        crate::tabs::activity::next_pending(&self.tabs, self.tabs.active)
+    }
+
+    // Menus and shortcuts share one handler for consistent
+    // close confirmation, directory inheritance and focus.
+    pub(crate) fn run_shortcut(
+        &mut self,
+        action: Action,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.overlays.preview.is_some() {
+            match action {
+                Action::Close => return self.close_preview(win, cx),
+                Action::Paste
+                | Action::Rename
+                | Action::Find
+                | Action::Handoff
+                | Action::PageUp
+                | Action::PageDown => return,
+                _ => {}
+            }
+        }
+        match action {
+            Action::New => self.open_at(self.wsl.directory.clone(), None, cx),
+            Action::Open => self.choose_folder(win, cx),
+            Action::Search => self.open_search(win, cx),
+            Action::Find => self.open_find(win, cx),
+            Action::Next | Action::Previous => self.cycle_terminal(action == Action::Next, win, cx),
+            Action::ToggleSidebar => self.toggle_sidebar(win, cx),
+            Action::Terminals => {
+                if !self.tabs.is_empty() {
+                    self.toggle_menu(Menu::Terminals, win, cx);
+                }
+            }
+            Action::Rename => self.begin_edit(cx),
+            Action::Close => {
+                if let Some(id) = self.tabs.active {
+                    self.close(id, cx);
+                }
+            }
+            Action::Settings => self.open_settings(win, cx),
+            Action::Fullscreen => self.toggle_fullscreen(win, cx),
+            Action::Paste => self.paste_clipboard(cx),
+            Action::PageUp | Action::PageDown => {
+                if let Some(session) = self.active_session() {
+                    let page = if action == Action::PageUp {
+                        Scroll::PageUp
+                    } else {
+                        Scroll::PageDown
+                    };
+                    session.scroll_display(page);
+                    cx.notify();
+                }
+            }
+            Action::Split => {
+                if let Some(id) = self.tabs.active {
+                    self.split_current(id, cx);
+                }
+            }
+            Action::Collapse => {
+                if let Some(id) = self.tabs.active
+                    && self.panes.len() > 1
+                {
+                    self.collapse(id, win, cx);
+                }
+            }
+            Action::Columns => self.arrange(Arrangement::Columns, cx),
+            Action::Rows => self.arrange(Arrangement::Rows, cx),
+            Action::Grid => self.arrange(Arrangement::Grid, cx),
+            Action::History => self.open_history(win, cx),
+            Action::NextPending => {
+                if let Some(id) = self.next_pending() {
+                    self.switch_from_menu(id, win, cx);
+                }
+            }
+            Action::Handoff => self.open_handoff(win, cx),
+            Action::ZoomIn => self.zoom_terminal(1, cx),
+            Action::ZoomOut => self.zoom_terminal(-1, cx),
+            Action::Workspace1 => self.switch_project_index(0, cx),
+            Action::Workspace2 => self.switch_project_index(1, cx),
+            Action::Workspace3 => self.switch_project_index(2, cx),
+            Action::Workspace4 => self.switch_project_index(3, cx),
+            Action::Workspace5 => self.switch_project_index(4, cx),
+            Action::Workspace6 => self.switch_project_index(5, cx),
+            Action::Workspace7 => self.switch_project_index(6, cx),
+            Action::Workspace8 => self.switch_project_index(7, cx),
+            Action::Workspace9 => self.switch_project_index(8, cx),
+        }
+    }
+}

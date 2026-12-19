@@ -1,0 +1,26 @@
+//! N2N terminal colors for the Zed-inspired workbench presets.
+use super::Palette;
+
+pub static ZED_ONE_DARK: Palette = Palette {
+    light: false,
+    foreground: 0xcbd2df,
+    background: 0x282c33,
+    cursor: 0x8abdf8,
+    selection: (0xeff5ff, 0x405679),
+    ansi: [
+        0x1d2128, 0xe8888e, 0x98c379, 0xe3b77a, 0x77b2ef, 0xca91e0, 0x67bdc8, 0xcbd2df, 0x8f99ab,
+        0xf39ba1, 0xadd58b, 0xf1ca91, 0x96c8fc, 0xdca8ef, 0x84d6dc, 0xe9edf5,
+    ],
+};
+
+pub static ZED_ONE_LIGHT: Palette = Palette {
+    light: true,
+    foreground: 0x373f4d,
+    background: 0xfafafb,
+    cursor: 0x225e9f,
+    selection: (0x24364f, 0xc4dbf8),
+    ansi: [
+        0x202631, 0xb2394a, 0x33723b, 0x8b5c12, 0x265fa9, 0x8943a4, 0x156c77, 0x49566b, 0x687284,
+        0xc4394b, 0x32804b, 0x956421, 0x2a70bc, 0x9953b2, 0x147985, 0x535e70,
+    ],
+};
