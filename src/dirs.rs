@@ -36,7 +36,12 @@ fn read_level(
     include_files: bool,
 ) -> Result<Vec<Entry>, String> {
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\0') {
-        return Err(tr!("请选择 Linux 绝对路径", "Choose an absolute Linux path").into());
+        return Err(if cfg!(windows) {
+            tr!("请选择 Linux 绝对路径", "Choose an absolute Linux path")
+        } else {
+            tr!("请选择绝对路径", "Choose an absolute path")
+        }
+        .into());
     }
 
     let directory = format!("{}/", path.trim_end_matches('/'));
