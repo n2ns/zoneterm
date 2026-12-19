@@ -20,6 +20,15 @@ pub(crate) use wsl::{PROCESS_INFO, check_command_size, list_directory, time_limi
 #[cfg(windows)]
 pub use wsl::{command, default_distro as default_host, read_file, shell};
 
+/// One regular file read from the host, at most the given number of bytes.
+pub enum FileRead {
+    Data(Vec<u8>),
+    /// A directory, device, FIFO or other file that is not regular.
+    NotFile,
+    TooLarge,
+    Unavailable,
+}
+
 /// The host that tests run their shells on.
 #[cfg(all(test, windows))]
 pub(crate) const TEST_HOST: &str = "Ubuntu_26";

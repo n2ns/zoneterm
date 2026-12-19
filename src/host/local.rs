@@ -1,5 +1,5 @@
 //! Shells on this machine. The only host is the local one.
-use super::Shell;
+use super::{FileRead, Query, Shell};
 use std::io;
 use std::path::PathBuf;
 use std::process::Command;
@@ -27,31 +27,41 @@ pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mu
     command.args(["/usr/bin/perl", "-e", TIME_LIMIT, seconds])
 }
 
-/// Print the regular file at `path` if it has at most `limit` bytes. Exit with 42 for
-/// anything else and with 43 for a larger file.
-pub fn read_file<'a>(command: &'a mut Command, path: &str, limit: usize) -> &'a mut Command {
+/// Read the regular file at `path` if it has at most `limit` bytes. The file is on this
+/// machine, so no process is needed.
+pub fn read_file(_query: &Query, _host: &str, path: &str, limit: usize) -> FileRead {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    // <fcntl.h> on macOS.
+    const O_NONBLOCK: i32 = 0x0004;
+    const O_NOCTTY: i32 = 0x0002_0000;
+    let regular = |metadata: io::Result<std::fs::Metadata>| metadata.map(|m| m.is_file());
     // macOS has no O_PATH. Check the path first so a device or FIFO is never opened on
     // purpose, then open without blocking and check the opened file again.
-    const READ: &str = r#"
-import os, stat, sys
-if not stat.S_ISREG(os.stat(sys.argv[1]).st_mode):
-    sys.exit(42)
-fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
-info = os.fstat(fd)
-if not stat.S_ISREG(info.st_mode):
-    sys.exit(42)
-limit = int(sys.argv[2])
-if info.st_size > limit:
-    sys.exit(43)
-with os.fdopen(fd, 'rb') as f:
-    data = f.read(limit + 1)
-    if len(data) > limit:
-        sys.exit(43)
-    sys.stdout.buffer.write(data)
-"#;
-    command
-        .args(["/usr/bin/python3", "-IS", "-c", READ, path])
-        .arg(limit.to_string())
+    match regular(std::fs::metadata(path)) {
+        Ok(true) => {}
+        Ok(false) => return FileRead::NotFile,
+        Err(_) => return FileRead::Unavailable,
+    }
+    let Ok(file) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK | O_NOCTTY)
+        .open(path)
+    else {
+        return FileRead::Unavailable;
+    };
+    match file.metadata() {
+        Ok(m) if !m.is_file() => return FileRead::NotFile,
+        Ok(m) if m.len() > limit as u64 => return FileRead::TooLarge,
+        Ok(_) => {}
+        Err(_) => return FileRead::Unavailable,
+    }
+    let mut data = Vec::new();
+    match file.take(limit as u64 + 1).read_to_end(&mut data) {
+        Ok(_) if data.len() > limit => FileRead::TooLarge,
+        Ok(_) => FileRead::Data(data),
+        Err(_) => FileRead::Unavailable,
+    }
 }
 
 // The BSD find has no -printf. -d follows a link, like -xtype d in GNU find.

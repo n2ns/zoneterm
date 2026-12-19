@@ -20,7 +20,7 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
   - building interactive and background commands;
   - limiting the command line length.
 - `src/dirs.rs` lists folders with `host::list_directory`. In WSL it runs GNU `find -printf`. On macOS, whose BSD `find` has no `-printf`, it runs a Perl script that prints the same records (tested).
-- `src/workspace/preview_content.rs` reads a previewed file with `host::read_file`. In WSL a Python script pins the file with `O_PATH` and reads it through `/proc/self/fd`. macOS has neither, so its script checks that the path is a regular file, opens it without blocking and checks the opened file again (tested).
+- `src/workspace/preview_content.rs` reads a previewed file with `host::read_file`. In WSL a Python script pins the file with `O_PATH` and reads it through `/proc/self/fd`. On macOS the file is on this machine, so N2N reads it directly: it checks that the path is a regular file, opens it without blocking and checks the opened file again (tested).
 - `src/cli.rs` finds AI launchers with a login-shell probe. `host::time_limit` bounds it and the session checks with `/usr/bin/timeout` inside WSL. macOS has no `timeout`, so `src/host/local.rs` does the same with Perl: it runs the command in a new process group and kills the group at the deadline.
 - `src/ai/saved.py` and each adapter's `saved.py` run in the terminal's WSL directory to verify resume records.
 - `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution. On macOS it inserts the local paths unchanged (tested).

@@ -1,4 +1,4 @@
-//! Read one bounded file from WSL on a background worker.
+//! Read one bounded file from the shell host on a background worker.
 mod json;
 pub(crate) mod markdown;
 pub(crate) mod syntax;
@@ -47,18 +47,11 @@ pub(crate) fn load(query: &Query, host: &str, path: &str) -> Content {
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\0') {
         return Content::Unavailable;
     }
-    let Some(mut cmd) = host::command(host, "/") else {
-        return Content::Unavailable;
-    };
-    host::read_file(&mut cmd, path, MAX_BYTES);
-    let Ok(output) = query.run(&mut cmd) else {
-        return Content::Unavailable;
-    };
-    match output.status.code() {
-        Some(0) => decode(path, &output.stdout),
-        Some(42) => Content::Unsupported,
-        Some(43) => Content::TooLarge,
-        _ => Content::Unavailable,
+    match host::read_file(query, host, path, MAX_BYTES) {
+        host::FileRead::Data(data) => decode(path, &data),
+        host::FileRead::NotFile => Content::Unsupported,
+        host::FileRead::TooLarge => Content::TooLarge,
+        host::FileRead::Unavailable => Content::Unavailable,
     }
 }
 
@@ -145,6 +138,9 @@ mod tests {
             read(&directory.join("missing")),
             Content::Unavailable
         ));
+        let large = directory.join("large.txt");
+        std::fs::write(&large, vec![b'x'; MAX_BYTES + 1]).unwrap();
+        assert!(matches!(read(&large), Content::TooLarge));
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

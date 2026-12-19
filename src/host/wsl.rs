@@ -1,13 +1,12 @@
-use super::{Shell, query};
+use super::{FileRead, Query, Shell, query};
 use std::io;
 use std::process::Command;
 
 /// Perl subroutines that read process details inside the distribution.
 pub(crate) const PROCESS_INFO: &str = include_str!("../integration/proc_linux.pl");
 
-/// Print the regular file at `path` if it has at most `limit` bytes. Exit with 42 for
-/// anything else and with 43 for a larger file.
-pub fn read_file<'a>(command: &'a mut Command, path: &str, limit: usize) -> &'a mut Command {
+/// Read the regular file at `path` in the distribution if it has at most `limit` bytes.
+pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRead {
     // O_PATH pins the target without opening a device or waiting on a FIFO.
     // Read the checked inode, even if a symlink changes between stat and open.
     const READ: &str = r#"
@@ -25,9 +24,21 @@ with open(f'/proc/self/fd/{fd}', 'rb') as f:
         sys.exit(43)
     sys.stdout.buffer.write(data)
 "#;
+    let Some(mut command) = self::command(host, "/") else {
+        return FileRead::Unavailable;
+    };
     command
         .args(["/usr/bin/python3", "-IS", "-c", READ, path])
-        .arg(limit.to_string())
+        .arg(limit.to_string());
+    match query
+        .run(&mut command)
+        .map(|output| (output.status.code(), output.stdout))
+    {
+        Ok((Some(0), data)) => FileRead::Data(data),
+        Ok((Some(42), _)) => FileRead::NotFile,
+        Ok((Some(43), _)) => FileRead::TooLarge,
+        _ => FileRead::Unavailable,
+    }
 }
 
 /// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
