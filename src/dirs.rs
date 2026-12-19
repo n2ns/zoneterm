@@ -197,6 +197,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     #[ignore = "requires WSL Ubuntu_26"]
     fn lists_wsl_root() {
         let dirs = list("Ubuntu_26", "/").unwrap();

@@ -37,7 +37,9 @@ mod exit_test;
 #[cfg(test)]
 mod scrollback;
 
-#[cfg(all(windows, test))]
+#[cfg(test)]
+mod claude_test;
+#[cfg(test)]
 mod codex_test;
 
 #[derive(Default)]
@@ -667,9 +669,7 @@ mod tests {
         crate::SessionId::parse(crate::Agent::Pi, &uuid::Uuid::from_u128(n).to_string()).unwrap()
     }
     use super::*;
-    use alacritty_terminal::vte::ansi::Rgb;
-    #[cfg(windows)]
-    use alacritty_terminal::vte::ansi::{Color, NamedColor};
+    use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
     use async_channel::Receiver;
     use std::time::{Duration, Instant};
 
@@ -1581,7 +1581,6 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
     fn wait_for_update(session: &Session, rx: &Receiver<()>, check: impl Fn(&Update) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -1886,11 +1885,42 @@ mod tests {
         wait_for(&survivor, "@survivor-ok");
     }
 
-    // The foreground monitor reports the directory from /proc, which macOS lacks.
-    #[cfg(windows)]
     #[test]
-    #[ignore = "requires the Ubuntu_26 WSL distribution"]
-    fn wsl_interactive_resize_and_exit() {
+    #[ignore = "requires the shell host"]
+    fn login_shell_defines_the_client_wrappers() {
+        let size = WindowSize {
+            num_cols: 96,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        // The user's own login shell, Bash in WSL and zsh on macOS.
+        let (session, _rx) =
+            Session::launch(host::TEST_HOST, "~", size, None, &Default::default()).unwrap();
+        session.input(
+            b"for n in claude codex; do type $n | head -1; done; printf '\\100%s\\n' typed\r"
+                .to_vec(),
+        );
+        wait_for(&session, "@typed");
+        let screen: String = session
+            .term
+            .lock()
+            .grid()
+            .display_iter()
+            .map(|cell| cell.c)
+            .collect();
+        for name in ["claude", "codex"] {
+            let line = screen.split_once(&format!("{name} is a")).unwrap().1;
+            assert!(
+                line.split_whitespace().take(2).any(|w| w == "function"),
+                "{screen}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the shell host"]
+    fn interactive_resize_and_exit() {
         let size = WindowSize {
             num_cols: 96,
             num_lines: 24,
@@ -1903,8 +1933,9 @@ mod tests {
             b"test -z \"$N2N_BRIDGE$N2N_PTY_TOKEN\" && printf 'clean-%s\\n' environment\r".to_vec(),
         );
         wait_for(&session, "clean-environment");
-        session.input(b"cd /tmp\r".to_vec());
-        wait_for_update(&session, &rx, |u| u.cwd.as_deref() == Some("/tmp"));
+        // macOS reports /tmp as /private/tmp. /usr is a real directory on both hosts.
+        session.input(b"cd /usr\r".to_vec());
+        wait_for_update(&session, &rx, |u| u.cwd.as_deref() == Some("/usr"));
         for (agent, expected) in [
             ("codex", Agent::Codex),
             ("claude", Agent::Claude),

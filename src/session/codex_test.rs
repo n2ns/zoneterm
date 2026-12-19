@@ -71,7 +71,7 @@ fn verify_status(session: &Session, expected: &str) {
 }
 
 #[test]
-#[ignore = "requires Ubuntu_26 and real interactive Codex with an existing trusted workspace"]
+#[ignore = "requires real interactive Codex with an existing trusted workspace"]
 fn same_directory_codex_sessions_are_independent() {
     let size = WindowSize {
         num_cols: 130,
@@ -79,10 +79,11 @@ fn same_directory_codex_sessions_are_independent() {
         cell_width: 8,
         cell_height: 16,
     };
+    let directory = super::claude_test::trusted_directory();
     let launch = |agent| {
         Session::launch(
-            "Ubuntu_26",
-            "/home/user/_projects",
+            crate::host::TEST_HOST,
+            &directory,
             size,
             agent,
             &Default::default(),
@@ -121,4 +122,50 @@ fn same_directory_codex_sessions_are_independent() {
     assert_eq!(id(&second), b);
     quit(&first);
     quit(&second);
+}
+
+#[test]
+#[ignore = "requires real interactive Codex in a trusted workspace and sends one short prompt"]
+fn codex_reports_status_and_the_session_restores_by_id() {
+    let size = WindowSize {
+        num_cols: 130,
+        num_lines: 36,
+        cell_width: 8,
+        cell_height: 16,
+    };
+    let directory = super::claude_test::trusted_directory();
+    let launch = |launch| {
+        Session::launch(
+            crate::host::TEST_HOST,
+            &directory,
+            size,
+            Some(launch),
+            &Default::default(),
+        )
+        .unwrap()
+        .0
+    };
+    let first = launch(Launch::New(Agent::Codex));
+    let thread = id(&first);
+    eprintln!("started={thread}");
+    std::thread::sleep(Duration::from_secs(2));
+    first.input(b"Reply with only the word pong.".to_vec());
+    std::thread::sleep(Duration::from_millis(500));
+    first.input(b"\r".to_vec());
+    until(&first, |a| a.current() == Status::Running);
+    until(&first, |a| a.current() == Status::Done);
+    assert_eq!(id(&first), thread);
+    quit(&first);
+    let thread = SessionId::parse(Agent::Codex, &thread).unwrap();
+    assert!(crate::ai::recovery::check_session(
+        crate::host::TEST_HOST,
+        &directory,
+        Agent::Codex,
+        &thread,
+        &crate::host::Query::default(),
+        None,
+    ));
+    let restored = launch(Launch::Restore(Agent::Codex, thread.clone()));
+    assert_eq!(id(&restored), thread.as_str());
+    quit(&restored);
 }

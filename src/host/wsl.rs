@@ -1,5 +1,15 @@
 use super::{Shell, query};
 use std::io;
+use std::process::Command;
+
+/// Perl subroutines that read process details inside the distribution.
+pub(crate) const PROCESS_INFO: &str = include_str!("../integration/proc_linux.pl");
+
+/// Bound a command inside WSL with GNU `timeout` arguments. Stopping wsl.exe would leave
+/// the Linux process running.
+pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mut Command {
+    command.arg("/usr/bin/timeout").args(limit)
+}
 
 /// Share distribution and working directory arguments between background queries and interactive PTYs.
 pub fn command(distro: &str, directory: &str) -> Option<std::process::Command> {

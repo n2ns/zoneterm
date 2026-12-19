@@ -8,22 +8,23 @@ prepare_integrations() {
 N2N_EVENT
 @ASSETS@
     chmod 700 "$n2n_dir/event"
+    if [ "${SHELL##*/}" = zsh ]; then
+        mkdir "$n2n_dir/zsh" || return 1
+        cat > "$n2n_dir/zsh/.zshenv" <<'N2N_ZSH'
+@ZSHENV@
+N2N_ZSH
+    fi
 }
 
-# Bash loads its normal login files, so user aliases/functions still take precedence.
+# Bash and zsh load their normal login files, so user aliases/functions still take precedence.
 login_shell() {
     unset N2N_PTY_TOKEN
     if [ -n "$n2n_dir" ] && [ -x "$n2n_dir/event" ]; then
+        if [ -d "$n2n_dir/zsh" ]; then
+            exec /usr/bin/env N2N_DIR="$n2n_dir" N2N_TTY="$(tty)" ZDOTDIR="$n2n_dir/zsh" \
+                ${ZDOTDIR+"N2N_ZDOTDIR=$ZDOTDIR"} "$SHELL" "$@"
+        fi
         exec /usr/bin/env N2N_DIR="$n2n_dir" N2N_TTY="$(tty)" \
-        'BASH_FUNC_n2n_local_tty%%=() {
-            [[ $- == *i* && -t 0 && -t 1 && -d $N2N_DIR &&
-               /dev/stdin -ef $N2N_TTY && /dev/stdout -ef $N2N_TTY ]]
-        }' \
-        'BASH_FUNC_n2n_plain_launch%%=() {
-            n2n_local_tty || return 1
-            [[ $# == 0 || ( $# == 1 && ( $1 == --continue || $1 == --resume ) ) ||
-                ( $# == 2 && ( $1 == --resume || $1 == --session ) && $2 =~ ^[0-9a-f-]{36}$ ) ]]
-        }' \
 @WRAPPERS@ "$SHELL" "$@"
     fi
     exec "${SHELL:-/bin/sh}" "$@"
@@ -54,7 +55,8 @@ fi
 
 # Stays on this PTY only. Never read from the interactive input stream.
 if [ -x /usr/bin/perl ] && [ -t 1 ]; then
-    if [ "${SHELL##*/}" = bash ] && { [ "$#" = 0 ] || [ "$n2n_mode" = --agent ]; }; then
+    if { [ "${SHELL##*/}" = bash ] || [ "${SHELL##*/}" = zsh ]; } &&
+        { [ "$#" = 0 ] || [ "$n2n_mode" = --agent ]; }; then
         n2n_dir=$(mktemp -d /tmp/n2n-ai.XXXXXXXXXX) && prepare_integrations
     fi
     /usr/bin/perl -MPOSIX -e "$n2n_sign"'
@@ -69,17 +71,15 @@ if [ -x /usr/bin/perl ] && [ -t 1 ]; then
         }
         $SIG{INT} = $SIG{QUIT} = "IGNORE";
         $| = 1;
+@PROC@
 
         sub foreground {
             my ($pid) = @_;
             return "" if !$pid || $pid <= 0;
-            open my $file, "<", "/proc/$pid/cmdline" or return "";
-            local $/ = "\0";
-            my $name = <$file> // "";
-            chomp $name;
+            my ($name, $script) = proc_args($pid);
+            $name //= "";
             if ($name =~ m{(?:^|/)node(?:js)?$}) {
-                $name = <$file> // "";
-                chomp $name;
+                $name = $script // "";
             }
 @PROCESSES@
             return "";
@@ -111,7 +111,7 @@ if [ -x /usr/bin/perl ] && [ -t 1 ]; then
                 $last = $agent;
             } else {
                 # Report the shell directory, never a temporary directory of a subprocess.
-                my $path = readlink "/proc/$shell/cwd";
+                my $path = proc_cwd($shell);
                 if (defined $path && $path ne $cwd && $path !~ /[\x00-\x1f\x7f]/) {
                     require MIME::Base64;
                     report(7506, "cwd:" . MIME::Base64::encode_base64($path, ""));
@@ -140,8 +140,12 @@ if [ "$n2n_mode" = "--agent" ]; then
                     [ -n "$2" ] && [ "$2" = "${HOME-}" ] || exit 1
                 # A same-name function in a login profile can switch accounts
                 # or storage. Only run the per-terminal wrapper on restart.
-                [ -n "${N2N_DIR-}" ] &&
+                [ -n "${N2N_DIR-}" ] || exit 1
+                if [ -n "${ZSH_VERSION-}" ]; then
+                    [ "${functions_source[$3]-}" = "$N2N_DIR/zsh/.zshenv" ] || exit 1
+                else
                     [ "$(shopt -s extdebug && declare -F "$3")" = "$3 0 environment" ] || exit 1
+                fi
                 case "$3" in
 @RESTORE@
                     *) exit 1 ;;

@@ -35,7 +35,8 @@ fn probe(
         include_str!("check.py"),
     ]
     .join("\n");
-    cmd.args(["/usr/bin/timeout", "6", "/usr/bin/python3", "-I", "-c"])
+    host::time_limit(&mut cmd, &["6"])
+        .args(["/usr/bin/python3", "-I", "-c"])
         .arg(script)
         .arg(adapter.command)
         .arg(id.as_str())

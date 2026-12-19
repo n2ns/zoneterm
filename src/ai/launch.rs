@@ -70,6 +70,8 @@ pub(crate) struct LaunchSpec {
     pub process: &'static str,
     pub store_env: &'static [&'static str],
     pub wrapper: &'static str,
+    /// The wrapper also parses and runs in zsh.
+    pub zsh: bool,
     pub asset: Option<(&'static str, &'static str)>,
     pub event: Option<&'static str>,
     pub monitor: Option<Monitor>,
@@ -86,8 +88,37 @@ pub(crate) struct Monitor {
 // Expand once, then remove the source from the environment before any subprocess runs.
 pub(crate) const BOOTSTRAP: &str = r#"eval "${N2N_BRIDGE:?missing N2N bridge}""#;
 
+// Both shells define these before the user's startup files, and the wrappers call them.
+const HELPERS: [(&str, &str); 2] = [
+    (
+        "n2n_local_tty",
+        r#"[[ $- == *i* && -t 0 && -t 1 && -d $N2N_DIR &&
+   /dev/stdin -ef $N2N_TTY && /dev/stdout -ef $N2N_TTY ]]"#,
+    ),
+    (
+        "n2n_plain_launch",
+        r#"n2n_local_tty || return 1
+[[ $# == 0 || ( $# == 1 && ( $1 == --continue || $1 == --resume ) ) ||
+    ( $# == 2 && ( $1 == --resume || $1 == --session ) && $2 =~ ^[0-9a-f-]{36}$ ) ]]"#,
+    ),
+];
+
+// Bash imports exported functions. zsh reads definitions from the per-terminal .zshenv.
+fn bash_function(name: &str, body: &str) -> String {
+    format!("'BASH_FUNC_{name}%%=() {{\n{body}\n}}'")
+}
+
+fn zsh_function(name: &str, body: &str) -> String {
+    format!("{name}() {{\nemulate -L zsh\n{body}\n}}")
+}
+
 pub(super) fn script(policy: LaunchPolicy) -> String {
     let mut wrappers = Vec::new();
+    let mut zsh = Vec::new();
+    for (name, body) in HELPERS {
+        wrappers.push(bash_function(name, body));
+        zsh.push(zsh_function(name, body));
+    }
     let mut assets = Vec::new();
     let mut files = Vec::new();
     let mut dirs = Vec::new();
@@ -106,11 +137,15 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
         } else {
             "0"
         };
-        let body = spec.wrapper.replace("@AUTO@", auto);
-        wrappers.push(format!(
-            "'BASH_FUNC_{name}%%=() {{\nlocal -x PATH=\"{}\"\n{body}\n}}'",
-            crate::cli::CLIENT_PATH
-        ));
+        let body = format!(
+            "local -x PATH=\"{}\"\n{}",
+            crate::cli::CLIENT_PATH,
+            spec.wrapper.replace("@AUTO@", auto)
+        );
+        wrappers.push(bash_function(name, &body));
+        if spec.zsh {
+            zsh.push(zsh_function(name, &body));
+        }
         processes.push(format!(
             r#"return "{name}" if $name =~ m{{(?:^|/){}$}};"#,
             spec.process
@@ -144,7 +179,12 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
             adapter.resume.guard()
         ));
     }
-    let events = include_str!("event.pl").replace("@HANDLERS@", &handlers.join("\n"));
+    files.push("zsh/.zshenv");
+    dirs.push("zsh");
+    let events = include_str!("event.pl")
+        .replace("@HANDLERS@", &handlers.join("\n"))
+        .replace("@PROC@", crate::host::PROCESS_INFO);
+    let zshenv = include_str!("../integration/zshenv.zsh").replace("@FUNCTIONS@", &zsh.join("\n"));
     include_str!("../foreground.sh")
         .replace("@FILES@", &files.join(" "))
         .replace("@DIRS@", &dirs.join(" "))
@@ -152,7 +192,9 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
         .replace("@POLL@", &polls.join("\n"))
         .replace("@RESTORE@", &guards.join("\n"))
         .replace("@MONITORS@", &monitors.join("\n"))
+        .replace("@PROC@", crate::host::PROCESS_INFO)
         .replace("@WRAPPERS@", &wrappers.join(" \\\n"))
+        .replace("@ZSHENV@", &zshenv)
         .replace(
             "@ISOLATE_EXTENSIONS@",
             if policy.isolate_extensions { "1" } else { "0" },
@@ -194,6 +236,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     #[ignore = "requires the Ubuntu_26 WSL distribution"]
     fn joined_resume_guard_in_wsl_bash() {
         let mut args = vec![
@@ -223,6 +266,27 @@ mod tests {
             *args.last_mut().unwrap() = invalid.into();
             assert_eq!(check(&args), 1);
         }
+    }
+
+    #[test]
+    fn process_details_fit_in_the_single_quoted_monitor() {
+        assert!(!crate::host::PROCESS_INFO.contains('\''));
+        let script = script(LaunchPolicy::default());
+        for name in [
+            "proc_args",
+            "proc_cwd",
+            "proc_stat",
+            "proc_held_files",
+            "proc_tty_name",
+        ] {
+            // One copy in the monitor and one in the event script.
+            assert_eq!(
+                script.matches(&format!("sub {name} {{")).count(),
+                2,
+                "{name}"
+            );
+        }
+        assert!(!script.contains("@PROC@") && !script.contains("@ZSHENV@"));
     }
 
     #[test]
@@ -257,6 +321,11 @@ mod tests {
                     format!("local -x PATH=\"{}\"\n{expected}", crate::cli::CLIENT_PATH)
                 );
                 assert!(!body.contains('\''));
+                let zsh = format!("\n{name}() {{\nemulate -L zsh\n{body}\n}}");
+                assert_eq!(
+                    script.matches(&zsh).count(),
+                    usize::from(agent.adapter().launch.zsh)
+                );
             }
         }
     }

@@ -1,6 +1,6 @@
 # macOS support plan
 
-Status: phases 0 to 2 done. N2N builds on Windows, where every shell runs in WSL, and on macOS, where the terminal engine runs local shells. The macOS app does not yet have shell integration or desktop integration. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
+Status: phases 0 to 3 done. N2N builds on Windows, where every shell runs in WSL, and on macOS, where the terminal engine runs local shells. On macOS, Claude and Codex report status and session IDs and restore by ID. The macOS app does not yet have desktop integration. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
 
 ## Current platform ties
 
@@ -20,7 +20,7 @@ Status: phases 0 to 2 done. N2N builds on Windows, where every shell runs in WSL
   - building interactive and background commands;
   - limiting the command line length.
 - `src/dirs.rs` lists folders by running `find` through `host::command`, which enters WSL.
-- `src/cli.rs` finds AI launchers with a WSL login-shell probe.
+- `src/cli.rs` finds AI launchers with a login-shell probe. `host::time_limit` bounds it and the session checks with `/usr/bin/timeout` inside WSL. macOS has no `timeout`, so `src/host/local.rs` does the same with Perl: it runs the command in a new process group and kills the group at the deadline.
 - `src/ai/saved.py` and each adapter's `saved.py` run in the terminal's WSL directory to verify resume records.
 - `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution.
 - `src/tabs.rs` treats a title ending in `wsl.exe` as a default title, not a session title.
@@ -43,17 +43,16 @@ Status: phases 0 to 2 done. N2N builds on Windows, where every shell runs in WSL
 
 ### Shell integration
 
-The scripts that N2N injects into the shell assume Linux and Bash:
-
-- `src/foreground.sh` exports the `claude` and other wrappers as `BASH_FUNC_…` variables, which only Bash reads.
-- `src/foreground.sh` reads `/proc/$pid/cmdline` and `/proc/$shell/cwd`. `src/ai/event.pl` and `src/ai/adapters/codex/event.pl` read `/proc/$pid/stat`. `src/ai/check.py` and `src/ai/foreground.ts` also read `/proc`.
-- `src/ai/adapters/codex/codex.pl` finds the Codex thread by matching the writer lease's device and inode from `/proc/locks` to the foreground process.
-- Reports are signed with `/usr/bin/perl` and `Digest::SHA`.
+- `src/foreground.sh` defines the client wrappers for Bash and zsh. Bash imports them as `BASH_FUNC_…` variables. zsh starts with a per-terminal `ZDOTDIR` whose `.zshenv` (`src/integration/zshenv.zsh`) defines them, restores the user's `ZDOTDIR` and then reads the user's own `.zshenv`, so zsh goes on to read the user's `.zprofile`, `.zshrc` and `.zlogin`. A restore runs only a wrapper that `functions_source` places in that file. A system `/etc/zshenv` that sets `ZDOTDIR` itself runs before that file and bypasses it, so such a shell gets no wrappers. Only adapters with `LaunchSpec::zsh` have a zsh wrapper: Claude and Codex. The Pi, Antigravity and OpenCode wrappers still use Bash-only syntax.
+- The monitor in `src/foreground.sh`, `src/ai/event.pl`, `src/ai/adapters/codex/event.pl` and `src/ai/adapters/codex/codex.pl` read process details through `proc_args`, `proc_cwd`, `proc_stat`, `proc_held_files` and `proc_tty_name`. `host::PROCESS_INFO` selects `src/integration/proc_linux.pl`, which reads `/proc`, or `src/integration/proc_darwin.pl`, which calls `proc_info` and `sysctl` from Perl without starting a process.
+- Codex threads are bound by the device and inode of the thread writer lock file. Linux matches the flock write leases in `/proc/locks`. macOS has no list of flock owners and matches the files the foreground Codex has open, which is weaker. Codex's own OSC 7577 report is not enough on macOS, because Codex sends it only after the first saved turn and never in the default auto-approve (YOLO) mode.
+- `src/ai/check.py` and `src/ai/foreground.ts` still read `/proc`. On macOS, the hibernation check fails closed, so idle AI tabs are not hibernated, and Pi and OpenCode report no cursor position.
+- Reports are signed with `/usr/bin/perl` and `Digest::SHA`, which macOS 26 includes.
 
 ### Tests
 
 - The window tests use Win32 `SendInput` and UI Automation. `src/workspace/window_test/ime.rs` and `ime_stream.rs` call Win32 directly.
-- The session and live tests start `host::TEST_HOST`: `Ubuntu_26` on Windows and the local host on macOS. `wsl_interactive_resize_and_exit` needs the foreground monitor and runs only on Windows until phase 3.
+- The session and live tests start `host::TEST_HOST`: `Ubuntu_26` on Windows and the local host on macOS. `src/session/claude_test.rs` and `src/session/codex_test.rs` drive the real CLIs in `~/_projects`, which both clients must already trust. Each status test sends one short prompt. On macOS, run them in the logged-in desktop session, because Claude keeps its login in the keychain, which is locked over SSH. `joined_resume_guard_in_wsl_bash`, `lists_wsl_root` and the installer test run only on Windows.
 - Process cleanup tests count job object processes on Windows. On macOS, `closing_busy_tab_reaps_its_shell_and_its_jobs` checks the shell, its foreground program and a background job with `kill -0`.
 - The window test simulates notification clicks through the Windows tray, so `session_alerts` runs only on Windows.
 
@@ -76,9 +75,9 @@ src/
     macos/       notifications, placement, IME
   integration/   scripts injected into the shell
     common/      signing, OSC reports, adapter logic shared by both systems
-    proc_linux   reads /proc
-    proc_darwin  uses ps, lsof or libproc
-    bash, zsh    how the client wrappers are defined in each shell
+    proc_linux.pl   reads /proc
+    proc_darwin.pl  calls proc_info and sysctl
+    zshenv.zsh      defines the client wrappers in zsh
 ```
 
 Rules:
@@ -93,12 +92,11 @@ Rules:
 
 These have not been tested on a Mac unless stated.
 
-- **zsh is the default shell.** `BASH_FUNC_…` does not work there. A zsh integration has to load the user's own `.zshrc` first, for example from a temporary `ZDOTDIR`, and then define the wrappers, without editing the user's files. Whether hooks load automatically depends on this.
-- **There is no `/proc`.** Foreground command line and directory can come from `ps`, `lsof` or libproc. The Codex thread match through `/proc/locks` may have no exact equivalent. AGENTS.md forbids guessing a thread, so the binding may have to stay unset, and Codex sessions on macOS would then not be restored.
-- **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. Signing should use a tool that is always present, such as `shasum`, or a small native helper.
+- **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. If Perl goes, signing and process details need a tool that is always present, such as `shasum`, or a small native helper. Session checks run `/usr/bin/python3`, which needs the Xcode command line tools.
+- **Locale.** An app started from Finder or the Dock has no `LANG`. Terminal sets it for the shell, N2N does not, so shells start in the C locale and non-ASCII input breaks in the line editor (tested: the interactive session test passes only with `LANG` set).
 - **PTY exit handling.** The Windows-only parts of the Alacritty patch do not apply. The exit, ordering and handle tests in `src/session/exit_test.rs` need a Unix counterpart.
 - **Process cleanup.** Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The shell passes the hangup to its jobs. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.
-- **GNU tools in host commands.** Background commands assume Linux tools: `src/dirs.rs` uses `find -printf`, `src/cli.rs` uses `setsid --wait` and `timeout`, `src/ai/recovery.rs` uses `/usr/bin/timeout`. macOS has none of these, so folder listing, CLI installation and saved-session checks fail there until they are replaced.
+- **GNU tools in host commands.** `src/dirs.rs` uses `find -printf` and the CLI installer in `src/cli.rs` uses `setsid --wait` and `timeout`. macOS has none of these, so folder listing and CLI installation fail there until they are replaced.
 - **Shared settings sync.** Windows wakes other windows of the same profile through directory change notifications. macOS has no watcher yet, so the sync and its writer methods are compiled only on Windows and in tests.
 - **Notifications.** macOS shows no system notification yet. `src/notifications.rs` drops the requests there.
 - **Packaging.** An `.app` bundle with `Info.plist` and an `icns` icon, code signing and notarization.
@@ -110,7 +108,7 @@ These have not been tested on a Mac unless stated.
 | 0 (done) | Rename `distro` to the host name and move `src/wsl.rs` to `src/host/wsl.rs`. No change in behavior | On Windows: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, the window test and the live session suite |
 | 1 (done) | Move every `windows-sys` use into `platform/windows/` and `desktop/windows/` | Same checks; `windows_sys` and `wsl.exe` appear only in the allowed modules |
 | 2 (done) | Build on macOS: `host/local.rs`, process group cleanup, macOS config dir | `cargo build` on a Mac; session tests pass against the local shell |
-| 3 | Shell integration: `proc_darwin` and zsh wrappers, Claude first, then Codex | Real Claude and Codex runs on a Mac: hooks load, status, session ID and restore |
+| 3 (done) | Shell integration: `proc_darwin` and zsh wrappers, Claude first, then Codex | Real Claude and Codex runs on a Mac: hooks load, status, session ID and restore |
 | 4 | Desktop integration: clipboard and OSC 52, notification click, IME, placement, language, fonts and shortcuts | Each checked in the running app on a Mac |
 | 5 | macOS window test harness (CGEvent, Accessibility) and packaging | Window test passes on a Mac; a signed `.app` launches |
 
@@ -125,5 +123,5 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo test --locked --lib -- session:: host:: --include-ignored --test-threads=1
+LANG=en_US.UTF-8 cargo test --locked --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
 ```

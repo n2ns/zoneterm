@@ -1,19 +1,11 @@
         # Included in the existing PTY foreground watcher. Never enumerate other
         # terminals or look for the most recently written conversation.
         my $reported = "0:";
-        # Codex can make /proc/PID/fd unreadable. Match the exact device and
-        # inode of the writer lease to the foreground process instead.
+        # Match the exact device and inode of the thread writer lock file to the
+        # foreground process. See proc_held_files for what each system reports.
         sub codex_thread {
             my ($pid) = @_;
-            open my $leases, "<", "/proc/locks" or return "";
-            my %owned;
-            while (<$leases>) {
-                next unless /^\d+: FLOCK\s+ADVISORY\s+WRITE $pid ([0-9a-f]+):([0-9a-f]+):(\d+) 0 EOF$/;
-                my ($major, $minor, $ino) = (hex $1, hex $2, $3);
-                my $dev = (($major & 4095) << 8) | (($major >> 12) << 44)
-                        | ($minor & 255) | (($minor >> 8) << 20);
-                $owned{"$dev:$ino"} = 1;
-            }
+            my %owned = map { $_ => 1 } proc_held_files($pid);
             return "" unless %owned;
             my $home = $ENV{CODEX_HOME} || "$ENV{HOME}/.codex";
             my $root = "$home/thread-writer-locks";

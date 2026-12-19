@@ -10,6 +10,7 @@ pub(crate) const LAUNCH: LaunchSpec = LaunchSpec {
         "ANTIGRAVITY_SIDECAR_APP_DATA_DIR",
     ],
     wrapper: include_str!("wrapper.sh"),
+    zsh: false,
     asset: Some(("agy.sh", include_str!("agy.sh"))),
     event: Some(include_str!("event.pl")),
     monitor: None,

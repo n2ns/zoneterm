@@ -18,8 +18,9 @@ my $preview = "";
 @HANDLERS@
 else { exit 0 }
 exit 0 unless $event;
+@PROC@
 my $tty = $ENV{N2N_TTY} // "";
-exit 0 unless $tty =~ m{\A/dev/pts/[0-9]+\z} && -c $tty && -o $tty;
+exit 0 unless proc_tty_name($tty) && -c $tty && -o $tty;
 open my $out, ">", $tty or exit 0;
 # Hooks can run in a separate process group. Only announce a foreground
 # group found in this hook's ancestry on the original PTY.
@@ -30,14 +31,11 @@ sub foreground {
     my $pid = getppid();
     for (1..8) {
         last if $pid <= 1;
-        open my $stat, "<", "/proc/$pid/stat" or last;
-        my $line = <$stat> // "";
-        # A detached hook shell has no controlling tty (tpgid -1). Continue
-        # walking to the foreground CLI instead of stopping at that shell.
-        last unless $line =~ /^\d+ \(.*\) \S (\d+) (\d+) \d+ (-?\d+) (-?\d+) /;
-        $pid = $1;
-        my $group = $2;
-        next unless $3 == $tty_dev && $4 == $group && $group > 1;
+        # A detached hook shell has no controlling tty. Continue walking to the
+        # foreground CLI instead of stopping at that shell.
+        my (undef, $parent, $group, $tty, $active) = proc_stat($pid) or last;
+        $pid = $parent;
+        next unless $tty == $tty_dev && $active == $group && $group > 1;
         open my $token, "<", "$dir/token" or last;
         my $key = <$token> // "";
         last unless length $key && eval {require Digest::SHA; 1};

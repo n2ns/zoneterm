@@ -5,7 +5,7 @@ use std::time::Duration;
 pub(crate) const CLIENT_PATH: &str = "$PATH:$HOME/.local/bin:$HOME/.opencode/bin";
 
 // Use the same login environment as foreground.sh and pass CLI names as positional arguments.
-const LOGIN: &str = r#"exec /usr/bin/timeout -k 1 5 "${SHELL:-/bin/sh}" -ilc "$@""#;
+const LOGIN: &str = r#"exec "${SHELL:-/bin/sh}" -ilc "$@""#;
 const CHECK: &str = r#"
 export PATH="@CLIENT_PATH@"
 for name do
@@ -22,7 +22,7 @@ pub fn probe(host: &str) -> Option<Vec<Agent>> {
     let mut command = crate::host::command(host, "~")?;
     let check = CHECK.replace("@CLIENT_PATH@", CLIENT_PATH);
     let output = crate::host::query(
-        command
+        crate::host::time_limit(&mut command, &["-k", "1", "5"])
             .args(["/bin/sh", "-c", LOGIN, "n2n-lookup", &check, "n2n-lookup"])
             .args(Agent::ALL.map(Agent::command)),
     )?;
@@ -86,6 +86,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(windows)]
     #[ignore = "requires WSL"]
     fn installer_uses_adapter_arguments_without_accessing_the_network() {
         let host = crate::host::default_host().unwrap();
