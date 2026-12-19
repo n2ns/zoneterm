@@ -1548,8 +1548,11 @@ mod tests {
         // Use an isolated shell with history disabled and no interactive startup files.
         let shell = monitored(
             host::shell(host::TEST_HOST, "/"),
+            // A plain sh reads no login profile, which sets the locale on macOS. Without
+            // it, the line editor mangles non-ASCII input.
             &[
                 "/usr/bin/env",
+                "LANG=C.UTF-8",
                 "HISTFILE=/dev/null",
                 "PS1=n2n-ready>",
                 "/bin/sh",

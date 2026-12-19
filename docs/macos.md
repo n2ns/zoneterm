@@ -93,7 +93,7 @@ Rules:
 These have not been tested on a Mac unless stated.
 
 - **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. If Perl goes, signing and process details need a tool that is always present, such as `shasum`, or a small native helper. Session checks run `/usr/bin/python3`, which needs the Xcode command line tools.
-- **Locale.** An app started from Finder or the Dock has no `LANG`. Terminal sets it for the shell, N2N does not, so shells start in the C locale and non-ASCII input breaks in the line editor (tested: the interactive session test passes only with `LANG` set).
+- **Locale.** An app started from Finder or the Dock has no `LANG`. N2N does not set one. A zsh login shell still gets `LANG=C.UTF-8` from the system `/etc/zprofile`, so Chinese input works in the default shell (tested). The system Bash 3.2 sets no locale, so a user whose login shell is Bash gets US-ASCII and broken non-ASCII input (tested). The session tests start `/bin/sh` without a profile and set `LANG` themselves.
 - **PTY exit handling.** The Windows-only parts of the Alacritty patch do not apply. The exit, ordering and handle tests in `src/session/exit_test.rs` need a Unix counterpart.
 - **Process cleanup.** Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The shell passes the hangup to its jobs. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.
 - **GNU tools in host commands.** `src/dirs.rs` uses `find -printf` and the CLI installer in `src/cli.rs` uses `setsid --wait` and `timeout`. macOS has none of these, so folder listing and CLI installation fail there until they are replaced.
@@ -123,5 +123,5 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-LANG=en_US.UTF-8 cargo test --locked --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
+cargo test --locked --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
 ```
