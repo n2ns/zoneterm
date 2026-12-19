@@ -11,7 +11,8 @@ fn main() {
 }
 
 /// Build n2n-server for the WSL distribution and embed it. The static musl build needs no
-/// library from the distribution, and Rust's own lld links it on Windows.
+/// library from the distribution. Zig compiles its C code, SQLite, for Linux, and Rust's own
+/// lld links it on Windows.
 fn build_server() {
     const TARGET: &str = "x86_64-unknown-linux-musl";
     println!("cargo:rerun-if-changed=server/Cargo.toml");
@@ -32,13 +33,25 @@ fn build_server() {
         .arg("--target-dir")
         .arg(&target_dir)
         .env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER", "rust-lld")
+        // cc passes Rust's target name, which Zig rejects. Without its defaults, Zig gets
+        // its own target name and these flags.
+        .env("CRATE_CC_NO_DEFAULTS", "1")
+        .env(
+            "CC_x86_64_unknown_linux_musl",
+            "zig cc -target x86_64-linux-musl",
+        )
+        .env(
+            "CFLAGS_x86_64_unknown_linux_musl",
+            "-O2 -fPIC -ffunction-sections -fdata-sections",
+        )
+        .env("AR_x86_64_unknown_linux_musl", "zig ar")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTFLAGS")
         .status()
         .expect("failed to run cargo for n2n-server");
     assert!(
         status.success(),
-        "failed to build n2n-server; run `rustup target add {TARGET}`"
+        "failed to build n2n-server; it needs `rustup target add {TARGET}` and Zig"
     );
     let binary = target_dir.join(TARGET).join("release").join("n2n-server");
     let bytes = std::fs::read(&binary).expect("n2n-server binary missing");

@@ -21,8 +21,8 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
   - limiting the command line length.
 - `src/dirs.rs` lists folders with `host::list_directory`. In WSL it runs GNU `find -printf`. On macOS, whose BSD `find` has no `-printf`, it runs a Perl script that prints the same records (tested).
 - `src/workspace/preview_content.rs` reads a previewed file with `host::read_file`. In WSL, n2n-server (`server/`, installed in `~/.n2n-server`) pins the file with `O_PATH` and reads it through `/proc/self/fd`. On macOS the file is on this machine, so N2N reads it directly: it checks that the path is a regular file, opens it without blocking and checks the opened file again (tested).
-- `src/cli.rs` finds AI launchers with a login-shell probe. `host::time_limit` bounds it and the session checks with `/usr/bin/timeout` inside WSL. macOS has no `timeout`, so `src/host/local.rs` does the same with Perl: it runs the command in a new process group and kills the group at the deadline.
-- `src/ai/saved.py` and each adapter's `saved.py` run in the terminal's WSL directory to verify resume records.
+- `src/cli.rs` finds AI launchers with a login-shell probe. `host::time_limit` bounds it with `/usr/bin/timeout` inside WSL. macOS has no `timeout`, so `src/host/local.rs` does the same with Perl: it runs the command in a new process group and kills the group at the deadline.
+- `host::check_session` verifies resume records with `server/src/session.rs`. In WSL n2n-server runs it; on macOS N2N calls it directly (tested). Launch shells reach the same library's helper commands, such as the OpenCode config overlay, through `host::helper_command`: n2n-server in WSL, N2N itself with `--n2n-helper` on macOS (tested).
 - `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution. On macOS it inserts the local paths unchanged (tested).
 - `src/tabs.rs` treats a title ending in `wsl.exe` as a default title, not a session title.
 
@@ -49,7 +49,7 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
 - `src/foreground.sh` defines the client wrappers for Bash and zsh. Bash imports them as `BASH_FUNC_…` variables. zsh starts with a per-terminal `ZDOTDIR` whose `.zshenv` (`src/integration/zshenv.zsh`) defines them, restores the user's `ZDOTDIR` and then reads the user's own `.zshenv`, so zsh goes on to read the user's `.zprofile`, `.zshrc` and `.zlogin`. A restore runs only a wrapper that `functions_source` places in that file. A system `/etc/zshenv` that sets `ZDOTDIR` itself runs before that file and bypasses it, so such a shell gets no wrappers. Only adapters with `LaunchSpec::zsh` have a zsh wrapper: Claude and Codex. The Pi, Antigravity and OpenCode wrappers still use Bash-only syntax.
 - The monitor in `src/foreground.sh`, `src/ai/event.pl`, `src/ai/adapters/codex/event.pl` and `src/ai/adapters/codex/codex.pl` read process details through `proc_args`, `proc_cwd`, `proc_stat`, `proc_held_files` and `proc_tty_name`. `host::PROCESS_INFO` selects `src/integration/proc_linux.pl`, which reads `/proc`, or `src/integration/proc_darwin.pl`, which calls `proc_info` and `sysctl` from Perl without starting a process.
 - Codex threads are bound by the device and inode of the thread writer lock file. Linux matches the flock write leases in `/proc/locks`. macOS has no list of flock owners and matches the files the foreground Codex has open, which is weaker. Codex's own OSC 7577 report is not enough on macOS, because Codex sends it only after the first saved turn and never in the default auto-approve (YOLO) mode.
-- `src/ai/check.py` and `src/ai/foreground.ts` still read `/proc`. On macOS, the hibernation check fails closed, so idle AI tabs are not hibernated, and Pi and OpenCode report no cursor position.
+- `server/src/process.rs` (in n2n-server) and `src/ai/foreground.ts` still read `/proc`. On macOS, the hibernation check fails closed, so idle AI tabs are not hibernated, and Pi and OpenCode report no cursor position.
 - Reports are signed with `/usr/bin/perl` and `Digest::SHA`, which macOS 26 includes.
 
 ### Tests
@@ -95,7 +95,7 @@ Rules:
 
 These have not been tested on a Mac unless stated.
 
-- **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. If Perl goes, signing and process details need a tool that is always present, such as `shasum`, or a small native helper. Session checks run `/usr/bin/python3`, which needs the Xcode command line tools.
+- **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. If Perl goes, signing and process details need a tool that is always present, such as `shasum`, or a small native helper.
 - **Locale.** An app started from Finder or the Dock has no `LANG`. N2N does not set one. A zsh login shell still gets `LANG=C.UTF-8` from the system `/etc/zprofile`, so Chinese input works in the default shell (tested). The system Bash 3.2 sets no locale, so a user whose login shell is Bash gets US-ASCII and broken non-ASCII input (tested). The session tests start `/bin/sh` without a profile and set `LANG` themselves.
 - **PTY exit handling.** The Windows-only parts of the Alacritty patch do not apply. The exit, ordering and handle tests in `src/session/exit_test.rs` need a Unix counterpart.
 - **Process cleanup.** Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The shell passes the hangup to its jobs. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.

@@ -4,3 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 description = "Reads files and process details inside a WSL distribution for N2N Terminal"
+
+[dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde_json = "1.0.157"

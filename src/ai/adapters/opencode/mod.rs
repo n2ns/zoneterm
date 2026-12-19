@@ -16,5 +16,4 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     launch: launch::LAUNCH,
     status: status::STATUS,
-    saved_script: include_str!("saved.py"),
 };

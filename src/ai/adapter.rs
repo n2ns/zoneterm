@@ -8,7 +8,6 @@ pub(crate) struct Adapter {
     pub resume: ResumeSpec,
     pub launch: LaunchSpec,
     pub status: StatusSpec,
-    pub saved_script: &'static str,
 }
 
 /// Fixed arguments precede a single final ID argument, optionally joined to a flag.

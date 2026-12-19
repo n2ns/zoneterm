@@ -12,13 +12,17 @@ mod local;
 mod wsl;
 
 #[cfg(target_os = "macos")]
-pub use local::{LOCAL, command, default_host, read_file, shell};
+pub use local::{LOCAL, check_session, command, default_host, read_file, shell};
 #[cfg(target_os = "macos")]
-pub(crate) use local::{PROCESS_INFO, check_command_size, list_directory, time_limit};
+pub(crate) use local::{
+    PROCESS_INFO, check_command_size, helper_command, list_directory, start_helper, time_limit,
+};
 #[cfg(windows)]
-pub(crate) use wsl::{PROCESS_INFO, check_command_size, list_directory, time_limit};
+pub(crate) use wsl::{
+    PROCESS_INFO, check_command_size, helper_command, list_directory, start_helper, time_limit,
+};
 #[cfg(windows)]
-pub use wsl::{command, default_distro as default_host, read_file, shell};
+pub use wsl::{check_session, command, default_distro as default_host, read_file, shell};
 
 /// One regular file read from the host, at most the given number of bytes.
 pub enum FileRead {

@@ -9,6 +9,10 @@ use std::io::{self, Read, Write};
 /// Read one regular file. Payload: the u64 byte limit, then the path.
 pub const READ_FILE: u8 = 1;
 
+/// Check that a client can resume a session. Payload: see [`SessionCheck`]. The reply
+/// holds one byte, 1 when the session can be resumed.
+pub const CHECK_SESSION: u8 = 2;
+
 /// The response payload holds the requested data.
 pub const DATA: u8 = 0;
 /// The path names a directory, device, FIFO or another file that is not regular.
@@ -46,4 +50,70 @@ pub fn read_frame(input: &mut impl Read) -> io::Result<Option<(u32, u8, Vec<u8>)
     let kind = frame[4];
     frame.drain(..5);
     Ok(Some((id, kind, frame)))
+}
+
+/// A resume check: `client` is the client's command, `store_env` the space-separated names
+/// of variables that move its store, and `launcher` the PID of the N2N launcher whose
+/// foreground process must be the idle client, for hibernation.
+#[derive(Debug, PartialEq)]
+pub struct SessionCheck<'a> {
+    pub client: &'a str,
+    pub id: &'a str,
+    pub cwd: &'a str,
+    pub store_env: &'a str,
+    pub launcher: Option<u32>,
+}
+
+impl<'a> SessionCheck<'a> {
+    /// The launcher as a u32, 0 for none, then the NUL-separated strings.
+    pub fn encode(&self) -> Option<Vec<u8>> {
+        let fields = [self.client, self.id, self.cwd, self.store_env];
+        if fields.iter().any(|f| f.contains('\0')) {
+            return None;
+        }
+        let mut payload = self.launcher.unwrap_or(0).to_le_bytes().to_vec();
+        payload.extend_from_slice(fields.join("\0").as_bytes());
+        Some(payload)
+    }
+
+    pub fn decode(payload: &'a [u8]) -> Option<Self> {
+        let launcher = u32::from_le_bytes(payload.get(..4)?.try_into().ok()?);
+        let text = std::str::from_utf8(&payload[4..]).ok()?;
+        let mut fields = text.split('\0');
+        let check = Self {
+            client: fields.next()?,
+            id: fields.next()?,
+            cwd: fields.next()?,
+            store_env: fields.next()?,
+            launcher: (launcher != 0).then_some(launcher),
+        };
+        fields.next().is_none().then_some(check)
+    }
+}
+
+#[test]
+fn session_checks_keep_argument_boundaries() {
+    let check = SessionCheck {
+        client: "codex",
+        id: "00000000-0000-0000-0000-000000000005",
+        cwd: "/home/demo/my project",
+        store_env: "CODEX_HOME CODEX_SQLITE_HOME",
+        launcher: Some(123),
+    };
+    let payload = check.encode().unwrap();
+    assert_eq!(SessionCheck::decode(&payload), Some(check));
+    let none = SessionCheck {
+        launcher: None,
+        store_env: "",
+        ..SessionCheck::decode(&payload).unwrap()
+    };
+    assert_eq!(SessionCheck::decode(&none.encode().unwrap()), Some(none));
+    assert!(
+        SessionCheck {
+            cwd: "/a\0b",
+            ..SessionCheck::decode(&payload).unwrap()
+        }
+        .encode()
+        .is_none()
+    );
 }

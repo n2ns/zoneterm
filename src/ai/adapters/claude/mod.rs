@@ -10,5 +10,4 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     resume: ResumeSpec::uuid(&["--resume"]),
     launch: launch::LAUNCH,
     status: status::STATUS,
-    saved_script: include_str!("saved.py"),
 };

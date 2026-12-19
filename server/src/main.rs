@@ -1,9 +1,10 @@
 //! The N2N helper inside a WSL distribution. N2N installs it in `~/.n2n-server` and talks to
 //! it over standard input and output, so reading the distribution's files needs no tools from
 //! the distribution. It exits when N2N closes its input.
-mod protocol;
+mod process;
 
-use protocol::*;
+use n2n_server::protocol::*;
+use n2n_server::session;
 use std::ffi::{CString, OsStr, c_char, c_int};
 use std::fs::File;
 use std::io::{self, Read};
@@ -12,6 +13,10 @@ use std::os::unix::ffi::OsStrExt;
 use std::sync::{Arc, Mutex};
 
 fn main() {
+    // Launch shells run helper commands. N2N itself talks over standard input and output.
+    if let Some(command) = std::env::args().nth(1) {
+        std::process::exit(n2n_server::helper(&command));
+    }
     let output = Arc::new(Mutex::new(io::stdout()));
     if write_frame(&mut *output.lock().unwrap(), 0, DATA, &[]).is_err() {
         return;
@@ -33,8 +38,36 @@ fn handle(operation: u8, payload: &[u8]) -> (u8, Vec<u8>) {
             let limit = u64::from_le_bytes(payload[..8].try_into().unwrap());
             read_file(OsStr::from_bytes(&payload[8..]), limit)
         }
+        CHECK_SESSION => match SessionCheck::decode(payload) {
+            Some(check) => (DATA, vec![u8::from(check_session(&check))]),
+            None => (UNAVAILABLE, Vec::new()),
+        },
         _ => (UNAVAILABLE, Vec::new()),
     }
+}
+
+fn check_session(check: &SessionCheck) -> bool {
+    // Compare with the resolved directory, as the client records it.
+    let Ok(cwd) = std::fs::canonicalize(check.cwd) else {
+        return false;
+    };
+    let (Some(cwd), Some(home)) = (cwd.to_str(), std::env::var_os("HOME")) else {
+        return false;
+    };
+    cwd.starts_with('/')
+        && std::path::Path::new(cwd).is_dir()
+        && session::saved(
+            home.as_ref(),
+            check.client,
+            check.id,
+            cwd,
+            check.launcher.is_some(),
+            check.store_env,
+            |key| std::env::var_os(key),
+        )
+        && check
+            .launcher
+            .is_none_or(|shell| process::alone(shell, check.client))
 }
 
 // <fcntl.h> on Linux.

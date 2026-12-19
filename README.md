@@ -152,7 +152,7 @@ Select text and choose **Edit → Send Selection to Another AI** to preview it. 
 
 **File → AI Session History** lists active sessions that N2N has identified, grouped by project. Search by title, path, CLI, or ID. N2N switches to an existing terminal if possible. Otherwise, it asks the corresponding CLI to resume the session by ID. The `ai-history.json` index stores only the distribution, workspace root, working directory, title, client, and session ID. Conversation content stays out of the index. Resuming a session depends on the CLI's own saved records.
 
-**Settings → AI Agents → Hibernate AI** is off by default. When enabled, only hidden AI terminals launched directly by N2N qualify. Each must have received an explicit completion event and remained idle for at least 30 minutes. N2N uses Python 3 in WSL to verify the local session record, launcher process, foreground application, and child processes. It keeps the terminal running if it finds unsent input or a tool subprocess, or if verification fails. Select a tab marked with a moon to resume the session. Hibernation discards the original terminal scrollback. Programs started manually from a shell are exempt.
+**Settings → AI Agents → Hibernate AI** is off by default. When enabled, only hidden AI terminals launched directly by N2N qualify. Each must have received an explicit completion event and remained idle for at least 30 minutes. N2N verifies the local session record, launcher process, foreground application, and child processes through n2n-server in WSL. It keeps the terminal running if it finds unsent input or a tool subprocess, or if verification fails. Select a tab marked with a moon to resume the session. Hibernation discards the original terminal scrollback. Programs started manually from a shell are exempt.
 
 ### Titles and icons
 
@@ -192,7 +192,7 @@ The OpenAI, Claude, and Antigravity logos come from [LobeHub Icons](https://gith
 
 ## Local development
 
-Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1) with the `x86_64-unknown-linux-musl` target (`rustup target add x86_64-unknown-linux-musl`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux with Rust's own linker and embeds it in `n2n-terminal.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `n2n-terminal.exe`. Keep them with the executable. See [the ConPTY notes](vendor/conpty/N2N.md).
+Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1) with the `x86_64-unknown-linux-musl` target (`rustup target add x86_64-unknown-linux-musl`), [Zig](https://ziglang.org/) on `PATH` (`winget install zig.zig`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux, with Zig for its bundled SQLite and Rust's own linker, and embeds it in `n2n-terminal.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `n2n-terminal.exe`. Keep them with the executable. See [the ConPTY notes](vendor/conpty/N2N.md).
 
 ```powershell
 cargo build --release --locked

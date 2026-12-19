@@ -140,7 +140,9 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
         let body = format!(
             "local -x PATH=\"{}\"\n{}",
             crate::cli::CLIENT_PATH,
-            spec.wrapper.replace("@AUTO@", auto)
+            spec.wrapper
+                .replace("@AUTO@", auto)
+                .replace("@HELPER@", &crate::host::helper_command())
         );
         wrappers.push(bash_function(name, &body));
         if spec.zsh {
@@ -314,6 +316,7 @@ mod tests {
                     .launch
                     .wrapper
                     .replace("@AUTO@", if agent == selected { "1" } else { "0" })
+                    .replace("@HELPER@", &crate::host::helper_command())
                     .replace("@ISOLATE_EXTENSIONS@", "0")
                     .replace("\r\n", "\n");
                 assert_eq!(

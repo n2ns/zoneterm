@@ -353,7 +353,7 @@ impl Session {
             shell.args.extend(launch.arguments(directory)?);
         }
         host::check_command_size(shell.program, &shell.args)?;
-        Self::start(shell, size, *policy)
+        Self::start(shell, size, *policy, Some(host.to_owned()))
     }
 
     fn pending(size: WindowSize) -> (Self, async_channel::Receiver<()>) {
@@ -378,10 +378,12 @@ impl Session {
         )
     }
 
+    /// Start `shell`. With a `host`, its helper commands are made available first.
     fn start(
         shell: host::Shell,
         size: WindowSize,
         policy: LaunchPolicy,
+        host: Option<String>,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
         Self::prepare_processes()?;
         let options = tty::Options {
@@ -403,6 +405,9 @@ impl Session {
         std::thread::Builder::new()
             .name("PTY reader".into())
             .spawn(move || {
+                if let Some(host) = host {
+                    host::start_helper(&host);
+                }
                 if let Err(error) = Self::connect(term, &proxy, options, policy) {
                     proxy.endpoint.lock().writer = Writer::Closed;
                     let mut state = proxy.state.lock();
@@ -738,7 +743,7 @@ mod tests {
             args: Vec::new(),
             directory: None,
         };
-        let (session, rx) = Session::start(shell, size, LaunchPolicy::default()).unwrap();
+        let (session, rx) = Session::start(shell, size, LaunchPolicy::default(), None).unwrap();
         wait_for_update(&session, &rx, |update| {
             update.exited && update.start_error.is_some()
         });
@@ -1561,7 +1566,7 @@ mod tests {
                 "-i",
             ],
         );
-        let (session, rx) = Session::start(shell, size, LaunchPolicy::default()).unwrap();
+        let (session, rx) = Session::start(shell, size, LaunchPolicy::default(), None).unwrap();
         // Send chunks before the prompt appears to verify that startup preserves their order.
         session.input(b"printf 'n2n-%s".to_vec());
         session.input(b"\\n' started\r".to_vec());

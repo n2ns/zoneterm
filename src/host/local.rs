@@ -27,6 +27,56 @@ pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mu
     command.args(["/usr/bin/perl", "-e", TIME_LIMIT, seconds])
 }
 
+/// The shell command that runs the helper commands, such as `opencode-config`: N2N itself,
+/// quoted for double quotes.
+pub(crate) fn helper_command() -> String {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let mut command = String::from('"');
+    for c in exe.to_string_lossy().chars() {
+        if matches!(c, '"' | '$' | '`' | '\\') {
+            command.push('\\');
+        }
+        command.push(c);
+    }
+    command + "\" --n2n-helper"
+}
+
+/// N2N runs the helper commands itself.
+pub(crate) fn start_helper(_host: &str) {}
+
+/// Whether `client` can resume session `id` in `cwd`. The records are on this machine, so N2N
+/// checks them itself. Hibernation, which needs a `launcher`, is not available: there is no
+/// `/proc` to find its idle foreground process.
+pub fn check_session(
+    _query: &Query,
+    _host: &str,
+    client: &str,
+    id: &str,
+    cwd: &str,
+    store_env: &[&str],
+    launcher: Option<u32>,
+) -> bool {
+    // Compare with the resolved directory, as the client records it.
+    let Ok(cwd) = std::fs::canonicalize(cwd) else {
+        return false;
+    };
+    let (Some(cwd), Some(home)) = (cwd.to_str(), std::env::var_os("HOME")) else {
+        return false;
+    };
+    launcher.is_none()
+        && cwd.starts_with('/')
+        && std::path::Path::new(cwd).is_dir()
+        && n2n_server::session::saved(
+            home.as_ref(),
+            client,
+            id,
+            cwd,
+            false,
+            &store_env.join(" "),
+            |key| std::env::var_os(key),
+        )
+}
+
 /// Read the regular file at `path` if it has at most `limit` bytes. The file is on this
 /// machine, so no process is needed.
 pub fn read_file(_query: &Query, _host: &str, path: &str, limit: usize) -> FileRead {

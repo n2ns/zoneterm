@@ -34,6 +34,8 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Glob
 
 # Without font-kit, GPUI on macOS has no text system and draws no text.
 [target.'cfg(target_os = "macos")'.dependencies]
+# N2N checks resume records itself on macOS, with the same code n2n-server runs in WSL.
+n2n-server = { path = "server" }
 gpui_platform = { version = "0.3.0", features = ["font-kit"] }
 # Only the window test uses it, to press the close button.
 raw-window-handle = { version = "0.6.2", optional = true }

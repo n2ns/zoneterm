@@ -39,7 +39,7 @@ Choose the relevant command. Check that the filter ran at least one test.
 | Key bindings | `cargo test --locked --bin n2n-terminal shortcuts::` |
 | n2n-server and its install in WSL | `cargo clippy --locked -p n2n-server --target x86_64-unknown-linux-musl -- -D warnings` and `cargo test --locked --lib host::wsl::server -- --ignored` |
 
-Run `python3 tests/agy.py` and `python3 tests/claude.py` for wrapper changes, and `python3 tests/saved_sessions.py` for record validation, from the checkout in WSL. These are isolated fixtures. Report real CLI checks separately.
+Run `python3 tests/agy.py` and `python3 tests/claude.py` for wrapper changes, from the checkout in WSL. These are isolated fixtures. Record validation and the OpenCode overlay are covered by `cargo test --locked -p n2n-server --lib`, on Windows, the Mac and, for the Linux build, inside WSL. Report real CLI checks separately.
 
 For shared changes, broaden to `cargo fmt --check`, `cargo check --locked`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings` as appropriate. For documentation alone, check paths, formatting and links.
 

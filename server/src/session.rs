@@ -1,0 +1,586 @@
+//! Check a client's resume records in the user's home, without starting the client. Each
+//! check reads only metadata: a bounded prefix of a transcript or one database row.
+use rusqlite::types::Value;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, ToSql};
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Whether `client` can resume session `id` in `cwd`, the resolved working directory. With
+/// `hibernate`, the session must also be idle. `env` reads the environment that the client
+/// would start with: a store moved by one of `store_env` is not the one checked here.
+pub fn saved(
+    home: &Path,
+    client: &str,
+    id: &str,
+    cwd: &str,
+    hibernate: bool,
+    store_env: &str,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> bool {
+    if store_env
+        .split_whitespace()
+        .any(|key| env(key).is_some_and(|value| !value.is_empty()))
+    {
+        return false;
+    }
+    // N2N already checked the client's format. Allow only a single safe path component.
+    let bytes = id.as_bytes();
+    if !(1..=128).contains(&bytes.len())
+        || !bytes[0].is_ascii_alphanumeric()
+        || !bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return false;
+    }
+    let verify = match client {
+        "claude" => claude,
+        "codex" => codex,
+        "pi" => pi,
+        "agy" => agy,
+        "opencode" => opencode,
+        _ => return false,
+    };
+    verify(home, id, cwd, hibernate).unwrap_or(false)
+}
+
+type Checked = Result<bool, Box<dyn std::error::Error>>;
+type Row = serde_json::Map<String, serde_json::Value>;
+
+fn claude(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
+    let project: String = cwd
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let path = home
+        .join(".claude/projects")
+        .join(project)
+        .join(format!("{id}.jsonl"));
+    saved_jsonl(&path, hibernate, |row| {
+        if row.get("sessionId").is_some_and(|v| v != id) {
+            return Some(false);
+        }
+        // Claude may write metadata and attachments before the first turn.
+        if !matches!(text(row, "type"), Some("user" | "assistant")) {
+            return None;
+        }
+        Some(text(row, "sessionId") == Some(id) && text(row, "cwd") == Some(cwd))
+    })
+}
+
+fn codex(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
+    let root = home.join(".codex");
+    let row = lookup(
+        &root.join("state_5.sqlite"),
+        "SELECT rollout_path FROM threads WHERE id=? AND cwd=? AND archived=0
+        AND attached_thread_parent_id IS NULL AND agent_role IS NULL
+        AND source='cli' AND thread_source='user' AND agent_path IS NULL",
+        &[&id, &cwd],
+    )?;
+    let Some([Value::Text(rollout)]) = row.as_deref() else {
+        return Ok(false);
+    };
+    if rollout.is_empty() {
+        return Ok(false);
+    }
+    // A relative path would be relative to the terminal's directory.
+    let rollout = Path::new(cwd).join(rollout);
+    let (Ok(resolved), Ok(sessions)) =
+        (rollout.canonicalize(), root.join("sessions").canonicalize())
+    else {
+        return Ok(false);
+    };
+    let name = rollout.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if !resolved.starts_with(sessions)
+        || !name.ends_with(&format!("-{id}.jsonl"))
+        || !file(&rollout)
+    {
+        return Ok(false);
+    }
+    if !hibernate {
+        // Restart can resume an interrupted turn's conversation.
+        return Ok(true);
+    }
+    // A thread and its writer lock can both exist before the first user turn.
+    let turn = lookup(
+        &root.join("thread_history_1.sqlite"),
+        "SELECT status, completed_at IS NOT NULL, first_user_item_id IS NOT NULL
+        FROM thread_turns WHERE thread_id=? ORDER BY rollout_ordinal DESC LIMIT 1",
+        &[&id],
+    )?;
+    Ok(turn
+        == Some(vec![
+            Value::Text("completed".into()),
+            Value::Integer(1),
+            Value::Integer(1),
+        ]))
+}
+
+fn pi(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
+    let project = format!(
+        "--{}--",
+        cwd.trim_start_matches('/').replace(['/', '\\', ':'], "-")
+    );
+    let folder = home.join(".pi/agent/sessions").join(project);
+    let suffix = format!("_{id}.jsonl");
+    let mut found = None;
+    for (i, entry) in std::fs::read_dir(folder)?.enumerate() {
+        if hibernate && i >= 1024 {
+            return Ok(false);
+        }
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name
+            .strip_suffix(&suffix)
+            .is_some_and(|stamp| pi_timestamp(stamp.as_bytes()))
+        {
+            if found.is_some() {
+                return Ok(false);
+            }
+            found = Some(entry.path());
+        }
+    }
+    let Some(found) = found else {
+        return Ok(false);
+    };
+    saved_jsonl(&found, hibernate, |row| {
+        Some(
+            text(row, "type") == Some("session")
+                && text(row, "id") == Some(id)
+                && text(row, "cwd") == Some(cwd),
+        )
+    })
+}
+
+/// `YYYY-MM-DDTHH-MM-SS-mmmZ`.
+fn pi_timestamp(stamp: &[u8]) -> bool {
+    const PATTERN: &[u8] = b"dddd-dd-ddTdd-dd-dd-dddZ";
+    stamp.len() == PATTERN.len()
+        && stamp.iter().zip(PATTERN).all(|(b, p)| match p {
+            b'd' => b.is_ascii_digit(),
+            p => b == p,
+        })
+}
+
+fn agy(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
+    let root = home.join(".gemini/antigravity-cli");
+    if !file(&root.join("conversations").join(format!("{id}.db"))) {
+        return Ok(false);
+    }
+    let summaries = root.join("conversation_summaries.db");
+    if !hibernate {
+        let row = lookup(
+            &summaries,
+            "SELECT workspace_uris FROM conversation_summaries
+            WHERE conversation_id=? AND nesting_depth=0",
+            &[&id],
+        )?;
+        let Some([Value::Text(workspaces)]) = row.as_deref() else {
+            return Ok(false);
+        };
+        let workspaces: serde_json::Value = serde_json::from_str(workspaces)?;
+        let uri = serde_json::Value::String(file_uri(cwd));
+        return Ok(workspaces.as_array().is_some_and(|w| w.contains(&uri)));
+    }
+    Ok(lookup(
+        &summaries,
+        "SELECT 1 FROM conversation_summaries WHERE conversation_id=?
+        AND status='CASCADE_RUN_STATUS_IDLE' AND not_fully_idle=0 AND killed=0
+        AND nesting_depth=0 AND last_user_input_step_index>=0 AND step_count>0",
+        &[&id],
+    )?
+    .is_some())
+}
+
+fn opencode(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
+    // OpenCode V2 stores all local projects in one database. A child session or a remote
+    // workspace can share the same directory as the local CLI.
+    let row = lookup(
+        &home.join(".local/share/opencode/opencode.db"),
+        "SELECT time_suspended IS NULL AND time_busy <= time_idle AND idle_outcome='succeeded'
+        FROM session_v2 WHERE id=? AND directory=? AND parent_id IS NULL
+        AND workspace_id IS NULL AND time_archived IS NULL",
+        &[&id, &cwd],
+    )?;
+    // During a new turn, time_idle still refers to the previous one.
+    Ok(row.is_some_and(|row| !hibernate || row == [Value::Integer(1)]))
+}
+
+fn text<'a>(row: &'a Row, key: &str) -> Option<&'a str> {
+    row.get(key).and_then(|v| v.as_str())
+}
+
+/// A regular, readable, non-empty file that is not a symlink.
+fn file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file() && m.len() > 0)
+        && File::open(path).is_ok()
+}
+
+/// Check a transcript's first records. Directory encodings are lossy, so the original
+/// identity is checked in a bounded prefix, without full transcript validation. `verify`
+/// decides on a record, or returns `None` to read the next one.
+fn saved_jsonl(path: &Path, hibernate: bool, verify: impl Fn(&Row) -> Option<bool>) -> Checked {
+    if !file(path) {
+        return Ok(false);
+    }
+    if hibernate {
+        return Ok(true);
+    }
+    let mut remaining = 256 * 1024;
+    let mut stream = BufReader::new(File::open(path)?);
+    for _ in 0..64 {
+        let mut line = Vec::new();
+        (&mut stream)
+            .take(remaining + 1)
+            .read_until(b'\n', &mut line)?;
+        let length = line.len() as u64;
+        if line.is_empty() || length > remaining {
+            return Ok(false);
+        }
+        remaining -= length;
+        let serde_json::Value::Object(row) =
+            serde_json::from_slice(&replace_lone_surrogates(&line))?
+        else {
+            return Ok(false);
+        };
+        if let Some(valid) = verify(&row) {
+            return Ok(valid);
+        }
+    }
+    Ok(false)
+}
+
+/// Replace each `\uXXXX` escape of an unpaired UTF-16 surrogate with U+FFFD. Node writes one
+/// for a truncated emoji, and Python reads it, but serde_json refuses the whole record.
+fn replace_lone_surrogates(line: &[u8]) -> Vec<u8> {
+    let escape = |i: usize| -> Option<u16> {
+        let hex = line.get(i..i + 6)?.strip_prefix(b"\\u")?;
+        u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
+    };
+    let mut out = Vec::with_capacity(line.len());
+    let mut i = 0;
+    while i < line.len() {
+        if line[i] != b'\\' {
+            out.push(line[i]);
+            i += 1;
+            continue;
+        }
+        match escape(i) {
+            Some(0xD800..=0xDBFF) if matches!(escape(i + 6), Some(0xDC00..=0xDFFF)) => {
+                out.extend_from_slice(&line[i..i + 12]);
+                i += 12;
+            }
+            Some(0xD800..=0xDFFF) => {
+                out.extend_from_slice(b"\\uFFFD");
+                i += 6;
+            }
+            // Any other escape, including `\\`, which must not start a new one.
+            _ => {
+                out.extend_from_slice(&line[i..(i + 2).min(line.len())]);
+                i += 2;
+            }
+        }
+    }
+    out
+}
+
+/// The first row of a read-only query, or `None` when the database or the row is missing.
+fn lookup(
+    path: &Path,
+    sql: &str,
+    args: &[&dyn ToSql],
+) -> Result<Option<Vec<Value>>, Box<dyn std::error::Error>> {
+    if !file(path) {
+        return Ok(None);
+    }
+    // Live WAL databases require their existing sidecars for an up-to-date read.
+    let sidecar = |suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let live = sidecar("-wal").exists();
+    if live && !sidecar("-shm").is_file() {
+        return Ok(None);
+    }
+    let mut uri = file_uri(&path.to_string_lossy()) + "?mode=ro";
+    if !live {
+        uri += "&immutable=1";
+    }
+    let db = Connection::open_with_flags(
+        uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    db.busy_timeout(Duration::from_millis(100))?;
+    let mut statement = db.prepare(sql)?;
+    let columns = statement.column_count();
+    Ok(statement
+        .query_row(args, |row| (0..columns).map(|i| row.get(i)).collect())
+        .optional()?)
+}
+
+/// A `file:` URI for an absolute path, like Python's `Path.as_uri`.
+fn file_uri(path: &str) -> String {
+    // Only Windows paths, in the tests, use backslashes as separators.
+    let path = if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    };
+    let mut uri = String::from(if path.starts_with('/') {
+        "file://"
+    } else {
+        "file:///"
+    });
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/_.-~".contains(&byte) {
+            uri.push(byte as char);
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    const STORES: &str = "N2N_TEST_STORE N2N_TEST_OTHER_STORE";
+    const CWD: &str = "/demo/a-b";
+
+    struct Home {
+        root: PathBuf,
+        env: HashMap<&'static str, &'static str>,
+    }
+
+    impl Home {
+        fn new(name: &str) -> Self {
+            let root =
+                std::env::temp_dir().join(format!("n2n-saved-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).unwrap();
+            Self {
+                root,
+                env: HashMap::new(),
+            }
+        }
+
+        fn saved_in(&self, client: &str, id: &str, cwd: &str, hibernate: bool) -> bool {
+            self.saved_with(client, id, cwd, hibernate, STORES)
+        }
+
+        fn saved_with(
+            &self,
+            client: &str,
+            id: &str,
+            cwd: &str,
+            hibernate: bool,
+            stores: &str,
+        ) -> bool {
+            saved(&self.root, client, id, cwd, hibernate, stores, |key| {
+                self.env.get(key).map(OsString::from)
+            })
+        }
+
+        fn saved(&self, client: &str, id: &str, hibernate: bool) -> bool {
+            self.saved_in(client, id, CWD, hibernate)
+        }
+
+        fn write(&self, relative: &str, content: &str) -> PathBuf {
+            let path = self.root.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, content).unwrap();
+            path
+        }
+    }
+
+    impl Drop for Home {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    const ID: &str = "0b3a3d2e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+    const OTHER: &str = "1c4b4e3f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
+
+    fn sql_records(home: &Home) {
+        let rollout = home.write(&format!(".codex/sessions/rollout-{ID}.jsonl"), "{}");
+        let db = Connection::open(home.root.join(".codex/state_5.sqlite")).unwrap();
+        db.execute(
+            "CREATE TABLE threads AS SELECT ?1 AS rollout_path, ?2 AS id,
+            ?3 AS cwd, 0 AS archived, NULL AS attached_thread_parent_id, NULL AS agent_role,
+            'cli' AS source, 'user' AS thread_source, NULL AS agent_path",
+            (rollout.to_str().unwrap(), ID, CWD),
+        )
+        .unwrap();
+        home.write(
+            &format!(".gemini/antigravity-cli/conversations/{ID}.db"),
+            "conversation",
+        );
+        let db = Connection::open(
+            home.root
+                .join(".gemini/antigravity-cli/conversation_summaries.db"),
+        )
+        .unwrap();
+        db.execute(
+            "CREATE TABLE conversation_summaries AS SELECT ?1 AS conversation_id,
+            ?2 AS workspace_uris, 0 AS nesting_depth, 'CASCADE_RUN_STATUS_RUNNING' AS status,
+            0 AS not_fully_idle, 0 AS killed, 1 AS last_user_input_step_index, 2 AS step_count",
+            (ID, serde_json::json!([file_uri(CWD)]).to_string()),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn opencode_checks_the_shared_database() {
+        let mut home = Home::new("opencode");
+        let id = "ses_012345abcdefABCxyz01234567";
+        let other = "ses_012345abcdefabcxyz01234567";
+        let path = home.root.join(".local/share/opencode/opencode.db");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        assert!(!home.saved("opencode", id, false) && !path.exists());
+        let db = Connection::open(&path).unwrap();
+        db.pragma_update(None, "journal_mode", "WAL").unwrap();
+        db.execute_batch(
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory, parent_id,
+            workspace_id, time_archived, time_suspended, time_busy, time_idle, idle_outcome)",
+        )
+        .unwrap();
+        for (row, busy) in [(id, 1), (other, 3)] {
+            db.execute(
+                "INSERT INTO session_v2 VALUES (?1, ?2, NULL, NULL, NULL, NULL, ?3, 2, 'succeeded')",
+                (row, CWD, busy),
+            )
+            .unwrap();
+        }
+        assert!(home.saved("opencode", id, true) && home.saved("opencode", id, false));
+        assert!(!home.saved("opencode", other, true) && home.saved("opencode", other, false));
+        home.env.insert("N2N_TEST_STORE", "/custom");
+        assert!(!home.saved("opencode", id, false));
+        home.env.clear();
+        for (directory, parent, workspace, archived) in [
+            ("/other", None, None, None),
+            (CWD, Some(other), None, None),
+            (CWD, None, Some("remote"), None),
+            (CWD, None, None, Some(1)),
+        ] {
+            db.execute(
+                "UPDATE session_v2 SET directory=?1, parent_id=?2, workspace_id=?3,
+                time_archived=?4 WHERE id=?5",
+                (directory, parent, workspace, archived, id),
+            )
+            .unwrap();
+            assert!(!home.saved("opencode", id, true) && !home.saved("opencode", id, false));
+            assert!(home.saved("opencode", other, false));
+        }
+        db.execute(
+            "UPDATE session_v2 SET time_busy=1, time_suspended=3 WHERE id=?1",
+            [other],
+        )
+        .unwrap();
+        assert!(!home.saved("opencode", other, true) && home.saved("opencode", other, false));
+    }
+
+    #[test]
+    fn each_client_checks_its_records() {
+        let mut home = Home::new("clients");
+        sql_records(&home);
+        for client in ["codex", "agy"] {
+            assert!(home.saved(client, ID, false), "{client}");
+            // Interrupted sessions are eligible for restart, not hibernation.
+            assert!(!home.saved(client, ID, true), "{client}");
+        }
+        for (client, relative, key, kind) in [
+            (
+                "claude",
+                format!(".claude/projects/-demo-a-b/{ID}.jsonl"),
+                "sessionId",
+                "user",
+            ),
+            (
+                "pi",
+                format!(".pi/agent/sessions/--demo-a-b--/2026-01-01T00-00-00-000Z_{ID}.jsonl"),
+                "id",
+                "session",
+            ),
+        ] {
+            let prefix = if client == "claude" {
+                serde_json::json!({"type": "mode", key: ID}).to_string() + "\n"
+            } else {
+                String::new()
+            };
+            let record = serde_json::json!({"type": kind, key: ID, "cwd": CWD});
+            let with = |field: &str, value: serde_json::Value| {
+                let mut record = record.clone();
+                record[field] = value;
+                record.to_string()
+            };
+            for invalid in [
+                "{".to_owned(),
+                "{}".to_owned(),
+                with(key, OTHER.into()),
+                // These paths map to the same directory name in both CLIs.
+                with("cwd", "/demo/a/b".into()),
+                with("padding", "x".repeat(512 * 1024).into()),
+            ] {
+                home.write(&relative, &format!("{prefix}{invalid}\n"));
+                assert!(!home.saved(client, ID, false), "{client}");
+                assert!(home.saved(client, ID, true), "{client}");
+            }
+            home.write(&relative, &format!("{prefix}{record}\n"));
+            assert!(home.saved(client, ID, false), "{client}");
+        }
+        for client in ["codex", "claude", "pi", "agy"] {
+            for invalid in ["", "../escape", "-f", "a b", "*", &"a".repeat(129)] {
+                assert!(!home.saved(client, invalid, true), "{client} {invalid}");
+            }
+            assert!(!home.saved(client, OTHER, false), "{client}");
+            assert!(!home.saved_in(client, ID, "/demo/a/b", false), "{client}");
+            // N2N supplies only the selected client's variable names.
+            for key in ["N2N_TEST_STORE", "N2N_TEST_OTHER_STORE"] {
+                home.env.insert(key, "/custom");
+                assert!(!home.saved(client, ID, false), "{client}");
+                assert!(!home.saved(client, ID, true), "{client}");
+                assert!(
+                    home.saved_with(client, ID, CWD, false, "UNRELATED"),
+                    "{client}"
+                );
+                home.env.insert(key, "");
+                assert!(home.saved(client, ID, false), "{client}");
+                home.env.clear();
+            }
+        }
+    }
+
+    #[test]
+    fn transcripts_may_hold_lone_surrogates() {
+        let home = Home::new("surrogates");
+        let record = serde_json::json!({"type": "user", "sessionId": ID, "cwd": CWD});
+        // Node writes a truncated emoji as a lone surrogate escape. Python accepts it.
+        let prefix = r#"{"type": "summary", "summary": "cut \ud83d", "pair": "\ud83d\ude00", "slash": "\\ud83d"}"#;
+        home.write(
+            &format!(".claude/projects/-demo-a-b/{ID}.jsonl"),
+            &format!("{prefix}\n{record}\n"),
+        );
+        assert!(home.saved("claude", ID, false));
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn backslashes_in_unix_paths_are_escaped() {
+        assert_eq!(file_uri("/home/u/a\\b"), "file:///home/u/a%5Cb");
+    }
+
+    #[test]
+    fn file_uris_match_python() {
+        assert_eq!(file_uri("/demo/a b/ü"), "file:///demo/a%20b/%C3%BC");
+    }
+}

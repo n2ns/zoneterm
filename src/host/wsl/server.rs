@@ -1,7 +1,8 @@
 //! n2n-server inside each distribution. N2N embeds the Linux binary, installs it in
 //! `~/.n2n-server/<id>` on first use and keeps one running per distribution, so requests read
 //! the distribution's files with Linux calls and need no tools from it.
-// N2N reads every status but UNAVAILABLE by name and treats the rest as unavailable.
+// N2N treats statuses it does not name, such as UNAVAILABLE, as unavailable, and only the
+// server decodes requests.
 #[allow(dead_code)]
 #[path = "../../../server/src/protocol.rs"]
 mod protocol;
@@ -25,7 +26,8 @@ const LAUNCH: &str = r#"server="$HOME/.n2n-server/$1/n2n-server"
 exec "$server""#;
 const NOT_INSTALLED: i32 = 3;
 
-// Replace the binary atomically and remove the copies of other builds. The temporary name is
+// Replace the binary atomically and remove the copies of other builds that no process runs:
+// a running server belongs to an N2N that still offers it to its shells. The temporary name is
 // per process, so two N2N windows installing at once cannot write the same file.
 const INSTALL: &str = r#"
 set -e
@@ -36,7 +38,11 @@ cat > "$dir/n2n-server.$$"
 chmod 755 "$dir/n2n-server.$$"
 mv -f "$dir/n2n-server.$$" "$dir/n2n-server"
 for old in "$root"/*; do
-    [ "$old" = "$dir" ] || rm -rf "$old"
+    [ "$old" = "$dir" ] && continue
+    for exe in /proc/[0-9]*/exe; do
+        [ "$(readlink "$exe" 2>/dev/null)" = "$old/n2n-server" ] && continue 2
+    done
+    rm -rf "$old"
 done
 "#;
 
@@ -234,19 +240,77 @@ fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
     result
 }
 
+/// The shell command that runs n2n-server's helper commands, such as `opencode-config`.
+pub(crate) fn helper_command() -> String {
+    format!(r#""$HOME/.n2n-server/{ID}/n2n-server""#)
+}
+
+/// Install and start the server before a launch shell needs its helper commands. A failure
+/// leaves those commands unavailable, as their callers allow.
+pub(crate) fn start_helper(host: &str) {
+    let _ = Server::get(
+        host,
+        &Query::default(),
+        Instant::now() + Duration::from_secs(30),
+    );
+}
+
+/// Send one request, starting the server if needed. The reply is due within `timeout`.
+fn request(
+    query: &Query,
+    host: &str,
+    operation: u8,
+    payload: &[u8],
+    timeout: Duration,
+) -> io::Result<Reply> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let server = Server::get(host, query, deadline)?;
+    server.call(
+        query,
+        deadline.min(Instant::now() + timeout),
+        operation,
+        payload,
+    )
+}
+
 /// Read the regular file at `path` in the distribution if it has at most `limit` bytes.
 pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRead {
-    let deadline = Instant::now() + Duration::from_secs(30);
     let mut payload = (limit as u64).to_le_bytes().to_vec();
     payload.extend_from_slice(path.as_bytes());
-    let reply = Server::get(host, query, deadline)
-        .and_then(|server| server.call(query, deadline, READ_FILE, &payload));
-    match reply {
+    match request(query, host, READ_FILE, &payload, Duration::from_secs(30)) {
         Ok((DATA, data)) => FileRead::Data(data),
         Ok((NOT_FILE, _)) => FileRead::NotFile,
         Ok((TOO_LARGE, _)) => FileRead::TooLarge,
         _ => FileRead::Unavailable,
     }
+}
+
+/// Whether `client` can resume session `id` in `cwd` in the distribution, and with a
+/// `launcher`, whether that launcher's foreground process is the idle client.
+pub fn check_session(
+    query: &Query,
+    host: &str,
+    client: &str,
+    id: &str,
+    cwd: &str,
+    store_env: &[&str],
+    launcher: Option<u32>,
+) -> bool {
+    let store_env = store_env.join(" ");
+    let check = SessionCheck {
+        client,
+        id,
+        cwd,
+        store_env: &store_env,
+        launcher,
+    };
+    let Some(payload) = check.encode() else {
+        return false;
+    };
+    matches!(
+        request(query, host, CHECK_SESSION, &payload, Duration::from_secs(6)),
+        Ok((DATA, reply)) if reply == [1]
+    )
 }
 
 #[cfg(test)]
@@ -312,6 +376,51 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
         }
         shell("rm -rf /tmp/n2n-server-test");
+    }
+
+    #[test]
+    #[ignore = "requires WSL and Ubuntu_26"]
+    fn an_install_keeps_the_running_server_of_another_build() {
+        assert!(matches!(hostname(), FileRead::Data(_)));
+        // Run a copy as another build's server, then install this build again. The server
+        // stops with its wsl.exe, which this test holds.
+        shell(
+            r#"mkdir -p "$HOME/.n2n-server/other-build" &&
+            cp "$HOME/.n2n-server/$1/n2n-server" "$HOME/.n2n-server/other-build/""#,
+        );
+        let mut other = crate::host::command(HOST, "/")
+            .unwrap()
+            .args([
+                "/bin/sh",
+                "-c",
+                r#"exec "$HOME/.n2n-server/other-build/n2n-server""#,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = other.stdout.take().unwrap();
+        assert!(matches!(read_frame(&mut output), Ok(Some((0, DATA, _)))));
+        SERVERS.lock().unwrap().remove(HOST);
+        shell(r#"rm -rf "$HOME/.n2n-server/$1""#);
+        assert!(matches!(hostname(), FileRead::Data(_)));
+        let kept = crate::host::command(HOST, "/")
+            .unwrap()
+            .args([
+                "/bin/sh",
+                "-c",
+                r#"[ -x "$HOME/.n2n-server/other-build/n2n-server" ]"#,
+            ])
+            .status()
+            .unwrap()
+            .success();
+        let _ = other.kill();
+        let _ = other.wait();
+        shell(r#"rm -rf "$HOME/.n2n-server/other-build""#);
+        assert!(
+            kept,
+            "the install removed a running server of another build"
+        );
     }
 
     #[test]
