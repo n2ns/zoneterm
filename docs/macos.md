@@ -1,12 +1,12 @@
 # macOS support plan
 
-Status: phases 0 and 1 done. N2N currently builds and runs only on Windows, where every shell runs in WSL. On macOS, shells run on the local machine. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
+Status: phases 0 to 2 done. N2N builds on Windows, where every shell runs in WSL, and on macOS, where the terminal engine runs local shells. The macOS app does not yet have shell integration or desktop integration. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
 
 ## Current platform ties
 
 ### Process and PTY
 
-- `src/session.rs` starts each shell through `host::shell`, which on Windows runs `wsl.exe --distribution <distro> --cd <dir>`. Alacritty creates the ConPTY.
+- `src/session.rs` starts each shell through `host::shell`, which on Windows runs `wsl.exe --distribution <distro> --cd <dir> --exec`. Alacritty creates the ConPTY. On macOS, `src/host/local.rs` runs `/usr/bin/env` in the directory and Alacritty creates a Unix PTY.
 - `src/platform/windows/job.rs` places each shell in a Windows job object, so closing a terminal reaps only its own processes.
 - `vendor/conpty` bundles `conpty.dll` and `OpenConsole.exe`. `build.rs` copies them next to the executable and handles only x86_64 Windows.
 - The Alacritty patch makes several Windows-only changes, recorded in `vendor/alacritty_terminal/N2N.md`. These changes cover ConPTY handle ownership, IOCP draining and the 250 ms exit drain. Its grid, history, find and wide-character changes are platform independent. The VTE patch is platform independent.
@@ -35,7 +35,7 @@ Status: phases 0 and 1 done. N2N currently builds and runs only on Windows, wher
 | `src/platform/windows/clipboard.rs` | `CF_UNICODETEXT` read for OSC 52 |
 | `src/workspace/hibernate.rs`, `src/platform/windows/memory.rs` | `HeapOptimizeResources` after startup |
 | `src/i18n.rs`, `src/platform/windows/locale.rs` | `GetUserDefaultUILanguage` |
-| `src/settings.rs` | Configuration under `%APPDATA%\N2N Terminal` |
+| `src/settings.rs`, `src/platform/*/paths.rs` | Configuration under `%APPDATA%\N2N Terminal`, or `~/Library/Application Support/N2N Terminal` on macOS |
 | `src/workspace/sync.rs`, `src/platform/windows/watch.rs` | Shared settings sync between instances through directory change notifications. It is already compiled only on Windows |
 | `src/settings/fonts.rs` | Default faces Segoe UI, Cascadia Mono, Consolas and Microsoft YaHei UI |
 | `src/shortcuts.rs` | Default bindings use Ctrl |
@@ -53,8 +53,9 @@ The scripts that N2N injects into the shell assume Linux and Bash:
 ### Tests
 
 - The window tests use Win32 `SendInput` and UI Automation. `src/workspace/window_test/ime.rs` and `ime_stream.rs` call Win32 directly.
-- The session and live tests start `Ubuntu_26`.
-- Process cleanup tests count job object processes.
+- The session and live tests start `host::TEST_HOST`: `Ubuntu_26` on Windows and the local host on macOS. `wsl_interactive_resize_and_exit` needs the foreground monitor and runs only on Windows until phase 3.
+- Process cleanup tests count job object processes on Windows. On macOS, `closing_busy_tab_reaps_its_shell_and_its_jobs` checks the shell, its foreground program and a background job with `kill -0`.
+- The window test simulates notification clicks through the Windows tray, so `session_alerts` runs only on Windows.
 
 ## Target structure
 
@@ -64,11 +65,11 @@ src/
                  background query, path conversion, folder listing
   host/
     wsl.rs       Windows: WSL commands, later also wslpath and \\wsl$ handling
-    local.rs     macOS: the user's login shell, native paths, std::fs listing
+    local.rs     macOS: local commands through /usr/bin/env in the requested directory
   platform.rs    engine crate: operating system services without GPUI
   platform/
     windows/     job, clipboard, locale, memory, file watch
-    macos/       process group, pasteboard, locale, config dir
+    macos/       config dir, later pasteboard, locale and file watch
   desktop.rs     application crate: services bound to the GPUI window
   desktop/
     windows/     notifications, placement, IME
@@ -90,13 +91,16 @@ Rules:
 
 ## Open problems on macOS
 
-These have not been tested on a Mac.
+These have not been tested on a Mac unless stated.
 
 - **zsh is the default shell.** `BASH_FUNC_…` does not work there. A zsh integration has to load the user's own `.zshrc` first, for example from a temporary `ZDOTDIR`, and then define the wrappers, without editing the user's files. Whether hooks load automatically depends on this.
 - **There is no `/proc`.** Foreground command line and directory can come from `ps`, `lsof` or libproc. The Codex thread match through `/proc/locks` may have no exact equivalent. AGENTS.md forbids guessing a thread, so the binding may have to stay unset, and Codex sessions on macOS would then not be restored.
 - **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. Signing should use a tool that is always present, such as `shasum`, or a small native helper.
 - **PTY exit handling.** The Windows-only parts of the Alacritty patch do not apply. The exit, ordering and handle tests in `src/session/exit_test.rs` need a Unix counterpart.
-- **Process cleanup.** Use a new session and process group per shell (`setsid`) and signal the group on close. Unlike a job object, a descendant can leave the group, so the cleanup guarantee is weaker and must be tested.
+- **Process cleanup.** Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The shell passes the hangup to its jobs. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.
+- **GNU tools in host commands.** Background commands assume Linux tools: `src/dirs.rs` uses `find -printf`, `src/cli.rs` uses `setsid --wait` and `timeout`, `src/ai/recovery.rs` uses `/usr/bin/timeout`. macOS has none of these, so folder listing, CLI installation and saved-session checks fail there until they are replaced.
+- **Shared settings sync.** Windows wakes other windows of the same profile through directory change notifications. macOS has no watcher yet, so the sync and its writer methods are compiled only on Windows and in tests.
+- **Notifications.** macOS shows no system notification yet. `src/notifications.rs` drops the requests there.
 - **Packaging.** An `.app` bundle with `Info.plist` and an `icns` icon, code signing and notarization.
 
 ## Phases
@@ -105,7 +109,21 @@ These have not been tested on a Mac.
 | --- | --- | --- |
 | 0 (done) | Rename `distro` to the host name and move `src/wsl.rs` to `src/host/wsl.rs`. No change in behavior | On Windows: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, the window test and the live session suite |
 | 1 (done) | Move every `windows-sys` use into `platform/windows/` and `desktop/windows/` | Same checks; `windows_sys` and `wsl.exe` appear only in the allowed modules |
-| 2 | Build on macOS: `host/local.rs`, process group cleanup, macOS config dir | `cargo build` on a Mac; session tests pass against the local shell |
+| 2 (done) | Build on macOS: `host/local.rs`, process group cleanup, macOS config dir | `cargo build` on a Mac; session tests pass against the local shell |
 | 3 | Shell integration: `proc_darwin` and zsh wrappers, Claude first, then Codex | Real Claude and Codex runs on a Mac: hooks load, status, session ID and restore |
 | 4 | Desktop integration: clipboard and OSC 52, notification click, IME, placement, language, fonts and shortcuts | Each checked in the running app on a Mac |
 | 5 | macOS window test harness (CGEvent, Accessibility) and packaging | Window test passes on a Mac; a signed `.app` launches |
+
+## Building and testing on the Mac
+
+The Mac keeps a clone at `~/_projects/n2n-terminal`. Rust is installed with rustup in `~/.cargo`, at the same version as Windows, without changing the shell startup files, so commands add `~/.cargo/bin` to `PATH` themselves. GPUI compiles Metal shaders and needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`).
+
+Bring the clone to the Windows checkout's commit with a `git bundle`, then copy the changed and untracked files over SSH. The clone sets `core.fileMode false`, because files copied from Windows appear executable.
+
+```sh
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked --lib -- session:: host:: --include-ignored --test-threads=1
+```

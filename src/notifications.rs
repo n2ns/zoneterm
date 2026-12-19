@@ -78,6 +78,9 @@ impl Notifications {
         let (sender, receiver) = async_channel::unbounded();
         #[cfg(windows)]
         let hwnd = native::attach(window, sender);
+        // macOS notifications come in phase 4 of docs/macos.md. Until then nothing clicks.
+        #[cfg(not(windows))]
+        drop(sender);
         cx.spawn_in(window, async move |view, cx| {
             while let Ok(id) = receiver.recv().await {
                 if view
@@ -106,12 +109,16 @@ impl Notifications {
         if let Some(hwnd) = self.hwnd {
             native::show(hwnd, id, status, name);
         }
+        #[cfg(not(any(windows, test)))]
+        let _ = (id, status, name);
     }
     pub fn dismiss(&self, id: usize) {
         #[cfg(windows)]
         if let Some(hwnd) = self.hwnd {
             native::dismiss(hwnd, id);
         }
+        #[cfg(not(windows))]
+        let _ = id;
     }
     #[cfg(all(windows, test))]
     pub fn simulate_click(&self, id: usize) {

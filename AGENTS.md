@@ -36,7 +36,7 @@ Choose by task. Follow additional links only for the parts of the change that ne
 
 ## Verification
 
-Run Cargo from the repository root with the lockfile. Before project test runs, close old clients from this checkout and verify their exit. Leave other WSL sessions alone.
+Run Cargo from the repository root with the lockfile. Before project test runs, close old clients from this checkout and verify their exit. Leave other WSL sessions alone. For macOS builds and tests, see [docs/macos.md](docs/macos.md#building-and-testing-on-the-mac).
 
 For N2N Terminal UI tests on Windows, prefer native automation where permitted. Use Windows UI Automation to locate the intended control or notification, Win32 `SendInput` for mouse and keyboard input, and Rust integration tests to verify focus, session state and text. Use Computer Use for visual checks and exploratory interaction. When testing a system notification click, verify that Windows delivered `NIN_BALLOONUSERCLICK`. Report simulated callbacks separately.
 

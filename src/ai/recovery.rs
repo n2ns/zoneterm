@@ -60,8 +60,8 @@ mod tests {
         for agent in super::super::session_id::UUID_CLIENTS {
             let keys = agent.adapter().launch.store_env.join(" ");
             for launcher in [None, Some(123)] {
-                assert!(probe("Ubuntu", cwd, agent, &invalid, launcher).is_none());
-                let cmd = probe("Ubuntu", cwd, agent, &id, launcher).unwrap();
+                assert!(probe(crate::host::TEST_HOST, cwd, agent, &invalid, launcher).is_none());
+                let cmd = probe(crate::host::TEST_HOST, cwd, agent, &id, launcher).unwrap();
                 let mut args = cmd
                     .get_args()
                     .map(|a| a.to_str().unwrap())

@@ -344,17 +344,15 @@ impl Session {
         policy: &LaunchPolicy,
         overlay: bool,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
-        let (program, args) = host::shell(host, directory);
-        let mut args = monitored_args(args, &[]);
+        let mut shell = monitored(host::shell(host, directory), &[]);
         if let Some(launch) = launch {
             if overlay {
-                args.push("--return-to-shell".into());
-                args.push(directory.into());
+                shell.args.push("--return-to-shell".into());
+                shell.args.push(directory.into());
             }
-            args.extend(launch.arguments(directory)?);
+            shell.args.extend(launch.arguments(directory)?);
         }
-        host::check_command_size(program, &args)?;
-        let shell = tty::Shell::new(program.into(), args);
+        host::check_command_size(shell.program, &shell.args)?;
         Self::start(shell, size, *policy)
     }
 
@@ -381,13 +379,15 @@ impl Session {
     }
 
     fn start(
-        shell: tty::Shell,
+        shell: host::Shell,
         size: WindowSize,
         policy: LaunchPolicy,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
         Self::prepare_processes()?;
         let options = tty::Options {
-            shell: Some(shell),
+            shell: Some(tty::Shell::new(shell.program.into(), shell.args)),
+            working_directory: shell.directory,
+            #[cfg(windows)]
             escape_args: true,
             ..Default::default()
         };
@@ -636,18 +636,20 @@ impl Session {
     }
 }
 
-fn monitored_args(args: [&str; 4], shell: &[&str]) -> Vec<String> {
-    args.into_iter()
-        .chain([
-            "--exec",
+/// Run the N2N bridge on the host, then `shell` or the user's login shell.
+fn monitored(mut host_shell: host::Shell, shell: &[&str]) -> host::Shell {
+    host_shell.args.extend(
+        [
             "/bin/sh",
             "-c",
             crate::ai::launch::BOOTSTRAP,
             "n2n-terminal",
-        ])
+        ]
+        .into_iter()
         .chain(shell.iter().copied())
-        .map(str::to_owned)
-        .collect()
+        .map(str::to_owned),
+    );
+    host_shell
 }
 
 impl Drop for Session {
@@ -665,15 +667,20 @@ mod tests {
         crate::SessionId::parse(crate::Agent::Pi, &uuid::Uuid::from_u128(n).to_string()).unwrap()
     }
     use super::*;
-    use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
+    use alacritty_terminal::vte::ansi::Rgb;
+    #[cfg(windows)]
+    use alacritty_terminal::vte::ansi::{Color, NamedColor};
     use async_channel::Receiver;
     use std::time::{Duration, Instant};
 
+    // ConPTY limits the command line. A Unix PTY passes arguments unchanged.
+    #[cfg(windows)]
     #[test]
     fn long_restore_keeps_the_bridge_out_of_the_command_line() {
         let cwd = format!("/{}", "a".repeat(4094));
-        let (program, args) = host::shell("Ubuntu_26", &cwd);
-        let mut args = monitored_args(args, &[]);
+        let host::Shell {
+            program, mut args, ..
+        } = monitored(host::shell("Ubuntu_26", &cwd), &[]);
         assert!(args.iter().all(|arg| arg == &cwd || arg.len() < 256));
         args.extend(
             Launch::Restore(Agent::Codex, test_id(7))
@@ -722,7 +729,11 @@ mod tests {
             cell_width: 8,
             cell_height: 16,
         };
-        let shell = tty::Shell::new(r"C:\<>\invalid.exe".into(), Vec::new());
+        let shell = host::Shell {
+            program: r"C:\<>\invalid.exe",
+            args: Vec::new(),
+            directory: None,
+        };
         let (session, rx) = Session::start(shell, size, LaunchPolicy::default()).unwrap();
         wait_for_update(&session, &rx, |update| {
             update.exited && update.start_error.is_some()
@@ -1275,8 +1286,17 @@ mod tests {
             panic!("the session started");
         };
         let sent = String::from_utf8_lossy(sent).into_owned();
+        // The flood limit drops color queries when the UI falls behind. Every color reply
+        // that is sent must still come before the reply parsed after it.
+        let colors = sent.matches("\x1b]11;rgb:").count();
         let pair = "\x1b]11;rgb:1010/1111/1414\x07\x1b[?6c";
-        assert_eq!(sent.matches(pair).count(), 20000);
+        assert_eq!(sent.matches("\x1b[?6c").count(), 20000);
+        assert!(colors > 0);
+        assert_eq!(
+            sent.matches(pair).count(),
+            colors,
+            "a reply overtook a color reply"
+        );
     }
 
     #[test]
@@ -1525,10 +1545,9 @@ mod tests {
     }
 
     fn test_session(size: WindowSize) -> (Session, Receiver<()>) {
-        let (program, args) = host::shell("Ubuntu_26", "/");
         // Use an isolated shell with history disabled and no interactive startup files.
-        let args = monitored_args(
-            args,
+        let shell = monitored(
+            host::shell(host::TEST_HOST, "/"),
             &[
                 "/usr/bin/env",
                 "HISTFILE=/dev/null",
@@ -1537,12 +1556,7 @@ mod tests {
                 "-i",
             ],
         );
-        let (session, rx) = Session::start(
-            tty::Shell::new(program.into(), args),
-            size,
-            LaunchPolicy::default(),
-        )
-        .unwrap();
+        let (session, rx) = Session::start(shell, size, LaunchPolicy::default()).unwrap();
         // Send chunks before the prompt appears to verify that startup preserves their order.
         session.input(b"printf 'n2n-%s".to_vec());
         session.input(b"\\n' started\r".to_vec());
@@ -1567,6 +1581,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     fn wait_for_update(session: &Session, rx: &Receiver<()>, check: impl Fn(&Update) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -1774,6 +1789,105 @@ mod tests {
         }
     }
 
+    #[test]
+    #[cfg(unix)]
+    #[ignore = "starts local shells"]
+    fn closing_busy_tab_reaps_its_shell_and_its_jobs() {
+        let size = WindowSize {
+            num_cols: 96,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let (survivor, _rx) = test_session(size);
+        let (busy, busy_rx) = test_session(size);
+        // Octal escapes keep the markers out of echoed input. A background job and a
+        // foreground program both belong to the closed terminal.
+        busy.input(b"sleep 90 & sh -c 'printf \"\\100pids:%s:%s:%s:\\100ready\\n\" \"$PPID\" \"$$\" \"$!\"; exec sleep 90'\r".to_vec());
+        wait_for(&busy, "@ready");
+        let screen: String = busy
+            .term
+            .lock()
+            .grid()
+            .display_iter()
+            .map(|cell| cell.c)
+            .collect();
+        let ids: Vec<u32> = screen
+            .split_once("@pids:")
+            .unwrap()
+            .1
+            .split(':')
+            .take(2)
+            .map(|id| id.trim().parse().unwrap())
+            .collect();
+        let jobs = std::process::Command::new("/bin/sh")
+            .args(["-c", &format!("pgrep -P {} sleep", ids[0])])
+            .output()
+            .unwrap();
+        let mut pids = ids.clone();
+        pids.extend(
+            String::from_utf8(jobs.stdout)
+                .unwrap()
+                .split_whitespace()
+                .map(|id| id.parse::<u32>().unwrap())
+                // The foreground program is also a sleep child of the shell.
+                .filter(|id| *id != ids[1]),
+        );
+        assert_eq!(
+            pids.len(),
+            3,
+            "shell, foreground program and background job: {pids:?}"
+        );
+        let list = pids
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+        survivor.input(format!("for p in {list}; do kill -0 $p || printf '\\147one-%s\\n' $p; done; printf '\\100checked\\n'\r").into_bytes());
+        wait_for(&survivor, "@checked");
+        let before: String = survivor
+            .term
+            .lock()
+            .grid()
+            .display_iter()
+            .map(|cell| cell.c)
+            .collect();
+        assert!(
+            !before.contains("gone-"),
+            "a process exited before the close"
+        );
+        drop(busy);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !busy_rx.is_closed() {
+            assert!(Instant::now() < deadline, "PTY teardown timed out");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        survivor.input(format!(
+            "for i in 1 2 3 4 5 6 7 8 9 10; do alive=; for p in {list}; do kill -0 $p 2>/dev/null && alive=\"$alive $p\"; done; [ -z \"$alive\" ] && break; sleep 0.2; done; printf '\\100alive:%s:\\n' \"$alive\"\r"
+        ).into_bytes());
+        wait_for(&survivor, "@alive:");
+        let screen: String = survivor
+            .term
+            .lock()
+            .grid()
+            .display_iter()
+            .map(|cell| cell.c)
+            .collect();
+        let alive = screen
+            .rsplit_once("@alive:")
+            .unwrap()
+            .1
+            .split_once(':')
+            .unwrap()
+            .0
+            .trim();
+        assert_eq!(alive, "", "processes of the closed terminal survived");
+        survivor.input(b"printf '\\100survivor-ok\\n'\r".to_vec());
+        wait_for(&survivor, "@survivor-ok");
+    }
+
+    // The foreground monitor reports the directory from /proc, which macOS lacks.
+    #[cfg(windows)]
     #[test]
     #[ignore = "requires the Ubuntu_26 WSL distribution"]
     fn wsl_interactive_resize_and_exit() {

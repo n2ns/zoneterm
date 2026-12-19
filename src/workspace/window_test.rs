@@ -18,6 +18,8 @@ mod mouse;
 mod navigation;
 mod picker;
 mod recent;
+// Notification clicks are simulated through the Windows tray.
+#[cfg(windows)]
 mod session_alerts;
 mod settings_page;
 mod splits;
@@ -225,10 +227,12 @@ fn wsl_window_switch_and_render() {
                         assert_eq!(app.current().unwrap().label(), "第二个会话");
                     })
                     .unwrap();
+                #[cfg(windows)]
                 session_alerts::search_and_navigation(desktop, cx).await;
                 navigation::exercise(desktop, cx).await;
                 settings_page::exercise(desktop, cx).await;
                 dragging::exercise(desktop, cx).await;
+                #[cfg(windows)]
                 session_alerts::exercise(desktop, cx).await;
                 splits::exercise(desktop, &single, cx).await;
                 picker::exercise(desktop, cx).await;

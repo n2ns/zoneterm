@@ -130,7 +130,7 @@ impl Default for Settings {
     }
 }
 pub(crate) fn user_config_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("N2N Terminal"))
+    n2n_terminal::platform::paths::config_root().map(|root| root.join("N2N Terminal"))
 }
 pub(crate) const SETTINGS: &str = "settings.json";
 pub(crate) const RECENT: &str = "recent.json";
@@ -266,7 +266,9 @@ impl Settings {
             #[cfg(not(test))]
             None => Self {
                 restore_ai: false,
-                unreadable: Some(tr!("缺少 APPDATA", "APPDATA is unavailable").into()),
+                unreadable: Some(
+                    tr!("找不到配置目录", "The configuration folder is unavailable").into(),
+                ),
                 ..Self::default()
             },
         };
@@ -400,6 +402,8 @@ fn home_keeps_pins_and_shell_directory_without_duplicate_recent_rows() {
     assert_eq!(home_dirs(&full, "B", &recent), ["1", "2", "3", "4", "5"]);
 }
 
+// Windows can open a file with no sharing, which makes it unreadable to others.
+#[cfg(windows)]
 #[test]
 fn only_missing_files_can_be_initialized() {
     use std::os::windows::fs::OpenOptionsExt;
@@ -435,6 +439,7 @@ fn only_missing_files_can_be_initialized() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(windows)]
 #[test]
 fn settings_that_could_not_be_read_are_never_overwritten() {
     use std::os::windows::fs::OpenOptionsExt;
