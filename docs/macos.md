@@ -1,0 +1,106 @@
+# macOS support plan
+
+Status: design only. N2N currently builds and runs only on Windows, where every shell runs in WSL. On macOS, shells run on the local machine. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac.
+
+## Current platform ties
+
+### Process and PTY
+
+- `src/session.rs` starts each shell through `wsl::shell`, which runs `wsl.exe --distribution <distro> --cd <dir>`. Alacritty creates the ConPTY.
+- `src/session/job.rs` places each shell in a Windows job object, so closing a terminal reaps only its own processes.
+- `vendor/conpty` bundles `conpty.dll` and `OpenConsole.exe`. `build.rs` copies them next to the executable and handles only x86_64 Windows.
+- The Alacritty patch makes several Windows-only changes, recorded in `vendor/alacritty_terminal/N2N.md`. These changes cover ConPTY handle ownership, IOCP draining and the 250 ms exit drain. Its grid, history, find and wide-character changes are platform independent. The VTE patch is platform independent.
+
+### WSL as the shell host
+
+- The `distro` string identifies the host throughout the workspace. It keys `settings::recent_dirs`, `settings::pinned_dirs`, `History::load` and `Snapshot::load` (`src/workspace/startup.rs`).
+- `src/wsl.rs` covers the following:
+  - finding the default distribution;
+  - choosing the start directory;
+  - building interactive and background commands;
+  - limiting the command line length.
+- `src/dirs.rs` lists folders by running `find` through `wsl::command`.
+- `src/cli.rs` finds AI launchers with a WSL login-shell probe.
+- `src/ai/saved.py` and each adapter's `saved.py` run in the terminal's WSL directory to verify resume records.
+- `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution.
+
+### Desktop integration
+
+| File | Windows dependency |
+| --- | --- |
+| `src/notifications.rs` | Tray balloon notifications and their click callback (`NIN_BALLOONUSERCLICK`) |
+| `src/placement.rs`, `src/main.rs` | Restore bounds and monitor placement through the native window handle |
+| `src/workspace/input.rs`, `src/workspace/input/native.rs` | IME composition cancel and the Ctrl+Tab modifier hook |
+| `src/session/clipboard.rs` | `CF_UNICODETEXT` read for OSC 52 |
+| `src/workspace/hibernate.rs` | `HeapOptimizeResources` after startup |
+| `src/i18n.rs` | `GetUserDefaultUILanguage` |
+| `src/settings.rs` | Configuration under `%APPDATA%\N2N Terminal` |
+| `src/workspace/sync.rs`, `src/workspace/sync/watch.rs` | Shared settings sync between instances through directory change notifications. It is already compiled only on Windows |
+| `src/settings/fonts.rs` | Default faces Segoe UI, Cascadia Mono, Consolas and Microsoft YaHei UI |
+| `src/shortcuts.rs` | Default bindings use Ctrl |
+| `app.rc`, `assets/n2n-terminal.ico` | Windows icon and resources |
+
+### Shell integration
+
+The scripts that N2N injects into the shell assume Linux and Bash:
+
+- `src/foreground.sh` exports the `claude` and other wrappers as `BASH_FUNC_…` variables, which only Bash reads.
+- `src/foreground.sh` reads `/proc/$pid/cmdline` and `/proc/$shell/cwd`. `src/ai/event.pl` and `src/ai/adapters/codex/event.pl` read `/proc/$pid/stat`. `src/ai/check.py` and `src/ai/foreground.ts` also read `/proc`.
+- `src/ai/adapters/codex/codex.pl` finds the Codex thread by matching the writer lease's device and inode from `/proc/locks` to the foreground process.
+- Reports are signed with `/usr/bin/perl` and `Digest::SHA`.
+
+### Tests
+
+- The window tests use Win32 `SendInput` and UI Automation.
+- The session and live tests start `Ubuntu_26`.
+- Process cleanup tests count job object processes.
+
+## Target structure
+
+```
+src/
+  host/          where shells run: launch command, default host, start directory,
+                 background query, path conversion, folder listing
+    mod.rs       one set of functions used by the rest of the code
+    wsl.rs       Windows: today's wsl.rs plus wslpath and \\wsl$ handling
+    local.rs     macOS: the user's login shell, native paths, std::fs listing
+  platform/      operating system APIs outside the terminal engine
+    mod.rs
+    windows/     job, clipboard, notifications, placement, IME, locale, memory, config dir
+    macos/       process group, pasteboard, notifications, locale, config dir
+  integration/   scripts injected into the shell
+    common/      signing, OSC reports, adapter logic shared by both systems
+    proc_linux   reads /proc
+    proc_darwin  uses ps, lsof or libproc
+    bash, zsh    how the client wrappers are defined in each shell
+```
+
+Rules:
+
+1. Select each implementation at compile time with `#[cfg(target_os = …)]` and identical function signatures. One binary serves one system, so trait objects add nothing.
+2. Replace `distro: String` with a host identifier. On Windows its value stays the distribution name, so saved settings, history and layouts keep their keys.
+3. The engine (`src/lib.rs`, `src/session.rs`, `src/screen.rs`) stays independent of GPUI and reaches the system only through `host` and `platform`.
+4. The GPUI views stay shared. Platform differences there are limited to default fonts, default shortcuts (Cmd on macOS, Option as Meta) and title bar style.
+5. No module outside `platform/windows` uses `windows-sys`, and no module outside `host/wsl.rs` calls `wsl.exe`.
+
+## Open problems on macOS
+
+These have not been tested on a Mac.
+
+- **zsh is the default shell.** `BASH_FUNC_…` does not work there. A zsh integration has to load the user's own `.zshrc` first, for example from a temporary `ZDOTDIR`, and then define the wrappers, without editing the user's files. Whether hooks load automatically depends on this.
+- **There is no `/proc`.** Foreground command line and directory can come from `ps`, `lsof` or libproc. The Codex thread match through `/proc/locks` may have no exact equivalent. AGENTS.md forbids guessing a thread, so the binding may have to stay unset, and Codex sessions on macOS would then not be restored.
+- **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. Signing should use a tool that is always present, such as `shasum`, or a small native helper.
+- **PTY exit handling.** The Windows-only parts of the Alacritty patch do not apply. The exit, ordering and handle tests in `src/session/exit_test.rs` need a Unix counterpart.
+- **Process cleanup.** Use a new session and process group per shell (`setsid`) and signal the group on close. Unlike a job object, a descendant can leave the group, so the cleanup guarantee is weaker and must be tested.
+- **Packaging.** An `.app` bundle with `Info.plist` and an `icns` icon, code signing and notarization.
+
+## Phases
+
+| Phase | Work | Verification |
+| --- | --- | --- |
+| 0 | Rename `distro` to the host identifier and move `src/wsl.rs` to `src/host/wsl.rs`. No change in behavior | On Windows: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, the window test and the live session suite |
+| 1 | Move every `windows-sys` use into `platform/windows/` | Same checks; `windows_sys` and `wsl.exe` appear only in the allowed modules |
+| 2 | Build on macOS: `host/local.rs`, process group cleanup, macOS config dir | `cargo build` on a Mac; session tests pass against the local shell |
+| 3 | Shell integration: `proc_darwin` and zsh wrappers, Claude first, then Codex | Real Claude and Codex runs on a Mac: hooks load, status, session ID and restore |
+| 4 | Desktop integration: clipboard and OSC 52, notification click, IME, placement, language, fonts and shortcuts | Each checked in the running app on a Mac |
+| 5 | macOS window test harness (CGEvent, Accessibility) and packaging | Window test passes on a Mac; a signed `.app` launches |

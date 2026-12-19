@@ -1,6 +1,6 @@
 # N2N Terminal
 
-N2N is a native Windows terminal for independent WSL shells and AI CLIs. Build on Windows with stable Rust (MSVC), Visual Studio C++ Build Tools and the Windows SDK. WSL hosts the shells. See [README.md](README.md) for user-facing behavior and build prerequisites.
+N2N is a native Windows terminal for independent WSL shells and AI CLIs. Build on Windows with stable Rust (MSVC), Visual Studio C++ Build Tools and the Windows SDK. WSL hosts the shells. macOS support with local shells is planned in [docs/macos.md](docs/macos.md). See [README.md](README.md) for user-facing behavior and build prerequisites.
 
 ## Where changes belong
 
@@ -19,6 +19,7 @@ N2N is a native Windows terminal for independent WSL shells and AI CLIs. Build o
 - Keep process startup and blocking I/O off the GPUI thread. Release grid locks before expensive rendering. Closing a terminal must only reap its own processes.
 - Keep AI adapters local to each launch. Never infer a Codex thread from a directory or timestamp. Leave ambiguous IDs unset and clear stale bindings on exit. Manual titles take precedence.
 - Write documentation and code comments in English. Use `tr!` or `tr_fmt!` from `src/i18n.rs` for UI text, Chinese first and English second. System language defaults to English outside Chinese locales.
+- Keep platform code where [docs/macos.md](docs/macos.md#current-platform-ties) lists it. Add Windows API calls, `wsl.exe` commands, `/proc` reads and Bash-only shell code only to those files, or to the `host/`, `platform/` and `integration/` modules once they exist. Keep shared logic free of them.
 - Define configurable actions in `src/shortcuts.rs` and encode terminal keys in `src/keys.rs`. Keep plain Tab available to the shell. Show shortcut hints only in the top menus, the sidebar layout menu and settings.
 
 ## Project skills
