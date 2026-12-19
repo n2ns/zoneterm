@@ -170,10 +170,10 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.current().unwrap().label(), "终端 1");
             assert_eq!(app.tabs[0].id, 2);
             assert_eq!(app.tabs[0].directory, "/home/user/_projects");
-            assert_eq!(app.wsl.directory, "/home/user");
+            assert_eq!(app.host.directory, "/home/user");
             assert_eq!(app.tabs.len(), 2);
             assert_eq!(&*app.panes, [3]);
-            app.open(app.wsl.directory.clone(), cx);
+            app.open(app.host.directory.clone(), cx);
             assert_eq!(
                 app.tabs.len(),
                 2,
@@ -219,7 +219,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 [4],
                 "a background tab cannot enter this layout"
             );
-            app.open_at(app.wsl.directory.clone(), None, cx);
+            app.open_at(app.host.directory.clone(), None, cx);
             app.move_tab(5, 4, cx);
             app.activate(4, cx);
             app.split_right(5, 4, cx);

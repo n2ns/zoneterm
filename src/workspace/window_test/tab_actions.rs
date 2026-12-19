@@ -68,7 +68,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     let start = Instant::now();
     while handle
-        .update(cx, |app, _, _| app.wsl.directory != "/tmp")
+        .update(cx, |app, _, _| app.host.directory != "/tmp")
         .unwrap()
     {
         assert!(start.elapsed().as_secs() < 12, "cwd did not follow cd");
@@ -152,7 +152,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, cx| {
             assert_eq!(app.current().unwrap().directory, "/tmp");
-            assert_eq!(app.wsl.recent[0], "/tmp");
+            assert_eq!(app.host.recent[0], "/tmp");
             app.close(9, cx);
             app.activate(8, cx);
         })
@@ -201,7 +201,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, cx| {
             assert_eq!(app.project_root(), Some("/home/user"));
-            assert_eq!(app.wsl.directory, "/tmp");
+            assert_eq!(app.host.directory, "/tmp");
             app.request_close_project("/home/user", cx);
             assert_eq!(app.project_root(), Some("/tmp"));
         })
@@ -210,7 +210,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert!(app.tabs.is_empty());
             assert!(app.panes.is_empty() && app.tabs.active.is_none());
-            assert_eq!(app.wsl.directory, "/tmp");
+            assert_eq!(app.host.directory, "/tmp");
             assert_eq!(app.status_path().as_deref(), Some("/tmp"));
         })
         .unwrap();

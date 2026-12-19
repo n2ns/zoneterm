@@ -289,13 +289,15 @@ impl Workspace {
     }
 
     pub(crate) fn status_path(&self) -> Option<gpui::SharedString> {
-        let path = self.current().map_or(self.wsl().directory.as_str(), |tab| {
-            tab.title
-                .split_once(':')
-                .filter(|(host, dir)| host.contains('@') && dir.trim().starts_with(['~', '/']))
-                .map(|(_, dir)| dir.trim())
-                .unwrap_or(&tab.cwd)
-        });
+        let path = self
+            .current()
+            .map_or(self.host().directory.as_str(), |tab| {
+                tab.title
+                    .split_once(':')
+                    .filter(|(host, dir)| host.contains('@') && dir.trim().starts_with(['~', '/']))
+                    .map(|(_, dir)| dir.trim())
+                    .unwrap_or(&tab.cwd)
+            });
         (!path.is_empty()).then(|| path.to_owned().into())
     }
 
@@ -334,7 +336,7 @@ impl Workspace {
                     .truncate()
                     .mr(px(10.))
                     .text_color(ink.rgb(0xb8bac3))
-                    .child(self.wsl().distro.clone()),
+                    .child(self.host().name.clone()),
             );
         bar.when(path.is_some(), |s| s.child(ink.glyph("folder", 14., QUIET)))
             .child(div().min_w_0().flex_1().truncate().children(path))
@@ -428,7 +430,7 @@ impl Render for Workspace {
             .font(crate::settings::FontTarget::Interface.font(self.settings()))
             .text_size(px(self.settings().ui_size as f32))
             .track_focus(self.focus());
-        if self.wsl().distro.is_empty() {
+        if self.host().name.is_empty() {
             return root
                 .child(
                     row()
@@ -564,7 +566,7 @@ impl Render for Workspace {
                                                     .child(crate::shortcuts::Action::New.label()),
                                             )
                                             .child(ink.glyph("chevron-up", 14., MINT)),
-                                        LaunchTarget::Current(self.wsl().directory.clone()),
+                                        LaunchTarget::Current(self.host().directory.clone()),
                                         cx,
                                     ))
                                     .child(

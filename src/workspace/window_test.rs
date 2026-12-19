@@ -147,7 +147,7 @@ fn wsl_window_switch_and_render() {
                             window,
                             cx,
                         );
-                        assert!(app.wsl.distro.is_empty() && app.tabs.is_empty());
+                        assert!(app.host.name.is_empty() && app.tabs.is_empty());
                         app
                     })
                 },

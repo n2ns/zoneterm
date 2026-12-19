@@ -382,7 +382,7 @@ impl Workspace {
             .on_click(cx.listener(move |this, _, win, cx| {
                 this.focus_workspace(win, cx);
                 if this.project_root() == Some(target.as_str()) && this.project_tab_count() == 0 {
-                    this.open_at(this.wsl().directory.clone(), None, cx);
+                    this.open_at(this.host().directory.clone(), None, cx);
                 } else {
                     this.switch_project(&target, cx);
                 }

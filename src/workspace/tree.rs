@@ -48,7 +48,7 @@ impl Workspace {
         let root = self
             .project_root()
             .filter(|p| p.starts_with('/'))
-            .unwrap_or(&self.wsl.directory);
+            .unwrap_or(&self.host.directory);
         self.tree_root(root.to_owned(), cx);
     }
 
@@ -94,10 +94,10 @@ impl Workspace {
             }
             return;
         };
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         let dir = path.clone();
-        let (owner, query) = n2n_terminal::wsl::Query::cancellable();
-        let read = cx.background_spawn(async move { query.entries(&distro, &dir) });
+        let (owner, query) = n2n_terminal::host::Query::cancellable();
+        let read = cx.background_spawn(async move { query.entries(&host, &dir) });
         tree.loads.insert(
             path.clone(),
             cx.spawn(async move |view, cx| {

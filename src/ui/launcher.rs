@@ -55,7 +55,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Div {
         let ink = self.ink();
-        let entries = std::iter::once(None).chain(self.wsl().agents.iter().copied().map(Some));
+        let entries = std::iter::once(None).chain(self.host().agents.iter().copied().map(Some));
         // Only the centered home button opens upward.
         let (anchor, corner, offset) =
             if self.panes().is_empty() && matches!(target, LaunchTarget::Current(_)) {

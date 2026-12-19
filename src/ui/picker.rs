@@ -33,7 +33,7 @@ impl Workspace {
                     .text_size(self.settings().ui_px(12.))
                     .text_color(ink.rgb(MUTED))
                     .truncate()
-                    .child(self.wsl().distro.clone()),
+                    .child(self.host().name.clone()),
             )
             .child(div().flex_1())
             .child(
@@ -100,7 +100,7 @@ impl Workspace {
                     .text_size(sidebar_detail)
                     .child(tr!("最近目录", "Recent Folders")),
             )
-            .children(self.wsl().recent.iter().enumerate().map(|(i, dir)| {
+            .children(self.host().recent.iter().enumerate().map(|(i, dir)| {
                 let selected = dir == path;
                 let target = dir.clone();
                 let name = dir

@@ -25,7 +25,7 @@ impl Inbox {
         &mut self,
         tab: &Tab,
         background: bool,
-        distro: &str,
+        host: &str,
         muted: &BTreeSet<(String, String)>,
     ) -> bool {
         let Some(agent) = tab.agent else {
@@ -43,7 +43,7 @@ impl Inbox {
             status: tab.status,
             unread: background,
         });
-        background && !is_muted(muted, distro, &tab.directory)
+        background && !is_muted(muted, host, &tab.directory)
     }
 
     fn push(&mut self, notice: Notice) {
@@ -77,8 +77,8 @@ impl Inbox {
     }
 }
 
-fn is_muted(muted: &BTreeSet<(String, String)>, distro: &str, dir: &str) -> bool {
-    !muted.is_empty() && muted.contains(&(distro.to_owned(), dir.to_owned()))
+fn is_muted(muted: &BTreeSet<(String, String)>, host: &str, dir: &str) -> bool {
+    !muted.is_empty() && muted.contains(&(host.to_owned(), dir.to_owned()))
 }
 
 #[cfg(test)]

@@ -50,20 +50,20 @@ struct Changes {
 }
 
 impl Files {
-    fn read(&mut self, dir: &Path, distro: &str) -> Changes {
+    fn read(&mut self, dir: &Path, host: &str) -> Changes {
         Changes {
             preferences: self.preferences.changed(dir, settings::SETTINGS, || {
                 settings::read_shared(settings::SETTINGS)
             }),
             recent: self.recent.changed(dir, settings::RECENT, || {
-                settings::shared_dirs(settings::RECENT, distro)
+                settings::shared_dirs(settings::RECENT, host)
             }),
             pinned: self.pinned.changed(dir, settings::PINNED, || {
-                settings::shared_dirs(settings::PINNED, distro)
+                settings::shared_dirs(settings::PINNED, host)
             }),
             history: self
                 .history
-                .changed(dir, history::FILE, || History::read_shared(distro)),
+                .changed(dir, history::FILE, || History::read_shared(host)),
         }
     }
 }
@@ -81,7 +81,7 @@ impl Workspace {
             }
         };
         cx.on_release(move |_, _| drop(stop)).detach();
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         cx.spawn(async move |view, cx| {
             let mut files = Files::default();
             let mut retry = false;
@@ -94,17 +94,17 @@ impl Workspace {
                     let writer = &app.settings_writer;
                     (
                         (!writer.is_pending()).then(|| writer.revision()),
-                        (app.wsl.directory_pending == 0).then_some(app.wsl.directory_revision),
+                        (app.host.directory_pending == 0).then_some(app.host.directory_revision),
                         app.history.revision(),
                     )
                 }) else {
                     break;
                 };
                 let path = dir.clone();
-                let distro = distro.clone();
+                let host = host.clone();
                 let (mut next, changes) = cx
                     .background_spawn(async move {
-                        let changes = files.read(&path, &distro);
+                        let changes = files.read(&path, &host);
                         (files, changes)
                     })
                     .await;
@@ -121,10 +121,11 @@ impl Workspace {
                         }
                     }
                     let mut dirs_changed = false;
-                    if dirs == Some(app.wsl.directory_revision) && app.wsl.directory_pending == 0 {
+                    if dirs == Some(app.host.directory_revision) && app.host.directory_pending == 0
+                    {
                         for (incoming, local) in [
-                            (changes.recent, &mut app.wsl.recent),
-                            (changes.pinned, &mut app.wsl.pinned),
+                            (changes.recent, &mut app.host.recent),
+                            (changes.pinned, &mut app.host.pinned),
                         ] {
                             if let Some(items) = incoming
                                 && items != *local

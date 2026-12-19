@@ -1,4 +1,4 @@
-use crate::wsl::Query;
+use crate::host::Query;
 use std::cmp::Ordering;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -7,31 +7,31 @@ pub struct Entry {
     pub is_dir: bool,
 }
 
-pub fn list(distro: &str, path: &str) -> Result<Vec<String>, String> {
-    Query::default().list(distro, path)
+pub fn list(host: &str, path: &str) -> Result<Vec<String>, String> {
+    Query::default().list(host, path)
 }
 
 fn names(entries: Vec<Entry>) -> Vec<String> {
     entries.into_iter().map(|entry| entry.name).collect()
 }
 
-pub fn entries(distro: &str, path: &str) -> Result<Vec<Entry>, String> {
-    Query::default().entries(distro, path)
+pub fn entries(host: &str, path: &str) -> Result<Vec<Entry>, String> {
+    Query::default().entries(host, path)
 }
 
 impl Query {
-    pub fn list(&self, distro: &str, path: &str) -> Result<Vec<String>, String> {
-        Ok(names(read_level(self, distro, path, false)?))
+    pub fn list(&self, host: &str, path: &str) -> Result<Vec<String>, String> {
+        Ok(names(read_level(self, host, path, false)?))
     }
 
-    pub fn entries(&self, distro: &str, path: &str) -> Result<Vec<Entry>, String> {
-        read_level(self, distro, path, true)
+    pub fn entries(&self, host: &str, path: &str) -> Result<Vec<Entry>, String> {
+        read_level(self, host, path, true)
     }
 }
 
 fn read_level(
     query: &Query,
-    distro: &str,
+    host: &str,
     path: &str,
     include_files: bool,
 ) -> Result<Vec<Entry>, String> {
@@ -42,7 +42,7 @@ fn read_level(
     // A trailing slash requires a directory. With -xtype d, find includes symlinks to
     // directories without following them recursively.
     let directory = format!("{}/", path.trim_end_matches('/'));
-    let mut find = crate::wsl::command(distro, "/")
+    let mut find = crate::host::command(host, "/")
         .ok_or(tr!("WSL 发行版名称无效", "Invalid WSL distribution name"))?;
     find.arg("/usr/bin/find")
         .arg(directory)

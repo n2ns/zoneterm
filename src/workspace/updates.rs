@@ -165,8 +165,8 @@ impl Workspace {
             return false;
         }
         if let Some(path) = update.cwd {
-            if active == Some(id) && self.wsl.directory != path {
-                self.wsl.directory.clone_from(&path);
+            if active == Some(id) && self.host.directory != path {
+                self.host.directory.clone_from(&path);
                 redraw = true;
             }
             tab.cwd = path;
@@ -181,7 +181,7 @@ impl Workspace {
             self.alerts.status_changed(
                 tab,
                 active != Some(id) || !self.window_active,
-                &self.wsl.distro,
+                &self.host.name,
                 &self.settings,
             );
         }

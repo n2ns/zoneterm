@@ -25,7 +25,7 @@ impl Workspace {
             return;
         };
         let files = paths.paths().to_vec();
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         let Some(target) = tab.session.input_target(tab.agent, tab.thread.clone()) else {
             return;
         };
@@ -39,9 +39,9 @@ impl Workspace {
             if let Some(previous) = previous {
                 previous.await;
             }
-            let (owner, query) = n2n_terminal::wsl::Query::cancellable();
+            let (owner, query) = n2n_terminal::host::Query::cancellable();
             let (text, files) = cx
-                .background_spawn(async move { (paths::convert(&query, &distro, &files), files) })
+                .background_spawn(async move { (paths::convert(&query, &host, &files), files) })
                 .await;
             drop(owner);
             let delivered = view.update(cx, |app, cx| {

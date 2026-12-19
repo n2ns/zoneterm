@@ -1,24 +1,24 @@
 //! Read-only session verification shared by startup and idle hibernation.
-use crate::{Agent, SessionId, wsl};
+use crate::{Agent, SessionId, host};
 use std::process::Command;
 
 /// A hibernation candidate also needs an idle foreground process owned by its launcher.
 pub fn check_session(
-    distro: &str,
+    host: &str,
     cwd: &str,
     agent: Agent,
     id: &SessionId,
-    query: &wsl::Query,
+    query: &host::Query,
     launcher: Option<u32>,
 ) -> bool {
-    let Some(mut cmd) = probe(distro, cwd, agent, id, launcher) else {
+    let Some(mut cmd) = probe(host, cwd, agent, id, launcher) else {
         return false;
     };
     query.run(&mut cmd).is_ok_and(|out| out.status.success())
 }
 
 fn probe(
-    distro: &str,
+    host: &str,
     cwd: &str,
     agent: Agent,
     id: &SessionId,
@@ -27,7 +27,7 @@ fn probe(
     if !id.valid_for(agent) || !cwd.starts_with('/') {
         return None;
     }
-    let mut cmd = wsl::command(distro, cwd)?;
+    let mut cmd = host::command(host, cwd)?;
     let adapter = agent.adapter();
     let script = [
         include_str!("saved.py"),

@@ -1,6 +1,6 @@
 use crate::{Agent, Session, SessionId, Status, Tab, Workspace, session::Launch};
 use gpui::{AppContext, Context};
-use n2n_terminal::{ai::recovery::check_session, wsl::Query};
+use n2n_terminal::{ai::recovery::check_session, host::Query};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -115,9 +115,9 @@ pub(crate) struct Candidate {
 }
 
 impl Candidate {
-    pub(crate) fn check(&self, distro: &str, query: &Query) -> bool {
+    pub(crate) fn check(&self, host: &str, query: &Query) -> bool {
         check_session(
-            distro,
+            host,
             &self.cwd,
             self.agent,
             &self.thread,
@@ -198,7 +198,7 @@ impl Workspace {
             })
             .detach();
         }
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor()
@@ -219,10 +219,10 @@ impl Workspace {
                     return;
                 };
                 for (candidate, query) in candidates {
-                    let distro = distro.clone();
+                    let host = host.clone();
                     let checked = cx
                         .background_spawn(async move {
-                            candidate.check(&distro, &query).then_some(candidate)
+                            candidate.check(&host, &query).then_some(candidate)
                         })
                         .await;
                     if let Some(checked) = checked {
@@ -289,7 +289,7 @@ impl Workspace {
                 .restrict_approval(agent, self.settings.auto_allow(agent));
         }
         match Session::launch_in_tab(
-            &self.wsl.distro,
+            &self.host.name,
             &tab.cwd,
             size,
             launch.clone(),

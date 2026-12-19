@@ -4,9 +4,9 @@ impl Workspace {
     pub(super) fn recent_list(&self, width: f32, cx: &Context<Self>) -> Div {
         let ink = self.ink();
         let dirs = crate::settings::home_dirs(
-            &self.wsl().pinned,
-            &self.wsl().directory,
-            &self.wsl().recent,
+            &self.host().pinned,
+            &self.host().directory,
+            &self.host().recent,
         );
         div()
             .flex()
@@ -35,8 +35,8 @@ impl Workspace {
                     .min_h_0()
                     .overflow_y_scroll()
                     .children(dirs.into_iter().enumerate().map(|(i, dir)| {
-                        let current = dir == self.wsl().directory;
-                        let pinned = self.wsl().pinned.iter().any(|p| p == dir);
+                        let current = dir == self.host().directory;
+                        let pinned = self.host().pinned.iter().any(|p| p == dir);
                         let target = dir.to_owned();
                         let pin_path = target.clone();
                         row()

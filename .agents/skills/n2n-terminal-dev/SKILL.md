@@ -9,7 +9,7 @@ Trace one terminal through the affected boundary below. Keep state with its owne
 
 ## Launch and close
 
-1. Check the distribution and Linux directory passed through `src/wsl.rs`. Preserve argument boundaries for spaces and Unicode. Background queries use `command`, while interactive sessions build on `shell`.
+1. Check the distribution and Linux directory passed through `src/host.rs` (implemented in `src/host/wsl.rs`). Preserve argument boundaries for spaces and Unicode. Background queries use `command`, while interactive sessions build on `shell`.
 2. Follow `Session::start` and `connect` in `src/session.rs`. Input may arrive while the endpoint is starting. Apply the latest pending size before flushing queued input. A closed endpoint must never become ready again.
 3. For a failed connection, check both the error update and the wake that delivers it. For an early close, trace the per-session job and ConPTY destruction order. ConPTY can wait for blocked output while its writer is alive.
 

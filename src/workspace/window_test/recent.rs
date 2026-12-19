@@ -6,7 +6,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Both the empty-state button and its arrow open the
     // picker. Canceling must leave the session list empty.
     handle
-        .update(cx, |app, _, _| app.wsl.agents.clear())
+        .update(cx, |app, _, _| app.host.agents.clear())
         .unwrap();
     t.click(490., 273., cx);
     handle
@@ -29,7 +29,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // results arrive while the menu is open.
     handle
         .update(cx, |app, _, cx| {
-            app.wsl.agents = vec![Agent::Claude, Agent::Pi];
+            app.host.agents = vec![Agent::Claude, Agent::Pi];
             cx.notify();
         })
         .unwrap();
@@ -131,7 +131,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Unpinning the second entry after pinning it to the
     // top should restore the original recency order.
     let second = handle
-        .update(cx, |app, _, _| app.wsl.recent[1].clone())
+        .update(cx, |app, _, _| app.host.recent[1].clone())
         .unwrap();
     let pin_x = handle
         .update(cx, |app, _, _| {
@@ -141,15 +141,15 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.click(pin_x, 384., cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.wsl.pinned.as_slice(), std::slice::from_ref(&second));
+            assert_eq!(app.host.pinned.as_slice(), std::slice::from_ref(&second));
             assert!(app.tabs.is_empty());
         })
         .unwrap();
     t.click(pin_x, 350., cx);
     handle
         .update(cx, |app, _, _| {
-            assert!(app.wsl.pinned.is_empty() && app.tabs.is_empty());
-            assert_eq!(app.wsl.recent[1], second);
+            assert!(app.host.pinned.is_empty() && app.tabs.is_empty());
+            assert_eq!(app.host.recent[1], second);
         })
         .unwrap();
     t.click(395., 384., cx);

@@ -69,8 +69,8 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
-    fn replace(layouts: &mut Layouts, distro: String, next: Self) -> std::io::Result<()> {
-        if let Some(data) = layouts.get(&distro) {
+    fn replace(layouts: &mut Layouts, host: String, next: Self) -> std::io::Result<()> {
+        if let Some(data) = layouts.get(&host) {
             // Preserve unknown formats and oversized layouts. A recognized layout
             // with a stale path must still be replaceable by the next valid one.
             let previous = Self::decode(data.clone()).ok_or(std::io::ErrorKind::InvalidData)?;
@@ -78,13 +78,13 @@ impl Snapshot {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
         }
-        layouts.insert(distro, serde_json::to_value(next)?);
+        layouts.insert(host, serde_json::to_value(next)?);
         Ok(())
     }
 
-    pub(super) fn load(distro: &str) -> Option<Self> {
+    pub(super) fn load(host: &str) -> Option<Self> {
         settings::read::<Layouts>(&placement::slot()?.layouts)
-            .remove(distro)
+            .remove(host)
             .and_then(Self::decode)
     }
 
@@ -206,17 +206,17 @@ impl Snapshot {
 
 impl Workspace {
     pub(crate) fn save_layout(&self) {
-        if self.wsl.distro.is_empty() {
+        if self.host.name.is_empty() {
             return;
         }
         let Some(slot) = placement::slot() else {
             return;
         };
         let snapshot = Snapshot::capture(self);
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         self.storage.submit(move || {
             if let Err(e) = settings::update(&slot.layouts, |layouts| {
-                Snapshot::replace(layouts, distro, snapshot)
+                Snapshot::replace(layouts, host, snapshot)
             }) {
                 eprintln!("Could not save layout: {e}");
             }
@@ -242,7 +242,7 @@ impl Workspace {
         self.sidebar.activity = saved.activity_selected && !saved.tree_selected;
         self.sidebar.width = saved.sidebar_width;
         let Some(current) = saved.current else {
-            self.open(self.wsl.directory.clone(), cx);
+            self.open(self.host.directory.clone(), cx);
             if saved.tree_selected {
                 self.open_project_tree(cx);
             }

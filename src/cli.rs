@@ -18,10 +18,10 @@ printf '\000n2n-probe-done\000'
 "#;
 
 /// A failed login must never look like a distribution with no CLIs.
-pub fn probe(distro: &str) -> Option<Vec<Agent>> {
-    let mut command = crate::wsl::command(distro, "~")?;
+pub fn probe(host: &str) -> Option<Vec<Agent>> {
+    let mut command = crate::host::command(host, "~")?;
     let check = CHECK.replace("@CLIENT_PATH@", CLIENT_PATH);
-    let output = crate::wsl::query(
+    let output = crate::host::query(
         command
             .args(["/bin/sh", "-c", LOGIN, "n2n-lookup", &check, "n2n-lookup"])
             .args(Agent::ALL.map(Agent::command)),
@@ -33,17 +33,17 @@ pub fn probe(distro: &str) -> Option<Vec<Agent>> {
         .then(|| detected(&output))
 }
 
-pub fn installed(distro: &str) -> Vec<Agent> {
-    probe(distro).unwrap_or_default()
+pub fn installed(host: &str) -> Vec<Agent> {
+    probe(host).unwrap_or_default()
 }
 
 /// Only compiled adapter metadata can reach the installer, never UI or project text.
-pub fn install(distro: &str, agent: Agent) -> bool {
-    run_installer(distro, agent, include_str!("cli/install.sh"))
+pub fn install(host: &str, agent: Agent) -> bool {
+    run_installer(host, agent, include_str!("cli/install.sh"))
 }
 
-fn run_installer(distro: &str, agent: Agent, script: &str) -> bool {
-    let Some(mut command) = crate::wsl::command(distro, "~") else {
+fn run_installer(host: &str, agent: Agent, script: &str) -> bool {
+    let Some(mut command) = crate::host::command(host, "~") else {
         return false;
     };
     let script = script
@@ -65,7 +65,7 @@ fn run_installer(distro: &str, agent: Agent, script: &str) -> bool {
         "n2n-installer",
         agent.command(),
     ]);
-    crate::wsl::Query::default()
+    crate::host::Query::default()
         .run_for(&mut command, Duration::from_secs(630))
         .is_ok_and(|out| out.status.success() && out.stdout.ends_with(b"\0n2n-installed\0"))
 }
@@ -88,17 +88,17 @@ mod tests {
     #[test]
     #[ignore = "requires WSL"]
     fn installer_uses_adapter_arguments_without_accessing_the_network() {
-        let distro = crate::wsl::default_distro().unwrap();
+        let host = crate::host::default_host().unwrap();
         // Substitute the download in a disposable home after the login shell starts.
         let fixture = include_str!("cli/fixture.sh");
         let body = include_str!("cli/install.sh").replace("curl -q", "fixture_download -q");
         assert!(body.contains("fixture_download -q"));
         let script = |status| format!("{fixture}\ndownload_status={status}\n(\n{body}\n)");
         for agent in Agent::ALL {
-            assert!(run_installer(&distro, agent, &script(0)), "{agent:?}");
+            assert!(run_installer(&host, agent, &script(0)), "{agent:?}");
         }
-        assert!(!run_installer(&distro, Agent::Claude, &script(18)));
-        assert!(!run_installer(&distro, Agent::Pi, &script(2)));
+        assert!(!run_installer(&host, Agent::Claude, &script(18)));
+        assert!(!run_installer(&host, Agent::Pi, &script(2)));
     }
 
     #[test]

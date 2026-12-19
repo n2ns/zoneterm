@@ -45,7 +45,7 @@ impl Clients {
 
 impl Workspace {
     pub(crate) fn recheck_cli(&mut self, agent: Agent, cx: &mut Context<Self>) {
-        let slot = &mut self.wsl.clients.installs[agent as usize];
+        let slot = &mut self.host.clients.installs[agent as usize];
         if *slot == Some(CliState::NotFound) {
             *slot = None;
         }
@@ -53,25 +53,25 @@ impl Workspace {
     }
 
     pub(crate) fn cli_state(&self, agent: Agent) -> CliState {
-        self.wsl
+        self.host
             .clients
-            .state(agent, self.wsl.agents.contains(&agent))
+            .state(agent, self.host.agents.contains(&agent))
     }
 
     pub(crate) fn refresh_clients(&mut self, cx: &mut Context<Self>) {
-        if self.wsl.distro.is_empty() {
+        if self.host.name.is_empty() {
             return;
         }
-        let clients = &mut self.wsl.clients;
+        let clients = &mut self.host.clients;
         clients.checking = true;
         clients.revision += 1;
         let revision = clients.revision;
-        let distro = self.wsl.distro.clone();
-        let probe = cx.background_spawn(async move { cli::probe(&distro) });
+        let host = self.host.name.clone();
+        let probe = cx.background_spawn(async move { cli::probe(&host) });
         cx.spawn(async move |view, cx| {
             let agents = probe.await;
             let _ = view.update(cx, |app, cx| {
-                let clients = &mut app.wsl.clients;
+                let clients = &mut app.host.clients;
                 // A newer post-install scan wins over a slow startup or settings scan.
                 if clients.revision != revision {
                     return;
@@ -86,7 +86,7 @@ impl Workspace {
                             *slot = None;
                         }
                     }
-                    app.wsl.agents = agents;
+                    app.host.agents = agents;
                 }
                 if first {
                     app.sync_visible_tabs(cx);
@@ -102,17 +102,17 @@ impl Workspace {
         if !matches!(self.cli_state(agent), CliState::Missing | CliState::Failed) {
             return;
         }
-        self.wsl.clients.installs[agent as usize] = Some(CliState::Installing);
+        self.host.clients.installs[agent as usize] = Some(CliState::Installing);
         cx.notify();
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         let job = cx.background_spawn(async move {
             // Window tests exercise the click and recheck without changing installed software.
-            !cfg!(test) && cli::install(&distro, agent)
+            !cfg!(test) && cli::install(&host, agent)
         });
         cx.spawn(async move |view, cx| {
             let success = job.await;
             let _ = view.update(cx, |app, cx| {
-                app.wsl.clients.installs[agent as usize] = Some(if success {
+                app.host.clients.installs[agent as usize] = Some(if success {
                     CliState::NotFound
                 } else {
                     CliState::Failed

@@ -62,7 +62,7 @@ fn shell_words(output: &[u8], count: usize) -> Option<String> {
 }
 
 pub(crate) fn convert(
-    query: &n2n_terminal::wsl::Query,
+    query: &n2n_terminal::host::Query,
     distro: &str,
     files: &[PathBuf],
 ) -> Result<String, &'static str> {
@@ -72,7 +72,7 @@ pub(crate) fn convert(
             "Drop files from a local drive or the current WSL distribution."
         ));
     }
-    let mut command = n2n_terminal::wsl::command(distro, "/")
+    let mut command = n2n_terminal::host::command(distro, "/")
         .ok_or(tr!("WSL 发行版名称无效", "Invalid WSL distribution name."))?;
     let output = query
         .run(

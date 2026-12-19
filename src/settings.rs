@@ -324,18 +324,13 @@ impl DirectoryEdit {
         }
     }
 
-    pub fn save(
-        self,
-        distro: String,
-        path: String,
-        initial: Vec<String>,
-    ) -> io::Result<Vec<String>> {
+    pub fn save(self, host: String, path: String, initial: Vec<String>) -> io::Result<Vec<String>> {
         let file = match self {
             Self::Visit => RECENT,
             Self::Pin(_) => PINNED,
         };
         update(file, |history: &mut History| {
-            let dirs = history.entry(distro).or_insert(initial);
+            let dirs = history.entry(host).or_insert(initial);
             self.apply(dirs, &path);
             Ok(dirs.clone())
         })
@@ -355,18 +350,18 @@ fn queued_directory_edits_merge_with_other_windows_by_intent() {
     assert_eq!(dirs, ["/other"]);
 }
 
-pub(crate) fn recent_dirs(distro: &str) -> Vec<String> {
-    shared_dirs(RECENT, distro).unwrap_or_default()
+pub(crate) fn recent_dirs(host: &str) -> Vec<String> {
+    shared_dirs(RECENT, host).unwrap_or_default()
 }
 
-pub(crate) fn pinned_dirs(distro: &str) -> Vec<String> {
-    shared_dirs(PINNED, distro).unwrap_or_default()
+pub(crate) fn pinned_dirs(host: &str) -> Vec<String> {
+    shared_dirs(PINNED, host).unwrap_or_default()
 }
 
-pub(crate) fn shared_dirs(file: &str, distro: &str) -> Option<Vec<String>> {
+pub(crate) fn shared_dirs(file: &str, host: &str) -> Option<Vec<String>> {
     Some(
         read_shared::<History>(file)?
-            .remove(distro)
+            .remove(host)
             .unwrap_or_default(),
     )
 }
@@ -476,13 +471,13 @@ fn concurrent_updates_keep_every_change() {
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("recent.json");
     std::thread::scope(|scope| {
-        for distro in ["Debian", "Ubuntu"] {
+        for host in ["Debian", "Ubuntu"] {
             let path = &path;
             scope.spawn(move || {
                 update_file(path, |history: &mut History| {
                     // Hold the file between reading and writing, as a slow writer would.
                     std::thread::sleep(std::time::Duration::from_millis(300));
-                    history.insert(distro.into(), vec!["/".into()]);
+                    history.insert(host.into(), vec!["/".into()]);
                     Ok(())
                 })
                 .unwrap();

@@ -48,7 +48,7 @@ pub(crate) struct Workspace {
     /// Which terminals each pane holds and how panes are arranged.
     panes: crate::panes::Panes,
     /// The WSL distribution, current directory and directory history.
-    wsl: WslContext,
+    host: HostContext,
     settings: crate::settings::Settings,
     settings_writer: settings::Writer,
     pub(crate) storage: std::rc::Rc<settings::Storage>,
@@ -77,8 +77,8 @@ pub(crate) struct Workspace {
 /// The WSL distribution this window runs, where new terminals start, and the
 /// directory and client lists the pickers offer.
 #[derive(Default)]
-pub(crate) struct WslContext {
-    pub distro: String,
+pub(crate) struct HostContext {
+    pub name: String,
     /// The current directory of the active terminal, used for new terminals.
     pub directory: String,
     pub recent: Vec<String>,
@@ -99,8 +99,8 @@ impl Workspace {
     pub fn panes(&self) -> &crate::panes::Panes {
         &self.panes
     }
-    pub fn wsl(&self) -> &WslContext {
-        &self.wsl
+    pub fn host(&self) -> &HostContext {
+        &self.host
     }
     pub fn settings(&self) -> &crate::settings::Settings {
         &self.settings
@@ -164,7 +164,7 @@ pub(super) fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
 
 impl Workspace {
     pub(super) fn new(
-        distro: Option<String>,
+        host: Option<String>,
         directory: Option<String>,
         storage: std::rc::Rc<settings::Storage>,
         window: &mut Window,
@@ -193,7 +193,7 @@ impl Workspace {
             window_active: window.is_window_active(),
             focus_reported: None,
             frame: Default::default(),
-            wsl: WslContext::default(),
+            host: HostContext::default(),
             sidebar: crate::ui::SidebarState {
                 hidden: settings.sidebar_hidden,
                 ..Default::default()
@@ -244,7 +244,7 @@ impl Workspace {
             }
         })
         .detach();
-        this.start_wsl(distro, directory, cx);
+        this.start_host(host, directory, cx);
         this
     }
 

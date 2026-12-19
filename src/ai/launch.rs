@@ -203,7 +203,7 @@ mod tests {
         ];
         JOINED.append_to(&mut args, &alternate_id()).unwrap();
         let check = |args: &[String]| {
-            let mut cmd = crate::wsl::command("Ubuntu_26", "/").unwrap();
+            let mut cmd = crate::host::command("Ubuntu_26", "/").unwrap();
             cmd.args([
                 "/bin/bash",
                 "--noprofile",

@@ -9,7 +9,7 @@ use crate::ai::{
     identity::Binding,
     protocol::{self, Effect},
 };
-use crate::wsl;
+use crate::host;
 use crate::{
     Agent, SessionId,
     activity::{Activity, Status},
@@ -326,25 +326,25 @@ impl Session {
     }
 
     pub fn launch(
-        distro: &str,
+        host: &str,
         directory: &str,
         size: WindowSize,
         launch: Option<Launch>,
         policy: &LaunchPolicy,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
-        Self::launch_in_tab(distro, directory, size, launch, policy, false)
+        Self::launch_in_tab(host, directory, size, launch, policy, false)
     }
 
     /// An overlay borrows a tab while its existing shell keeps its jobs and draft.
     pub fn launch_in_tab(
-        distro: &str,
+        host: &str,
         directory: &str,
         size: WindowSize,
         launch: Option<Launch>,
         policy: &LaunchPolicy,
         overlay: bool,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
-        let (program, args) = wsl::shell(distro, directory);
+        let (program, args) = host::shell(host, directory);
         let mut args = monitored_args(args, &[]);
         if let Some(launch) = launch {
             if overlay {
@@ -353,7 +353,7 @@ impl Session {
             }
             args.extend(launch.arguments(directory)?);
         }
-        wsl::check_command_size(program, &args)?;
+        host::check_command_size(program, &args)?;
         let shell = tty::Shell::new(program.into(), args);
         Self::start(shell, size, *policy)
     }
@@ -672,7 +672,7 @@ mod tests {
     #[test]
     fn long_restore_keeps_the_bridge_out_of_the_command_line() {
         let cwd = format!("/{}", "a".repeat(4094));
-        let (program, args) = wsl::shell("Ubuntu_26", &cwd);
+        let (program, args) = host::shell("Ubuntu_26", &cwd);
         let mut args = monitored_args(args, &[]);
         assert!(args.iter().all(|arg| arg == &cwd || arg.len() < 256));
         args.extend(
@@ -681,9 +681,9 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(args.iter().filter(|arg| *arg == &cwd).count(), 2);
-        assert!(wsl::check_command_size(program, &args).is_ok());
+        assert!(host::check_command_size(program, &args).is_ok());
         args.push("😀".repeat(13_000));
-        assert!(wsl::check_command_size(program, &args).is_err());
+        assert!(host::check_command_size(program, &args).is_err());
     }
 
     #[test]
@@ -1525,7 +1525,7 @@ mod tests {
     }
 
     fn test_session(size: WindowSize) -> (Session, Receiver<()>) {
-        let (program, args) = wsl::shell("Ubuntu_26", "/");
+        let (program, args) = host::shell("Ubuntu_26", "/");
         // Use an isolated shell with history disabled and no interactive startup files.
         let args = monitored_args(
             args,

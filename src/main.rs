@@ -73,9 +73,9 @@ fn main() {
                 }
                 cx.activate(true);
                 let mut args = std::env::args().skip(1);
-                let distro = args.next();
+                let host = args.next();
                 let directory = args.next();
-                cx.new(|cx| Workspace::new(distro, directory, window_storage, window, cx))
+                cx.new(|cx| Workspace::new(host, directory, window_storage, window, cx))
             })
             .detach_and_log_err(cx);
         });

@@ -13,14 +13,14 @@ impl Workspace {
                 .iter()
                 .map(Entry::session)
                 .chain(
-                    self.wsl
+                    self.host
                         .pinned
                         .iter()
                         .chain(
-                            self.wsl
+                            self.host
                                 .recent
                                 .iter()
-                                .filter(|p| !self.wsl.pinned.contains(p)),
+                                .filter(|p| !self.host.pinned.contains(p)),
                         )
                         .map(|path| Entry::directory(path)),
                 )
@@ -59,7 +59,7 @@ impl Workspace {
     fn history_search(&self) -> Search {
         Search::history(
             self.history.entries(),
-            self.project_root().unwrap_or(&self.wsl.directory),
+            self.project_root().unwrap_or(&self.host.directory),
         )
     }
 
@@ -162,7 +162,7 @@ impl Workspace {
                     .into(),
                 )
             }
-            _ if !self.wsl.agents.contains(&agent) => {
+            _ if !self.host.agents.contains(&agent) => {
                 self.error = Some(tr_fmt!(
                     "当前 WSL 未检测到 {}",
                     "{} was not found in this WSL distribution.",

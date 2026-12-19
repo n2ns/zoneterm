@@ -1,22 +1,22 @@
 //! Resolve WSL before creating tabs, without blocking the first frame.
-use super::{Workspace, WslContext, settings};
+use super::{HostContext, Workspace, settings};
 use crate::{Session, history::History};
 use gpui::{AppContext, Context};
-use n2n_terminal::wsl;
+use n2n_terminal::host;
 
 impl Workspace {
-    pub(super) fn start_wsl(
+    pub(super) fn start_host(
         &mut self,
-        distro: Option<String>,
+        host: Option<String>,
         directory: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let restore = directory.is_none();
         let startup = cx.background_spawn(async move {
             Session::prepare_processes().map_err(|e| e.to_string())?;
-            let distro = distro
+            let host = host
                 .filter(|d| !d.is_empty())
-                .or_else(wsl::default_distro)
+                .or_else(host::default_host)
                 .ok_or_else(|| {
                     tr!(
                         "无法获取 WSL 默认发行版",
@@ -24,11 +24,11 @@ impl Workspace {
                     )
                     .to_owned()
                 })?;
-            let recent = settings::recent_dirs(&distro);
+            let recent = settings::recent_dirs(&host);
             let directory = match directory.as_deref() {
-                Some("~") => wsl::start_directory(&distro, None),
+                Some("~") => host::start_directory(&host, None),
                 Some(_) => directory,
-                None => wsl::start_directory(&distro, recent.first().map(String::as_str)),
+                None => host::start_directory(&host, recent.first().map(String::as_str)),
             }
             .ok_or_else(|| {
                 tr!(
@@ -37,16 +37,16 @@ impl Workspace {
                 )
                 .to_owned()
             })?;
-            let history = History::load(&distro);
-            let pinned = settings::pinned_dirs(&distro);
+            let history = History::load(&host);
+            let pinned = settings::pinned_dirs(&host);
             let layout = if restore {
-                super::restore::Snapshot::load(&distro)
+                super::restore::Snapshot::load(&host)
             } else {
                 None
             };
             Ok::<_, String>((
-                WslContext {
-                    distro,
+                HostContext {
+                    name: host,
                     directory,
                     recent,
                     pinned,
@@ -63,14 +63,14 @@ impl Workspace {
             let result = startup.await;
             let _ = view.update(cx, |app, cx| {
                 match result {
-                    Ok((wsl, history, layout)) => {
-                        app.wsl = wsl;
+                    Ok((host, history, layout)) => {
+                        app.host = host;
                         app.history = history;
                         #[cfg(windows)]
                         app.start_shared_sync(cx);
                         app.start_idle_timer(cx);
                         if !app.restore_layout(layout, cx) {
-                            app.open(app.wsl.directory.clone(), cx);
+                            app.open(app.host.directory.clone(), cx);
                         }
                         app.refresh_clients(cx);
                     }

@@ -2,7 +2,7 @@ use super::*;
 use gpui::{ExternalPaths, FileDropEvent, WindowHandle};
 
 pub(super) fn wsl_path(path: &std::path::Path) -> gpui::SharedString {
-    let output = n2n_terminal::wsl::command("Ubuntu_26", "/")
+    let output = n2n_terminal::host::command("Ubuntu_26", "/")
         .unwrap()
         .args(["/usr/bin/wslpath", "-au"])
         .arg(path)

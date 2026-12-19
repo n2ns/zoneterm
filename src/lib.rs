@@ -7,9 +7,9 @@ pub mod ai;
 pub mod cli;
 pub mod colors;
 pub mod dirs;
+pub mod host;
 pub mod order;
 pub mod panes;
 pub mod session;
-pub mod wsl;
 
 pub use ai::{Agent, SessionId, activity, activity::Status};

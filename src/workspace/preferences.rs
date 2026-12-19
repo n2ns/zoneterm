@@ -11,7 +11,7 @@ use crate::shortcuts::{Action, Shortcuts};
 use crate::ui::Preferences;
 use gpui::Keystroke;
 
-impl super::WslContext {
+impl super::HostContext {
     fn directories(&mut self, edit: settings::DirectoryEdit) -> &mut Vec<String> {
         match edit {
             settings::DirectoryEdit::Visit => &mut self.recent,
@@ -64,13 +64,13 @@ impl Workspace {
     }
 
     pub(crate) fn toggle_pin(&mut self, path: &str, cx: &mut Context<Self>) {
-        let pin = !self.wsl.pinned.iter().any(|p| p == path);
+        let pin = !self.host.pinned.iter().any(|p| p == path);
         self.edit_directory(settings::DirectoryEdit::Pin(pin), path, cx);
         cx.notify();
     }
 
     pub(super) fn remember_dir(&mut self, dir: &str, cx: &mut Context<Self>) {
-        if !self.wsl.recent.first().is_some_and(|p| p == dir) {
+        if !self.host.recent.first().is_some_and(|p| p == dir) {
             self.edit_directory(settings::DirectoryEdit::Visit, dir, cx);
         }
     }
@@ -81,20 +81,20 @@ impl Workspace {
         path: &str,
         cx: &mut Context<Self>,
     ) {
-        let dirs = self.wsl.directories(edit);
+        let dirs = self.host.directories(edit);
         let previous = dirs.clone();
         edit.apply(dirs, path);
         if *dirs == previous {
             return;
         }
-        self.wsl.directory_revision = self.wsl.directory_revision.wrapping_add(1);
-        let revision = self.wsl.directory_revision;
-        self.wsl.directory_pending += 1;
+        self.host.directory_revision = self.host.directory_revision.wrapping_add(1);
+        let revision = self.host.directory_revision;
+        self.host.directory_pending += 1;
         let (tx, rx) = async_channel::bounded(1);
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         let path = path.to_owned();
         self.storage.submit(move || {
-            let _ = tx.try_send(edit.save(distro, path, previous));
+            let _ = tx.try_send(edit.save(host, path, previous));
         });
         cx.spawn(async move |view, cx| {
             let result = rx
@@ -103,10 +103,10 @@ impl Workspace {
                 .map_err(std::io::Error::other)
                 .and_then(|r| r);
             let _ = view.update(cx, |app, cx| {
-                app.wsl.directory_pending -= 1;
+                app.host.directory_pending -= 1;
                 match result {
-                    Ok(dirs) if app.wsl.directory_revision == revision => {
-                        let local = app.wsl.directories(edit);
+                    Ok(dirs) if app.host.directory_revision == revision => {
+                        let local = app.host.directories(edit);
                         if *local != dirs {
                             *local = dirs;
                             app.refresh_shared_search(true, false);

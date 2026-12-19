@@ -21,7 +21,7 @@ impl Workspace {
         let choices =
             row()
                 .gap(px(8.))
-                .children(self.wsl().agents.iter().copied().map(|agent| {
+                .children(self.host().agents.iter().copied().map(|agent| {
                     let selected = agent == draft.agent;
                     row()
                         .id(("handoff-agent", agent as usize))
@@ -95,7 +95,7 @@ impl Workspace {
             panel(ink, BORDER)
                 .w(self
                     .settings()
-                    .ui_extent((28. + 140. * self.wsl().agents.len() as f32).max(588.))
+                    .ui_extent((28. + 140. * self.host().agents.len() as f32).max(588.))
                     .min(window.viewport_size().width - px(24.)))
                 .gap(px(12.))
                 .p(px(18.))

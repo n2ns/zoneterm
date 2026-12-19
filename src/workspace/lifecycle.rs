@@ -157,7 +157,7 @@ impl Workspace {
             other => other,
         };
         let (session, rx) =
-            match Session::launch(&self.wsl.distro, &directory, size, launch.clone(), &policy) {
+            match Session::launch(&self.host.name, &directory, size, launch.clone(), &policy) {
                 Ok(s) => s,
                 Err(e) => {
                     self.error = Some(tr_fmt!("WSL 启动失败 · {e}", "Could not start WSL · {e}"));
@@ -204,7 +204,7 @@ impl Workspace {
             if let Some(next) = next {
                 self.activate(next, cx);
             } else {
-                self.wsl.directory.clone_from(&tab.cwd);
+                self.host.directory.clone_from(&tab.cwd);
             }
         }
         self.sync_visible_tabs(cx);

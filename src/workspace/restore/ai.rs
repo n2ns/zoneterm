@@ -95,11 +95,11 @@ impl Workspace {
         thread: SessionId,
         cx: &mut Context<Self>,
     ) {
-        if !self.wsl.clients.probed() {
+        if !self.host.clients.probed() {
             return;
         }
         let requested = self.tabs[index].idle.manual_resume;
-        if !(self.settings.restore_ai || requested) || !self.wsl.agents.contains(&agent) {
+        if !(self.settings.restore_ai || requested) || !self.host.agents.contains(&agent) {
             self.start_sleeping_tab(index, None, cx);
             if requested {
                 self.error = Some(tr_fmt!(
@@ -116,9 +116,9 @@ impl Workspace {
         };
         let id = tab.id;
         let cwd = tab.cwd.clone();
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         let check = cx.background_spawn(async move {
-            let valid = check_session(&distro, &cwd, agent, &thread, &query, None);
+            let valid = check_session(&host, &cwd, agent, &thread, &query, None);
             (thread, valid)
         });
         cx.spawn(async move |view, cx| {

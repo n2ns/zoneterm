@@ -5,7 +5,7 @@ pub(crate) mod syntax;
 
 use crate::ui::drop_files::{preview_format, render_image};
 use gpui::RenderImage;
-use n2n_terminal::wsl::{self, Query};
+use n2n_terminal::host::{self, Query};
 use std::{io::Cursor, ops::Range, sync::Arc};
 
 pub(crate) struct Line {
@@ -61,11 +61,11 @@ with open(f'/proc/self/fd/{fd}', 'rb') as f:
     sys.stdout.buffer.write(data)
 "#;
 
-pub(crate) fn load(query: &Query, distro: &str, path: &str) -> Content {
+pub(crate) fn load(query: &Query, host: &str, path: &str) -> Content {
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\0') {
         return Content::Unavailable;
     }
-    let Some(mut cmd) = wsl::command(distro, "/") else {
+    let Some(mut cmd) = host::command(host, "/") else {
         return Content::Unavailable;
     };
     cmd.args(["/usr/bin/python3", "-IS", "-c", READ, path])

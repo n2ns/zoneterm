@@ -150,7 +150,7 @@ impl Workspace {
         // Only a failure below may skip activation. Activation clears older errors anyway.
         self.error = None;
         let min_count = if mode == Arrangement::Grid { 4 } else { 2 };
-        let directory = self.wsl.directory.clone();
+        let directory = self.host.directory.clone();
         for _ in self.panes.len()..min_count {
             self.open_at(directory.clone(), self.panes.last().copied(), cx);
             if self.error.is_some() {

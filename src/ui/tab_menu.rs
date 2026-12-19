@@ -163,7 +163,7 @@ impl Workspace {
                                     let anchor =
                                         Bounds::new(win.mouse_position(), Default::default());
                                     app.open_launcher(
-                                        LaunchTarget::Current(app.wsl().directory.clone()),
+                                        LaunchTarget::Current(app.host().directory.clone()),
                                         anchor,
                                         win,
                                         cx,

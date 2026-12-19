@@ -43,11 +43,11 @@ impl Workspace {
         self.overlays.menu = None;
         self.pointer.pressed.clear();
         self.focus.focus(win, cx);
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         let source = path.clone();
-        let (owner, query) = n2n_terminal::wsl::Query::cancellable();
+        let (owner, query) = n2n_terminal::host::Query::cancellable();
         let read = cx.background_spawn(async move {
-            let content = preview_content::load(&query, &distro, &source);
+            let content = preview_content::load(&query, &host, &source);
             let widest = match &content {
                 Content::Text(lines) => widest_line(lines.iter().map(String::len)),
                 Content::Styled(lines) => widest_line(lines.iter().map(|line| line.text.len())),

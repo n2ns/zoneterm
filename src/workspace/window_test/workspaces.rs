@@ -16,7 +16,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 ("/home/user", Theme::SolarizedDark),
                 ("/home/user/_projects", Theme::SolarizedLight),
             ] {
-                themes.set(&app.wsl.distro, path, Some(Some(theme)));
+                themes.set(&app.host.name, path, Some(Some(theme)));
             }
             cx.notify();
             original

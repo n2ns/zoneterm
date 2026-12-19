@@ -28,24 +28,24 @@ impl DirectoryThemes {
         if previous == next {
             return;
         }
-        for (distro, paths) in &previous.0 {
+        for (host, paths) in &previous.0 {
             for path in paths.keys() {
-                if next.get(distro, path).is_none() {
-                    self.set(distro, path, None);
+                if next.get(host, path).is_none() {
+                    self.set(host, path, None);
                 }
             }
         }
-        for (distro, paths) in &next.0 {
+        for (host, paths) in &next.0 {
             for (path, &rule) in paths {
-                if previous.get(distro, path) != Some(rule) {
-                    self.set(distro, path, Some(rule));
+                if previous.get(host, path) != Some(rule) {
+                    self.set(host, path, Some(rule));
                 }
             }
         }
     }
 
-    pub(crate) fn resolve(&self, global: Theme, distro: &str, directory: &str) -> Theme {
-        let Some(entries) = self.0.get(distro) else {
+    pub(crate) fn resolve(&self, global: Theme, host: &str, directory: &str) -> Theme {
+        let Some(entries) = self.0.get(host) else {
             return global;
         };
         let mut path = key(directory);
@@ -64,21 +64,21 @@ impl DirectoryThemes {
     }
 
     /// A missing key inherits from the parent. An explicit null selects the global theme.
-    pub(crate) fn get(&self, distro: &str, directory: &str) -> Option<Option<Theme>> {
-        self.0.get(distro)?.get(key(directory)).copied()
+    pub(crate) fn get(&self, host: &str, directory: &str) -> Option<Option<Theme>> {
+        self.0.get(host)?.get(key(directory)).copied()
     }
 
-    pub(crate) fn set(&mut self, distro: &str, directory: &str, value: Option<Option<Theme>>) {
+    pub(crate) fn set(&mut self, host: &str, directory: &str, value: Option<Option<Theme>>) {
         let path = key(directory);
         if let Some(theme) = value {
             self.0
-                .entry(distro.into())
+                .entry(host.into())
                 .or_default()
                 .insert(path.into(), theme);
-        } else if let Some(entries) = self.0.get_mut(distro) {
+        } else if let Some(entries) = self.0.get_mut(host) {
             entries.remove(path);
             if entries.is_empty() {
-                self.0.remove(distro);
+                self.0.remove(host);
             }
         }
     }

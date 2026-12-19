@@ -29,7 +29,7 @@ impl Workspace {
     }
 
     fn mute_button(&self, id: usize, path: &str, cx: &Context<Self>) -> Stateful<Div> {
-        let key = (self.wsl().distro.clone(), path.to_owned());
+        let key = (self.host().name.clone(), path.to_owned());
         let muted = self.settings().muted_dirs.contains(&key);
         let (glyph, hint) = if muted {
             (

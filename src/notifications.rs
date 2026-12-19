@@ -20,12 +20,12 @@ impl Alerts {
         &mut self,
         tab: &crate::Tab,
         background: bool,
-        distro: &str,
+        host: &str,
         settings: &crate::settings::Settings,
     ) {
         if self
             .inbox
-            .record(tab, background, distro, &settings.muted_dirs)
+            .record(tab, background, host, &settings.muted_dirs)
             && settings.system_notifications
         {
             self.notifications

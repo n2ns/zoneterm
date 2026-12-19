@@ -119,8 +119,9 @@ impl Workspace {
         self.focus.focus(window, cx);
         self.pointer.pressed.clear();
         self.text.cancel_composition();
-        let path = if self.wsl.directory.starts_with('/') && !self.wsl.directory.starts_with("//") {
-            self.wsl.directory.clone()
+        let path = if self.host.directory.starts_with('/') && !self.host.directory.starts_with("//")
+        {
+            self.host.directory.clone()
         } else {
             "/".into()
         };
@@ -128,10 +129,10 @@ impl Workspace {
     }
 
     pub(crate) fn browse(&mut self, path: String, cx: &mut Context<Self>) {
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         let directory = path.clone();
-        let (owner, query) = n2n_terminal::wsl::Query::cancellable();
-        let read = cx.background_spawn(async move { query.list(&distro, &directory) });
+        let (owner, query) = n2n_terminal::host::Query::cancellable();
+        let read = cx.background_spawn(async move { query.list(&host, &directory) });
         let load = cx.spawn(async move |view, cx| {
             let result = read.await;
             drop(owner);

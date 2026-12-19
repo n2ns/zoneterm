@@ -27,7 +27,7 @@ impl Workspace {
             Scope::Folder => self.project_root().map(|root| {
                 div()
                     .truncate()
-                    .child(format!("{} · {}", self.wsl().distro, root))
+                    .child(format!("{} · {}", self.host().name, root))
             }),
             Scope::Tab => self
                 .current()
@@ -152,7 +152,7 @@ impl Workspace {
                 let rule = self.project_root().and_then(|root| {
                     self.settings()
                         .directory_themes
-                        .get(&self.wsl().distro, root)
+                        .get(&self.host().name, root)
                 });
                 s.child(
                     button(

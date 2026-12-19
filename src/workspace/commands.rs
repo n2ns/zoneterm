@@ -31,7 +31,7 @@ impl Workspace {
             }
         }
         match action {
-            Action::New => self.open_at(self.wsl.directory.clone(), None, cx),
+            Action::New => self.open_at(self.host.directory.clone(), None, cx),
             Action::Open => self.choose_folder(win, cx),
             Action::Search => self.open_search(win, cx),
             Action::Find => self.open_find(win, cx),

@@ -339,12 +339,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs.len(), 2);
             let was_active = app.window_active;
             app.set_window_active(false, cx);
-            app.alerts.inbox.record(
-                &app.tabs[1],
-                true,
-                &app.wsl.distro,
-                &app.settings.muted_dirs,
-            );
+            app.alerts
+                .inbox
+                .record(&app.tabs[1], true, &app.host.name, &app.settings.muted_dirs);
             let unread = app.alerts.inbox.unread();
             assert!(unread > 0);
             app.open_from_notification(2, win, cx);

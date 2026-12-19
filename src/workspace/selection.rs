@@ -90,7 +90,7 @@ impl Workspace {
         }
         self.tabs.active = Some(id);
         self.alerts.inbox.mark_read(id);
-        self.wsl.directory.clone_from(&self.tabs[index].cwd);
+        self.host.directory.clone_from(&self.tabs[index].cwd);
         self.text.edit = None;
         self.error = None;
         self.sync_visible_tabs(cx);

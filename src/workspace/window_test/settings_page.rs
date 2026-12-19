@@ -133,13 +133,13 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let permissions_end = permission_y(Agent::ALL.len());
     fit_viewport(window, settings_width, permissions_end + 156., cx).await;
     live::until(handle, cx, "settings CLI detection", |app| {
-        !app.wsl.clients.checking && app.wsl.clients.probed()
+        !app.host.clients.checking && app.host.clients.probed()
     })
     .await;
     // Hide one discovery result. The test build never downloads software.
     handle
         .update(cx, |app, _, cx| {
-            app.wsl.agents.retain(|a| *a != Agent::Codex);
+            app.host.agents.retain(|a| *a != Agent::Codex);
             assert_eq!(app.cli_state(Agent::Codex), CliState::Missing);
             cx.notify();
         })

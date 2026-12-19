@@ -6,7 +6,7 @@ N2N is a native Windows terminal for independent WSL shells and AI CLIs. Build o
 
 | Area | Entry points | Constraint |
 | --- | --- | --- |
-| Terminal engine | `src/lib.rs`, `src/session.rs`, `src/wsl.rs` | Keep the engine independent of GPUI. Isolate Windows process ownership in `src/session/job.rs`. |
+| Terminal engine | `src/lib.rs`, `src/session.rs`, `src/host.rs` | Keep the engine independent of GPUI. Isolate Windows process ownership in `src/session/job.rs`. |
 | Tabs and panes | `src/tabs.rs`, `src/panes.rs`, `src/order.rs` | Use the tab ID for identity. Display numbers are reusable. Update pane membership, split ratios and zoom through `Panes`. |
 | Window and controls | `src/workspace.rs`, `src/workspace/`, `src/ui/` | Share workspace actions across menus, shortcuts and pointer handlers. Keep view construction in the UI layer. |
 | Rendering | `src/screen.rs`, `src/screen/`, `src/workspace/paint.rs` | Keep PTY dimensions, text metrics and the IME caret in sync. Preserve per-tab frame caching and coalesced updates. |

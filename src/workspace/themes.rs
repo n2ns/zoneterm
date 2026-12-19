@@ -23,7 +23,7 @@ impl Workspace {
     fn folder_theme(&self, root: &str) -> Theme {
         self.settings.directory_themes.resolve(
             self.settings.default_terminal_theme(),
-            &self.wsl.distro,
+            &self.host.name,
             root,
         )
     }
@@ -69,7 +69,7 @@ impl Workspace {
             Scope::Folder => self.project_root().is_none_or(|root| {
                 self.settings
                     .directory_themes
-                    .get(&self.wsl.distro, root)
+                    .get(&self.host.name, root)
                     .is_none()
             }),
             Scope::Tab => self.current().is_none_or(|tab| tab.theme.is_none()),
@@ -97,7 +97,7 @@ impl Workspace {
         if let Some(root) = self.project_root().map(str::to_owned) {
             self.settings
                 .directory_themes
-                .set(&self.wsl.distro, &root, rule);
+                .set(&self.host.name, &root, rule);
             self.save_settings(cx);
         }
     }

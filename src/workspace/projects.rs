@@ -48,7 +48,7 @@ impl Workspace {
     ) -> impl Iterator<Item = (&str, &Panes, Option<usize>, &str)> {
         self.projects.items.iter().enumerate().map(|(i, project)| {
             let (panes, active, cwd) = if self.projects.current == Some(i) {
-                (&self.panes, self.tabs.active, &self.wsl.directory)
+                (&self.panes, self.tabs.active, &self.host.directory)
             } else {
                 (&project.panes, project.active, &project.cwd)
             };
@@ -103,7 +103,7 @@ impl Workspace {
         let project = &mut self.projects.items[index];
         std::mem::swap(&mut project.panes, &mut self.panes);
         std::mem::swap(&mut project.active, &mut self.tabs.active);
-        std::mem::swap(&mut project.cwd, &mut self.wsl.directory);
+        std::mem::swap(&mut project.cwd, &mut self.host.directory);
     }
 
     pub(super) fn load_project(&mut self, index: usize, cx: &mut Context<Self>) {

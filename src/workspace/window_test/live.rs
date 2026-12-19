@@ -123,8 +123,8 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     let resume_tab = std::env::var("N2N_TEST_LIVE").as_deref() == Ok("resume-tab");
     let file_draft = std::env::var("N2N_TEST_LIVE").as_deref() == Ok("file-draft");
     until(handle, cx, "probe", |a| {
-        a.wsl.agents.contains(&Agent::Pi)
-            && (file_draft || resume_tab || a.wsl.agents.contains(&Agent::Codex))
+        a.host.agents.contains(&Agent::Pi)
+            && (file_draft || resume_tab || a.host.agents.contains(&Agent::Codex))
     })
     .await;
     handle
@@ -202,7 +202,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
             )
         })
         .unwrap();
-    let ok = check.check("Ubuntu_26", &n2n_terminal::wsl::Query::default());
+    let ok = check.check("Ubuntu_26", &n2n_terminal::host::Query::default());
     assert!(
         ok,
         "saved session with no child processes should be eligible"
@@ -237,7 +237,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     .await;
     // Inspect only the foreground Pi launched for this exact resume. No environment
     // values leave WSL. A copied policy on the tab alone does not prove it was used.
-    let check_policy = n2n_terminal::wsl::command("Ubuntu_26", "~")
+    let check_policy = n2n_terminal::host::command("Ubuntu_26", "~")
         .unwrap()
         .args([
             "/usr/bin/python3",
@@ -332,7 +332,7 @@ sys.exit(2)
                 app.close_now(id, cx);
             }
             app.storage.flush();
-            let snapshot = crate::workspace::restore::Snapshot::load(&app.wsl.distro);
+            let snapshot = crate::workspace::restore::Snapshot::load(&app.host.name);
             assert!(app.restore_layout(snapshot, cx));
             assert_eq!((app.tabs.len(), app.panes.len()), (count, layout));
             assert_eq!(app.project_roots().count(), 2);
@@ -377,7 +377,7 @@ sys.exit(2)
             app.storage.flush();
             app.sidebar.width = None;
             app.sidebar.tree = None;
-            let saved = restore::Snapshot::load(&app.wsl.distro);
+            let saved = restore::Snapshot::load(&app.host.name);
             assert!(app.restore_layout(saved, cx));
             assert_eq!(app.sidebar.width, Some(275.));
             assert!(app.sidebar.tree.is_some());
@@ -431,7 +431,7 @@ async fn open_four(handle: Handle, cx: &mut gpui::AsyncApp) {
 
 async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients) {
     until(handle, cx, "CLI discovery", |app| {
-        clients_available(clients, &app.wsl.agents)
+        clients_available(clients, &app.host.agents)
     })
     .await;
     handle
@@ -440,7 +440,7 @@ async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients)
                 app.close_now(id, cx);
             }
             for &(agent, _) in clients {
-                app.launch_at(app.wsl.directory.clone(), app.tabs.active, Some(agent), cx);
+                app.launch_at(app.host.directory.clone(), app.tabs.active, Some(agent), cx);
             }
             assert_eq!(app.panes.len(), clients.len());
             assert_eq!(app.tabs.len(), clients.len());

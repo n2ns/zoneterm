@@ -4,7 +4,7 @@ use crate::{
     SessionId, Status,
     session::{EndedAi, Launch, LaunchPolicy},
 };
-use n2n_terminal::{ai::recovery::check_session, wsl::Query};
+use n2n_terminal::{ai::recovery::check_session, host::Query};
 use std::sync::Arc;
 
 pub(crate) struct Restart {
@@ -126,7 +126,7 @@ impl Workspace {
         self.activate(id, cx);
         self.close_find(cx);
         self.focus.focus(window, cx);
-        if !self.wsl.agents.contains(&agent) {
+        if !self.host.agents.contains(&agent) {
             self.error = Some(tr_fmt!(
                 "当前 WSL 未检测到 {}",
                 "{} was not found in this WSL distribution.",
@@ -143,9 +143,9 @@ impl Workspace {
         let offer = self.tabs.get_mut(id).unwrap().restart.as_mut().unwrap();
         offer.visible = true;
         offer.checking = Some(token);
-        let distro = self.wsl.distro.clone();
+        let host = self.host.name.clone();
         let check = cx.background_spawn(async move {
-            let valid = check_session(&distro, &cwd, agent, &thread, &query, None);
+            let valid = check_session(&host, &cwd, agent, &thread, &query, None);
             (cwd, thread, valid)
         });
         cx.spawn(async move |view, cx| {
@@ -210,7 +210,7 @@ impl Workspace {
         let cwd = offer.cwd.clone();
         let overlay = !tab.exited;
         let (session, rx) = match Session::launch_in_tab(
-            &self.wsl.distro,
+            &self.host.name,
             &cwd,
             size,
             Some(launch.clone()),
@@ -258,7 +258,7 @@ impl Workspace {
             self.text.cancel_composition();
             self.pointer.pressed.clear();
             self.focus_reported = None;
-            self.wsl
+            self.host
                 .directory
                 .clone_from(&self.tabs.get(id).unwrap().cwd);
         }

@@ -312,7 +312,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     handle
         .update(cx, |app, win, _| {
             assert!(app.overlays.picker.is_none() && app.focus.is_focused(win));
-            assert_eq!(app.wsl.directory, "/home/user/_projects");
+            assert_eq!(app.host.directory, "/home/user/_projects");
             assert_eq!(app.tabs.active, Some(2));
             assert_eq!(app.tabs.len(), 1);
         })

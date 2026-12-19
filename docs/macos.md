@@ -1,28 +1,29 @@
 # macOS support plan
 
-Status: design only. N2N currently builds and runs only on Windows, where every shell runs in WSL. On macOS, shells run on the local machine. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac.
+Status: phase 0 done. N2N currently builds and runs only on Windows, where every shell runs in WSL. On macOS, shells run on the local machine. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
 
 ## Current platform ties
 
 ### Process and PTY
 
-- `src/session.rs` starts each shell through `wsl::shell`, which runs `wsl.exe --distribution <distro> --cd <dir>`. Alacritty creates the ConPTY.
+- `src/session.rs` starts each shell through `host::shell`, which on Windows runs `wsl.exe --distribution <distro> --cd <dir>`. Alacritty creates the ConPTY.
 - `src/session/job.rs` places each shell in a Windows job object, so closing a terminal reaps only its own processes.
 - `vendor/conpty` bundles `conpty.dll` and `OpenConsole.exe`. `build.rs` copies them next to the executable and handles only x86_64 Windows.
 - The Alacritty patch makes several Windows-only changes, recorded in `vendor/alacritty_terminal/N2N.md`. These changes cover ConPTY handle ownership, IOCP draining and the 250 ms exit drain. Its grid, history, find and wide-character changes are platform independent. The VTE patch is platform independent.
 
 ### WSL as the shell host
 
-- The `distro` string identifies the host throughout the workspace. It keys `settings::recent_dirs`, `settings::pinned_dirs`, `History::load` and `Snapshot::load` (`src/workspace/startup.rs`).
-- `src/wsl.rs` covers the following:
+- The host name (`HostContext::name`, the WSL distribution on Windows) identifies the host throughout the workspace. It keys `settings::recent_dirs`, `settings::pinned_dirs`, `History::load` and `Snapshot::load` (`src/workspace/startup.rs`).
+- `src/host.rs` exposes and `src/host/wsl.rs` implements the following:
   - finding the default distribution;
   - choosing the start directory;
   - building interactive and background commands;
   - limiting the command line length.
-- `src/dirs.rs` lists folders by running `find` through `wsl::command`.
+- `src/dirs.rs` lists folders by running `find` through `host::command`, which enters WSL.
 - `src/cli.rs` finds AI launchers with a WSL login-shell probe.
 - `src/ai/saved.py` and each adapter's `saved.py` run in the terminal's WSL directory to verify resume records.
 - `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution.
+- `src/tabs.rs` treats a title ending in `wsl.exe` as a default title, not a session title.
 
 ### Desktop integration
 
@@ -78,7 +79,7 @@ src/
 Rules:
 
 1. Select each implementation at compile time with `#[cfg(target_os = …)]` and identical function signatures. One binary serves one system, so trait objects add nothing.
-2. Replace `distro: String` with a host identifier. On Windows its value stays the distribution name, so saved settings, history and layouts keep their keys.
+2. Code outside `host/` names the shell host `host`, not `distro`. On Windows its value is the distribution name, so saved settings, history and layouts keep their keys.
 3. The engine (`src/lib.rs`, `src/session.rs`, `src/screen.rs`) stays independent of GPUI and reaches the system only through `host` and `platform`.
 4. The GPUI views stay shared. Platform differences there are limited to default fonts, default shortcuts (Cmd on macOS, Option as Meta) and title bar style.
 5. No module outside `platform/windows` uses `windows-sys`, and no module outside `host/wsl.rs` calls `wsl.exe`.
@@ -98,7 +99,7 @@ These have not been tested on a Mac.
 
 | Phase | Work | Verification |
 | --- | --- | --- |
-| 0 | Rename `distro` to the host identifier and move `src/wsl.rs` to `src/host/wsl.rs`. No change in behavior | On Windows: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, the window test and the live session suite |
+| 0 (done) | Rename `distro` to the host name and move `src/wsl.rs` to `src/host/wsl.rs`. No change in behavior | On Windows: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, the window test and the live session suite |
 | 1 | Move every `windows-sys` use into `platform/windows/` | Same checks; `windows_sys` and `wsl.exe` appear only in the allowed modules |
 | 2 | Build on macOS: `host/local.rs`, process group cleanup, macOS config dir | `cargo build` on a Mac; session tests pass against the local shell |
 | 3 | Shell integration: `proc_darwin` and zsh wrappers, Claude first, then Codex | Real Claude and Codex runs on a Mac: hooks load, status, session ID and restore |

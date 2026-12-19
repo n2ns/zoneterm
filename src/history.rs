@@ -46,7 +46,7 @@ impl Conversation {
 
 #[derive(Default)]
 pub(crate) struct History {
-    distro: String,
+    host: String,
     entries: Vec<Conversation>,
     local: Arc<Mutex<LocalEdits>>,
     sender: WriterSlot,
@@ -70,25 +70,25 @@ impl LocalEdits {
 }
 
 impl History {
-    pub fn load(distro: &str) -> Self {
+    pub fn load(host: &str) -> Self {
         Self {
-            distro: distro.into(),
-            entries: Self::read_shared(distro).unwrap_or_default(),
+            host: host.into(),
+            entries: Self::read_shared(host).unwrap_or_default(),
             local: Default::default(),
             sender: Default::default(),
             writer: None,
         }
     }
 
-    pub(crate) fn read_shared(distro: &str) -> Option<Vec<Conversation>> {
+    pub(crate) fn read_shared(host: &str) -> Option<Vec<Conversation>> {
         let mut file = settings::read_shared::<Snapshot>(FILE)?;
-        Some(Self::for_distro(&mut file, distro))
+        Some(Self::for_host(&mut file, host))
     }
 
-    fn for_distro(file: &mut Snapshot, distro: &str) -> Vec<Conversation> {
+    fn for_host(file: &mut Snapshot, host: &str) -> Vec<Conversation> {
         let mut seen = HashSet::new();
         // Decode IDs independently on read. Writes still require a fully decodable file.
-        file.remove(distro)
+        file.remove(host)
             .unwrap_or_default()
             .into_iter()
             .filter_map(|row| {
@@ -146,14 +146,14 @@ impl History {
         }
         let (tx, rx) = mpsc::channel();
         let _ = tx.send(());
-        let distro = self.distro.clone();
+        let host = self.host.clone();
         let slot = self.sender.clone();
         let local = self.local.clone();
         if let Ok(handle) = thread::Builder::new()
             .name("AI history".into())
             .spawn(move || {
                 persist(rx, slot, &local, Duration::from_secs(30), |batch| {
-                    save(&distro, batch)
+                    save(&host, batch)
                 })
             })
         {
@@ -206,9 +206,9 @@ fn retire_if_idle(rx: &Receiver<()>, slot: &WriterSlot) -> Option<()> {
 
 /// Merge `pending` into this distribution's saved list. A file that can't be read is
 /// left alone.
-fn save(distro: &str, pending: &[Conversation]) -> std::io::Result<()> {
+fn save(host: &str, pending: &[Conversation]) -> std::io::Result<()> {
     settings::update(FILE, |file: &mut FileData| {
-        let entries = file.entry(distro.into()).or_default();
+        let entries = file.entry(host.into()).or_default();
         for item in pending.iter().rev() {
             update(entries, item, true);
         }
@@ -337,12 +337,9 @@ mod tests {
         // A snapshot must not become a lossy replacement for the original file.
         assert!(serde_json::from_value::<FileData>(raw.clone()).is_err());
         let mut file: Snapshot = serde_json::from_value(raw).unwrap();
-        assert_eq!(
-            History::for_distro(&mut file, "One"),
-            [current, other_agent]
-        );
-        assert_eq!(History::for_distro(&mut file, "Two"), [conversation()]);
-        assert!(History::for_distro(&mut file, "Three").is_empty());
+        assert_eq!(History::for_host(&mut file, "One"), [current, other_agent]);
+        assert_eq!(History::for_host(&mut file, "Two"), [conversation()]);
+        assert!(History::for_host(&mut file, "Three").is_empty());
     }
 
     #[test]
