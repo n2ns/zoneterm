@@ -173,6 +173,8 @@ impl Workspace {
         gpui_base::GlobalState::init(cx);
         let settings = settings::Settings::load(cx);
         crate::i18n::set_language(settings.language);
+        #[cfg(target_os = "macos")]
+        crate::ui::app_menu::install(&settings.shortcuts, cx);
         let error = settings.unreadable().map(|e| {
             tr_fmt!(
                 "无法读取设置，已禁用 AI 自动允许和设置保存 · {e}",
@@ -357,6 +359,11 @@ impl Workspace {
         }
         let name = key.key.as_str();
         let m = key.modifiers;
+        // Leave Quit, Hide and Minimize to the application menu in every state.
+        #[cfg(target_os = "macos")]
+        if crate::ui::app_menu::system_key(key) {
+            return;
+        }
         if self.handle_modal_key(name, window, cx) {
             cx.stop_propagation();
             return;
@@ -366,6 +373,12 @@ impl Workspace {
             return;
         }
         let shortcut = self.settings.shortcuts.resolve(key);
+        // A key the window leaves unhandled runs the menu item that shows it. The window
+        // decides alone, as on Windows, whether a shortcut or Cmd key applies now.
+        #[cfg(target_os = "macos")]
+        if shortcut.is_some() || m.platform {
+            cx.stop_propagation();
+        }
         if shortcut == Some(Action::Fullscreen)
             && self.text.marked.is_empty()
             && !self
@@ -401,7 +414,7 @@ impl Workspace {
                 return;
             }
             if page.searching()
-                && ((m == Modifiers::control() && name == "v")
+                && ((m == Modifiers::secondary_key(cx) && name == "v")
                     || (m == Modifiers::shift() && name == "insert"))
             {
                 self.paste_clipboard(cx);
@@ -477,7 +490,7 @@ impl Workspace {
             {
                 self.run_shortcut(action, window, cx);
             }
-        } else if ctrl && name == "v" && self.text.edit.is_some() {
+        } else if m == Modifiers::secondary_key(cx) && name == "v" && self.text.edit.is_some() {
             self.paste_clipboard(cx);
         } else if let Some(edit) = &mut self.text.edit {
             if m.control && m.shift {

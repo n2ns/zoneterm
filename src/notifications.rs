@@ -78,7 +78,7 @@ impl Notifications {
         let (sender, receiver) = async_channel::unbounded();
         #[cfg(windows)]
         let hwnd = native::attach(window, sender);
-        // macOS notifications come in phase 4 of docs/macos.md. Until then nothing clicks.
+        // macOS notifications come in phase 5 of docs/macos.md. Until then nothing clicks.
         #[cfg(not(windows))]
         drop(sender);
         cx.spawn_in(window, async move |view, cx| {

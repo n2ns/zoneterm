@@ -2,8 +2,20 @@ use super::Settings;
 use gpui::{App, Font, FontFallbacks, FontFeatures, Pixels, SharedString, font, px};
 use std::sync::LazyLock;
 
+#[cfg(windows)]
 const UI_FACE: &str = "Segoe UI";
+#[cfg(windows)]
 const MONO_FACE: &str = "Cascadia Mono";
+// Chinese text in faces without CJK glyphs.
+#[cfg(windows)]
+const CJK_FACE: &str = "Microsoft YaHei UI";
+// GPUI's name for the platform UI font, San Francisco on macOS.
+#[cfg(target_os = "macos")]
+const UI_FACE: &str = ".SystemUIFont";
+#[cfg(target_os = "macos")]
+const MONO_FACE: &str = "Menlo";
+#[cfg(target_os = "macos")]
+const CJK_FACE: &str = "PingFang SC";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FontTarget {
@@ -94,10 +106,10 @@ impl FontTarget {
 
     pub fn font(self, s: &Settings) -> Font {
         static FALLBACKS: LazyLock<FontFallbacks> = LazyLock::new(|| {
-            FontFallbacks::from_fonts(vec!["Noto Sans SC".into(), "Microsoft YaHei UI".into()])
+            FontFallbacks::from_fonts(vec!["Noto Sans SC".into(), CJK_FACE.into()])
         });
         static TERMINAL_FALLBACKS: LazyLock<FontFallbacks> =
-            LazyLock::new(|| FontFallbacks::from_fonts(vec!["Microsoft YaHei UI".into()]));
+            LazyLock::new(|| FontFallbacks::from_fonts(vec![CJK_FACE.into()]));
         let mut face = font(self.family(s).clone());
         if self == Self::Terminal {
             face.features = FontFeatures::disable_ligatures();
@@ -111,7 +123,7 @@ impl FontTarget {
     pub fn preview_size(self, s: &Settings) -> Pixels {
         let size = self.size(s) as f32;
         // Keep the preview and terminal grid on the same Cascadia Mono scale.
-        if self == Self::Terminal && self.face(s).eq_ignore_ascii_case(MONO_FACE) {
+        if cfg!(windows) && self == Self::Terminal && self.face(s).eq_ignore_ascii_case(MONO_FACE) {
             px(size * 0.96)
         } else {
             px(size)
@@ -119,7 +131,7 @@ impl FontTarget {
     }
 
     pub(crate) fn default_face(self, cx: &App) -> SharedString {
-        if self.defaults().0 == MONO_FACE && !available(MONO_FACE, cx) {
+        if cfg!(windows) && self.defaults().0 == MONO_FACE && !available(MONO_FACE, cx) {
             "Consolas".into()
         } else {
             self.defaults().0.into()

@@ -158,10 +158,17 @@ impl Workspace {
             .child(
                 self.option(
                     tr!("显示隐藏文件和目录", "Show hidden files and folders"),
-                    tr!(
-                        "在目录树和 WSL 目录选择器中显示以点开头的项目。",
-                        "Show dot-prefixed entries in Explorer and the WSL folder picker."
-                    ),
+                    if cfg!(windows) {
+                        tr!(
+                            "在目录树和 WSL 目录选择器中显示以点开头的项目。",
+                            "Show dot-prefixed entries in Explorer and the WSL folder picker."
+                        )
+                    } else {
+                        tr!(
+                            "在目录树和目录选择器中显示以点开头的项目。",
+                            "Show dot-prefixed entries in Explorer and the folder picker."
+                        )
+                    },
                     compact,
                 )
                 .child(

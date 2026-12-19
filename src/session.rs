@@ -24,7 +24,6 @@ use alacritty_terminal::tty;
 use async_channel::Sender;
 
 mod access;
-#[cfg(windows)]
 use crate::platform::clipboard;
 pub mod find;
 #[cfg(windows)]
@@ -279,7 +278,6 @@ impl EventListener for Proxy {
         let response = match event {
             Event::PtyWrite(text) => text,
             Event::TextAreaSizeRequest(format) => format(self.endpoint.lock().size),
-            #[cfg(windows)]
             Event::ClipboardLoad(_, format) => {
                 let pending = self.state.lock().pending_copy.clone();
                 format(&pending.unwrap_or_else(clipboard::text))
@@ -391,6 +389,12 @@ impl Session {
             working_directory: shell.directory,
             #[cfg(windows)]
             escape_args: true,
+            // WSL sets these on Windows. A local PTY inherits only N2N's own environment,
+            // which has no TERM when the app starts from the Dock.
+            #[cfg(unix)]
+            env: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .into(),
             ..Default::default()
         };
         let (session, rx) = Self::pending(size);
@@ -1194,7 +1198,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(windows)]
     fn osc_52_reads_return_a_copy_the_ui_has_not_written_yet() {
         let (session, _rx) = Session::pending(WindowSize {
             num_cols: 80,
@@ -1216,7 +1219,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(windows)]
     fn osc_52_reads_are_answered_in_order() {
         let (session, _rx) = Session::pending(WindowSize {
             num_cols: 80,
@@ -1919,6 +1921,28 @@ mod tests {
                 "{screen}"
             );
         }
+    }
+
+    #[test]
+    #[ignore = "requires the shell host"]
+    fn shells_get_a_terminal_type() {
+        let size = WindowSize {
+            num_cols: 96,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let (session, _rx) = test_session(size);
+        session.input(b"printf 'term-%s-%s\\n' \"$TERM\" \"$COLORTERM\"\r".to_vec());
+        // WSL sets TERM but not COLORTERM.
+        wait_for(
+            &session,
+            if cfg!(windows) {
+                "term-xterm-256color-"
+            } else {
+                "term-xterm-256color-truecolor"
+            },
+        );
     }
 
     #[test]

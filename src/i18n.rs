@@ -16,13 +16,7 @@ pub enum Language {
     Zh,
 }
 
-#[cfg(windows)]
 pub use crate::platform::locale::system_language;
-
-#[cfg(not(windows))]
-pub fn system_language() -> Language {
-    Language::En
-}
 
 // The UI and background WSL workers share one application language.
 static ENGLISH: AtomicBool = AtomicBool::new(false);

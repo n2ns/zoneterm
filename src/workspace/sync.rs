@@ -178,6 +178,10 @@ impl Workspace {
         if old.language != self.settings.language {
             crate::i18n::set_language(self.settings.language);
         }
+        #[cfg(target_os = "macos")]
+        if old.language != self.settings.language || old.shortcuts != self.settings.shortcuts {
+            crate::ui::app_menu::install(&self.settings.shortcuts, cx);
+        }
         if old.show_hidden_directories != self.settings.show_hidden_directories {
             self.apply_hidden_filter(cx);
         }

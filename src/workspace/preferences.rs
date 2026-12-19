@@ -35,6 +35,8 @@ impl Workspace {
                                 && app.settings.shortcuts == rejected
                             {
                                 app.settings.shortcuts = previous;
+                                #[cfg(target_os = "macos")]
+                                crate::ui::app_menu::install(&app.settings.shortcuts, cx);
                                 cx.notify();
                             }
                             let e = failure.error;
@@ -59,6 +61,8 @@ impl Workspace {
         if self.settings.language != language {
             self.settings.language = language;
             crate::i18n::set_language(language);
+            #[cfg(target_os = "macos")]
+            crate::ui::app_menu::install(&self.settings.shortcuts, cx);
             self.save_settings(cx);
         }
     }
@@ -290,6 +294,8 @@ impl Workspace {
             Ok(()) => {
                 self.settings = next;
                 editor.cancel();
+                #[cfg(target_os = "macos")]
+                crate::ui::app_menu::install(&self.settings.shortcuts, cx);
             }
             Err(error) => {
                 editor.confirm_reset = false;

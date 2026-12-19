@@ -44,6 +44,8 @@ fn main() {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
+            #[cfg(target_os = "macos")]
+            ui::app_menu::register(cx);
             let (bounds, display_id) = placement::restore(cx);
             #[cfg(windows)]
             let initial = placement::initial_bounds(bounds);

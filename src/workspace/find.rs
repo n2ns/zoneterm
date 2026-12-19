@@ -246,7 +246,7 @@ impl Workspace {
                     self.overlays.find.as_mut().unwrap().query.clear();
                     self.queue_find(true, cx);
                 }
-                "v" if ctrl => self.paste_clipboard(cx),
+                "v" if mods == Modifiers::secondary_key(cx) => self.paste_clipboard(cx),
                 _ if !mods.platform && (!mods.control || mods.alt) => return,
                 _ => {}
             },

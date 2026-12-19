@@ -159,7 +159,7 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if e.modifiers != Modifiers::control() {
+        if e.modifiers != Modifiers::secondary_key(cx) {
             self.pointer.pressed.link = None;
             self.link_hover(None, win.mouse_position(), e.modifiers, cx);
             return;
@@ -182,7 +182,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let hovered = id.filter(|id| {
-            modifiers == Modifiers::control()
+            modifiers == Modifiers::secondary_key(cx)
                 && self
                     .tabs
                     .iter()
@@ -226,9 +226,9 @@ impl Workspace {
         let (p, side) = cell(tab.view.bounds, e.position, term.grid(), &self.metrics);
         if e.button == MouseButton::Left {
             self.pointer.pressed.link = None;
-            // Ctrl+click on a link opens it, also while a program reports the mouse.
-            // Clicks elsewhere still reach the program.
-            if e.modifiers == Modifiers::control()
+            // Ctrl+click on a link, Cmd+click on macOS, opens it, also while a program reports
+            // the mouse. Clicks elsewhere still reach the program.
+            if e.modifiers == Modifiers::secondary_key(cx)
                 && let Some(url) = links::at(tab, e.position, &self.metrics)
             {
                 drop(term);
@@ -349,7 +349,7 @@ impl Workspace {
         if e.button == MouseButton::Left
             && let Some((start, url)) = self.pointer.pressed.link.take()
         {
-            if e.modifiers == Modifiers::control()
+            if e.modifiers == Modifiers::secondary_key(cx)
                 && (start - e.position).magnitude() <= 4.
                 && self
                     .current()
@@ -424,7 +424,7 @@ impl Workspace {
                 f32::from(p.y) / self.metrics.cell_h,
             ),
         };
-        if e.modifiers.control && !e.modifiers.shift && !e.modifiers.alt {
+        if e.modifiers.secondary(cx) && !e.modifiers.shift && !e.modifiers.alt {
             if delta.y != 0. {
                 self.zoom_terminal(delta.y.signum() as i32, cx);
             }

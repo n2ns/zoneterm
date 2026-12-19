@@ -25,6 +25,10 @@ macro_rules! actions {
             }
 
             pub fn default_key(self) -> &'static str {
+                #[cfg(target_os = "macos")]
+                if let Some(key) = mac_default(self) {
+                    return key;
+                }
                 match self { $(Self::$action => $key),+ }
             }
         }
@@ -67,6 +71,31 @@ actions! {
     Workspace7 => ("切换到工作区 7", "Switch to Workspace 7", "Ctrl+7"),
     Workspace8 => ("切换到工作区 8", "Switch to Workspace 8", "Ctrl+8"),
     Workspace9 => ("切换到工作区 9", "Switch to Workspace 9", "Ctrl+9"),
+}
+
+/// macOS leaves Ctrl to the shell and gives application commands to Cmd. F11 shows the
+/// desktop there, so full screen takes Cmd+Enter as in iTerm2.
+#[cfg(target_os = "macos")]
+fn mac_default(action: Action) -> Option<&'static str> {
+    Some(match action {
+        Action::New => "Cmd+N",
+        Action::Open => "Cmd+O",
+        Action::Search => "Cmd+P",
+        Action::Settings => "Cmd+,",
+        Action::Fullscreen => "Cmd+Enter",
+        Action::Paste => "Cmd+V",
+        Action::Find => "Cmd+F",
+        Action::Workspace1 => "Cmd+1",
+        Action::Workspace2 => "Cmd+2",
+        Action::Workspace3 => "Cmd+3",
+        Action::Workspace4 => "Cmd+4",
+        Action::Workspace5 => "Cmd+5",
+        Action::Workspace6 => "Cmd+6",
+        Action::Workspace7 => "Cmd+7",
+        Action::Workspace8 => "Cmd+8",
+        Action::Workspace9 => "Cmd+9",
+        _ => return None,
+    })
 }
 
 const WORKSPACES: [Action; 9] = [
@@ -144,10 +173,17 @@ impl Shortcuts {
     }
 
     pub fn bind(&mut self, action: Action, key: &Keystroke) -> Result<(), String> {
-        let prefix = modifier(key.modifiers).ok_or(tr!(
-            "只能使用一个修饰键，支持 Ctrl、Alt 或 Shift",
-            "Use only one modifier key: Ctrl, Alt or Shift."
-        ))?;
+        let prefix = modifier(key.modifiers).ok_or(if cfg!(target_os = "macos") {
+            tr!(
+                "只能使用一个修饰键，支持 Cmd、Ctrl、Option 或 Shift",
+                "Use only one modifier key: Cmd, Ctrl, Option or Shift."
+            )
+        } else {
+            tr!(
+                "只能使用一个修饰键，支持 Ctrl、Alt 或 Shift",
+                "Use only one modifier key: Ctrl, Alt or Shift."
+            )
+        })?;
         self.assign(action, canonical(prefix, &key.key)?)
     }
 
@@ -208,10 +244,12 @@ impl Shortcuts {
 }
 
 fn modifier(m: Modifiers) -> Option<&'static str> {
-    if m.platform || m.function || m.number_of_modifiers() > 1 {
+    if (m.platform && !cfg!(target_os = "macos")) || m.function || m.number_of_modifiers() > 1 {
         return None;
     }
-    Some(if m.control {
+    Some(if m.platform {
+        "Cmd+"
+    } else if m.control {
         "Ctrl+"
     } else if m.alt {
         "Alt+"
@@ -227,7 +265,9 @@ fn canonical(prefix: &str, name: &str) -> Result<String, &'static str> {
         Insert Delete Home End PageUp PageDown Up Down Left Right"
         .split_ascii_whitespace();
     if let Some(key) = named.find(|key| key.eq_ignore_ascii_case(name)) {
-        if prefix == "Alt+" && matches!(key, "F4" | "Tab" | "Space") {
+        if (prefix == "Alt+" && matches!(key, "F4" | "Tab" | "Space"))
+            || (prefix == "Cmd+" && matches!(key, "Tab" | "Space"))
+        {
             return Err(tr!(
                 "这个组合键由系统使用",
                 "This shortcut is reserved by the system."
@@ -242,16 +282,31 @@ fn canonical(prefix: &str, name: &str) -> Result<String, &'static str> {
         if !prefix.is_empty() || key.starts_with('F') {
             return Ok(format!("{prefix}{key}"));
         }
-    } else if matches!(prefix, "Ctrl+" | "Alt+")
+    } else if matches!(prefix, "Ctrl+" | "Alt+" | "Cmd+")
         && name.len() == 1
         && name.as_bytes()[0].is_ascii_graphic()
     {
-        return Ok(format!("{prefix}{}", name.to_ascii_uppercase()));
+        let key = name.to_ascii_uppercase();
+        // The application menu keeps Quit, Hide and Minimize.
+        if prefix == "Cmd+" && matches!(key.as_str(), "Q" | "H" | "M") {
+            return Err(tr!(
+                "这个组合键由系统使用",
+                "This shortcut is reserved by the system."
+            ));
+        }
+        return Ok(format!("{prefix}{key}"));
     }
-    Err(tr!(
-        "请用 Ctrl 或 Alt 组合键、Shift 加功能或导航键，或单独按 F1–F12",
-        "Use Ctrl or Alt with a key, Shift with a function or navigation key, or F1–F12 alone."
-    ))
+    Err(if cfg!(target_os = "macos") {
+        tr!(
+            "请用 Cmd、Ctrl 或 Option 组合键、Shift 加功能或导航键，或单独按 F1–F12",
+            "Use Cmd, Ctrl or Option with a key, Shift with a function or navigation key, or F1–F12 alone."
+        )
+    } else {
+        tr!(
+            "请用 Ctrl 或 Alt 组合键、Shift 加功能或导航键，或单独按 F1–F12",
+            "Use Ctrl or Alt with a key, Shift with a function or navigation key, or F1–F12 alone."
+        )
+    })
 }
 
 impl<'de> Deserialize<'de> for Shortcuts {
@@ -289,7 +344,8 @@ impl<'de> Deserialize<'de> for Shortcuts {
                     Some((prefix, key)) => (format!("{prefix}+"), key),
                     None => (String::new(), text.as_str()),
                 };
-                let valid = matches!(prefix.as_str(), "Ctrl+" | "Alt+" | "Shift+" | "")
+                let valid = (matches!(prefix.as_str(), "Ctrl+" | "Alt+" | "Shift+" | "")
+                    || (cfg!(target_os = "macos") && prefix == "Cmd+"))
                     && canonical(&prefix, key).is_ok_and(|key| key == text);
                 if !valid {
                     return Err(D::Error::custom(format!("invalid shortcut {text:?}")));
@@ -308,7 +364,8 @@ impl<'de> Deserialize<'de> for Shortcuts {
     }
 }
 
-#[cfg(test)]
+// These tests use the Windows default keys.
+#[cfg(all(test, not(target_os = "macos")))]
 mod tests {
     use super::*;
 
@@ -518,5 +575,62 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<Shortcuts>(saved).is_err(), "{saved}");
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    use super::*;
+
+    fn key(value: &'static str) -> Keystroke {
+        Keystroke::parse(value).unwrap()
+    }
+
+    #[test]
+    fn defaults_use_cmd_and_leave_ctrl_to_the_shell() {
+        let map = Shortcuts::default();
+        for (value, action) in [
+            ("cmd-n", Action::New),
+            ("cmd-o", Action::Open),
+            ("cmd-p", Action::Search),
+            ("cmd-,", Action::Settings),
+            ("cmd-f", Action::Find),
+            ("cmd-v", Action::Paste),
+            ("cmd-enter", Action::Fullscreen),
+            ("cmd-1", Action::Workspace1),
+            ("cmd-9", Action::Workspace9),
+            ("ctrl-tab", Action::Next),
+            ("f9", Action::NextPending),
+            ("shift-pageup", Action::PageUp),
+        ] {
+            assert_eq!(map.resolve(&key(value)), Some(action), "{value}");
+        }
+        for value in [
+            "ctrl-n", "ctrl-c", "ctrl-f", "ctrl-1", "alt-b", "f11", "cmd-q",
+        ] {
+            assert_eq!(map.resolve(&key(value)), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn cmd_bindings_save_load_and_keep_system_keys() {
+        let mut map = Shortcuts::default();
+        map.bind(Action::Close, &key("cmd-w")).unwrap();
+        assert_eq!(map.key(Action::Close), "Cmd+W");
+        assert_eq!(map.resolve(&key("cmd-w")), Some(Action::Close));
+        for value in [
+            "cmd-q",
+            "cmd-h",
+            "cmd-m",
+            "cmd-tab",
+            "cmd-space",
+            "cmd-shift-n",
+        ] {
+            assert!(map.bind(Action::Rename, &key(value)).is_err(), "{value}");
+        }
+        let saved = serde_json::to_string(&map).unwrap();
+        assert_eq!(saved, r#"{"close":"Cmd+W"}"#);
+        assert_eq!(serde_json::from_str::<Shortcuts>(&saved).unwrap(), map);
+        assert!(serde_json::from_str::<Shortcuts>(r#"{"close":"Cmd+Q"}"#).is_err());
     }
 }

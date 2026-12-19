@@ -163,11 +163,15 @@ impl Workspace {
                 )
             }
             _ if !self.host.agents.contains(&agent) => {
-                self.error = Some(tr_fmt!(
-                    "当前 WSL 未检测到 {}",
-                    "{} was not found in this WSL distribution.",
-                    agent.label()
-                ))
+                self.error = Some(if cfg!(windows) {
+                    tr_fmt!(
+                        "当前 WSL 未检测到 {}",
+                        "{} was not found in this WSL distribution.",
+                        agent.label()
+                    )
+                } else {
+                    tr_fmt!("未检测到 {}", "{} was not found.", agent.label())
+                })
             }
             _ => {
                 let root = self
@@ -228,7 +232,7 @@ impl Workspace {
                 search.query.clear();
                 search.filter();
             }
-            "v" if ctrl => self.paste_clipboard(cx),
+            "v" if mods == Modifiers::secondary_key(cx) => self.paste_clipboard(cx),
             "insert" if mods == Modifiers::shift() => self.paste_clipboard(cx),
             _ if !mods.platform && (!mods.control || mods.alt) => return,
             _ => {}

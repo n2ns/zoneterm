@@ -606,7 +606,10 @@ fn settings_round_trip_and_follow_appearance() {
     for (field, value) in [
         ("/language", serde_json::json!("unknown")),
         ("/terminal_scheme", serde_json::json!("unknown")),
-        ("/shortcuts", serde_json::json!({"open": "Ctrl+N"})),
+        (
+            "/shortcuts",
+            serde_json::json!({"open": crate::shortcuts::Action::New.default_key()}),
+        ),
     ] {
         let mut data = full.clone();
         *data.pointer_mut(field).unwrap() = value;

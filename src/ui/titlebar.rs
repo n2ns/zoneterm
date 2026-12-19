@@ -7,9 +7,14 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Menu {
+    // The title-bar menus, which macOS shows in the menu bar instead.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     File,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Edit,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     View,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Help,
     Layout,
     Tasks(Status),
@@ -23,17 +28,23 @@ impl Menu {
     }
 }
 
+// macOS shows these commands in the menu bar instead (`app_menu`).
+#[cfg(windows)]
 const MENUS: [(Menu, &str, &str); 4] = [
     (Menu::File, "文件", "File"),
     (Menu::Edit, "编辑", "Edit"),
     (Menu::View, "视图", "View"),
     (Menu::Help, "帮助", "Help"),
 ];
-const BRAND_WIDTH: f32 = 46.;
+#[cfg(target_os = "macos")]
+const MENUS: [(Menu, &str, &str); 0] = [];
+// On macOS the brand area leaves room for the system window buttons.
+const BRAND_WIDTH: f32 = if cfg!(target_os = "macos") { 78. } else { 46. };
 const START: f32 = BRAND_WIDTH + 2.;
 pub(super) const BUTTON: f32 = 32.;
 const SEARCH_GAP: f32 = 4.;
-const SEPARATOR: f32 = 21.;
+// Separates the Windows caption buttons, which macOS does not draw.
+const SEPARATOR: f32 = if cfg!(windows) { 21. } else { 0. };
 pub(super) const TOOLS: f32 = window_controls::WIDTH + SEPARATOR;
 pub(super) const COMPACT: f32 = 816.;
 
@@ -44,7 +55,7 @@ pub(super) fn brand() -> Div {
         .h_full()
         .justify_center()
         .window_control_area(gpui::WindowControlArea::Drag)
-        .child(app_icon(24.))
+        .when(cfg!(windows), |s| s.child(app_icon(24.)))
 }
 
 impl Workspace {
@@ -226,15 +237,17 @@ impl Workspace {
             )
             .child(window_controls::drag_region())
             .child(self.activity_buttons(window, cx))
-            .child(
-                row()
-                    .flex_none()
-                    .w(px(SEPARATOR))
-                    .h_full()
-                    .justify_center()
-                    .window_control_area(gpui::WindowControlArea::Drag)
-                    .child(div().w(px(1.)).h(px(14.)).bg(ink.rgb(BORDER))),
-            )
+            .when(cfg!(windows), |s| {
+                s.child(
+                    row()
+                        .flex_none()
+                        .w(px(SEPARATOR))
+                        .h_full()
+                        .justify_center()
+                        .window_control_area(gpui::WindowControlArea::Drag)
+                        .child(div().w(px(1.)).h(px(14.)).bg(ink.rgb(BORDER))),
+                )
+            })
             .child(window_controls::controls(window, ink, cx))
     }
 
@@ -327,6 +340,27 @@ impl Workspace {
             )
     }
 
+    /// Whether a menu command applies now. The macOS menu bar uses the same rules.
+    pub(crate) fn menu_enabled(&self, action: Action) -> bool {
+        let active = self.tabs().active.is_some();
+        match action {
+            Action::Close
+            | Action::Rename
+            | Action::Paste
+            | Action::Handoff
+            | Action::Find
+            | Action::Split
+            | Action::Columns
+            | Action::Rows
+            | Action::Grid => active,
+            Action::ToggleSidebar => !self.fullscreen(),
+            Action::Collapse => self.panes().len() > 1,
+            Action::Next => self.project_tab_count() > 1,
+            Action::NextPending => self.next_pending().is_some(),
+            _ => true,
+        }
+    }
+
     pub(super) fn menu_popup(&self, menu: Menu, window: &Window, cx: &Context<Self>) -> Div {
         let ink = self.ink();
         let key = |action| self.settings().shortcuts.key(action);
@@ -390,32 +424,33 @@ impl Workspace {
                 })
         };
         let active = self.tabs().active.is_some();
+        let item = |action| item(action, self.menu_enabled(action));
         match menu {
             Menu::Terminals => self.terminals_popup(window, cx),
             Menu::Tasks(status) => self.tasks_popup(status, window, cx),
             Menu::Inbox => self.inbox_popup(window, cx),
             Menu::File => popup()
-                .child(item(Action::New, true))
-                .child(item(Action::Open, true))
-                .child(item(Action::Settings, true))
-                .child(item(Action::History, true))
-                .child(item(Action::Close, active)),
+                .child(item(Action::New))
+                .child(item(Action::Open))
+                .child(item(Action::Settings))
+                .child(item(Action::History))
+                .child(item(Action::Close)),
             Menu::Edit => popup()
-                .child(item(Action::Rename, active))
-                .child(item(Action::Paste, active))
-                .child(item(Action::Handoff, active))
-                .child(item(Action::Find, active)),
+                .child(item(Action::Rename))
+                .child(item(Action::Paste))
+                .child(item(Action::Handoff))
+                .child(item(Action::Find)),
             Menu::View => popup()
-                .child(item(Action::ToggleSidebar, !self.fullscreen()))
-                .child(item(Action::Split, active))
-                .child(item(Action::Columns, active))
-                .child(item(Action::Rows, active))
-                .child(item(Action::Grid, active))
-                .child(item(Action::Collapse, self.panes().len() > 1))
-                .child(item(Action::Next, self.project_tab_count() > 1))
-                .child(item(Action::Fullscreen, true))
-                .child(item(Action::Search, true))
-                .child(item(Action::NextPending, self.next_pending().is_some())),
+                .child(item(Action::ToggleSidebar))
+                .child(item(Action::Split))
+                .child(item(Action::Columns))
+                .child(item(Action::Rows))
+                .child(item(Action::Grid))
+                .child(item(Action::Collapse))
+                .child(item(Action::Next))
+                .child(item(Action::Fullscreen))
+                .child(item(Action::Search))
+                .child(item(Action::NextPending)),
             Menu::Layout => popup()
                 .children(
                     [
@@ -447,7 +482,7 @@ impl Workspace {
                     }),
                 )
                 .child(div().h(px(1.)).my(px(4.)).bg(ink.rgb(BORDER)))
-                .child(item(Action::Fullscreen, true)),
+                .child(item(Action::Fullscreen)),
             Menu::Help => popup()
                 .child(line(tr!("切换终端", "Switch Terminals"), key(Action::Next)))
                 .child(line(
@@ -462,7 +497,11 @@ impl Workspace {
                     },
                 ))
                 .child(line(
-                    tr!("浏览 WSL 目录", "Browse WSL Folders"),
+                    if cfg!(windows) {
+                        tr!("浏览 WSL 目录", "Browse WSL Folders")
+                    } else {
+                        tr!("浏览目录", "Browse Folders")
+                    },
                     key(Action::Open),
                 ))
                 .child(line(Action::Search.label(), key(Action::Search)))

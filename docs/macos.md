@@ -1,6 +1,6 @@
 # macOS support plan
 
-Status: phases 0 to 3 done. N2N builds on Windows, where every shell runs in WSL, and on macOS, where the terminal engine runs local shells. On macOS, Claude and Codex report status and session IDs and restore by ID. The macOS app does not yet have desktop integration. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
+Status: phases 0 to 4 done. N2N builds on Windows, where every shell runs in WSL, and on macOS, where the terminal engine runs local shells. On macOS, Claude and Codex report status and session IDs and restore by ID. The macOS app uses the system menu bar, Cmd shortcuts, the system language and fonts, and native full screen. It has no system notifications yet. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
 
 ## Current platform ties
 
@@ -32,13 +32,15 @@ Status: phases 0 to 3 done. N2N builds on Windows, where every shell runs in WSL
 | `src/notifications.rs`, `src/desktop/windows/notifications.rs` | Tray balloon notifications and their click callback (`NIN_BALLOONUSERCLICK`) |
 | `src/placement.rs`, `src/desktop/windows/placement.rs`, `src/main.rs` | Restore bounds and monitor placement through the native window handle |
 | `src/workspace/input.rs`, `src/desktop/windows/ime.rs` | IME composition cancel and the Ctrl+Tab modifier hook |
-| `src/platform/windows/clipboard.rs` | `CF_UNICODETEXT` read for OSC 52 |
+| `src/platform/windows/clipboard.rs`, `src/platform/macos/clipboard.rs` | `CF_UNICODETEXT` read for OSC 52, or the general `NSPasteboard` on macOS |
 | `src/workspace/hibernate.rs`, `src/platform/windows/memory.rs` | `HeapOptimizeResources` after startup |
-| `src/i18n.rs`, `src/platform/windows/locale.rs` | `GetUserDefaultUILanguage` |
+| `src/i18n.rs`, `src/platform/*/locale.rs` | `GetUserDefaultUILanguage`, or the first preferred language on macOS |
 | `src/settings.rs`, `src/platform/*/paths.rs` | Configuration under `%APPDATA%\N2N Terminal`, or `~/Library/Application Support/N2N Terminal` on macOS |
 | `src/workspace/sync.rs`, `src/platform/windows/watch.rs` | Shared settings sync between instances through directory change notifications. It is already compiled only on Windows |
-| `src/settings/fonts.rs` | Default faces Segoe UI, Cascadia Mono, Consolas and Microsoft YaHei UI |
-| `src/shortcuts.rs` | Default bindings use Ctrl |
+| `src/settings/fonts.rs` | Default faces Segoe UI, Cascadia Mono, Consolas and Microsoft YaHei UI. macOS uses the system UI font, Menlo and PingFang SC. Without the `font-kit` feature of `gpui_platform`, which `Cargo.toml` enables on macOS, GPUI draws no text there |
+| `src/shortcuts.rs` | Default bindings use Ctrl. On macOS they use Cmd and leave Ctrl to the shell. Cmd+Q, Cmd+H and Cmd+M stay with the application menu |
+| `src/ui/titlebar.rs`, `src/ui/app_menu.rs`, `src/desktop/macos.rs` | Windows draws its menus and caption buttons in the title bar. macOS puts the menus in the system menu bar and leaves room for the window buttons. Menu items show their shortcuts through key bindings in a context no element has, so the workspace key handler still receives every key. AppKit's own Enter Full Screen item is turned off |
+| `src/workspace/chrome.rs` | Full screen on Windows hides the title bar and sidebar until the pointer reaches an edge. On macOS they stay, because the system slides its menu bar over the top edge |
 | `app.rc`, `assets/n2n-terminal.ico` | Windows icon and resources |
 
 ### Shell integration
@@ -68,11 +70,11 @@ src/
   platform.rs    engine crate: operating system services without GPUI
   platform/
     windows/     job, clipboard, locale, memory, file watch
-    macos/       config dir, later pasteboard, locale and file watch
+    macos/       config dir, pasteboard, locale, later file watch
   desktop.rs     application crate: services bound to the GPUI window
   desktop/
     windows/     notifications, placement, IME
-    macos/       notifications, placement, IME
+    macos/       menu bar defaults, later notifications
   integration/   scripts injected into the shell
     common/      signing, OSC reports, adapter logic shared by both systems
     proc_linux.pl   reads /proc
@@ -97,8 +99,11 @@ These have not been tested on a Mac unless stated.
 - **PTY exit handling.** The Windows-only parts of the Alacritty patch do not apply. The exit, ordering and handle tests in `src/session/exit_test.rs` need a Unix counterpart.
 - **Process cleanup.** Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The shell passes the hangup to its jobs. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.
 - **GNU tools in host commands.** `src/dirs.rs` uses `find -printf` and the CLI installer in `src/cli.rs` uses `setsid --wait` and `timeout`. macOS has none of these, so folder listing and CLI installation fail there until they are replaced.
+- **Dropped files.** `src/ui/drop_files/paths.rs` accepts only Windows and WSL paths and converts them with `wslpath`, so a file dropped on the macOS window is refused with a WSL message.
 - **Shared settings sync.** Windows wakes other windows of the same profile through directory change notifications. macOS has no watcher yet, so the sync and its writer methods are compiled only on Windows and in tests.
-- **Notifications.** macOS shows no system notification yet. `src/notifications.rs` drops the requests there.
+- **Notifications.** macOS shows no system notification yet. `src/notifications.rs` drops the requests there. `UNUserNotificationCenter` needs an app bundle: an unbundled binary stops with `bundleProxyForCurrentProcess is nil` (tested), so notifications and their click come with the `.app` in phase 5.
+- **Option as Meta.** `src/keys.rs` sends Escape and the key for Option with a letter, so Option+B moves back a word. This is not tested in the running app, because the Mac's VNC server sends Alt as Cmd.
+- **Terminal type.** An app started from the Dock has no `TERM`. Local shells get `TERM=xterm-256color` and `COLORTERM=truecolor` (tested).
 - **Packaging.** An `.app` bundle with `Info.plist` and an `icns` icon, code signing and notarization.
 
 ## Phases
@@ -109,8 +114,8 @@ These have not been tested on a Mac unless stated.
 | 1 (done) | Move every `windows-sys` use into `platform/windows/` and `desktop/windows/` | Same checks; `windows_sys` and `wsl.exe` appear only in the allowed modules |
 | 2 (done) | Build on macOS: `host/local.rs`, process group cleanup, macOS config dir | `cargo build` on a Mac; session tests pass against the local shell |
 | 3 (done) | Shell integration: `proc_darwin` and zsh wrappers, Claude first, then Codex | Real Claude and Codex runs on a Mac: hooks load, status, session ID and restore |
-| 4 | Desktop integration: clipboard and OSC 52, notification click, IME, placement, language, fonts and shortcuts | Each checked in the running app on a Mac |
-| 5 | macOS window test harness (CGEvent, Accessibility) and packaging | Window test passes on a Mac; a signed `.app` launches |
+| 4 (done) | Desktop integration: menu bar, clipboard and OSC 52, IME, placement, full screen, language, fonts and shortcuts | Each checked in the running app on a Mac |
+| 5 | macOS window test harness (CGEvent, Accessibility), packaging, and notifications with their click | Window test passes on a Mac; a signed `.app` launches and its notification click opens the terminal |
 
 ## Building and testing on the Mac
 

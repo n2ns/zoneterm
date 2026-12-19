@@ -25,8 +25,10 @@ impl Workspace {
 
     // GPUI applies native full screen asynchronously. Always lay out the frame
     // for the actual window state, including transitions initiated by the OS.
+    // Full screen on macOS keeps the title bar and sidebar, because the system slides its own
+    // menu bar and window buttons over the top edge.
     pub(crate) fn sync_fullscreen(&mut self, win: &Window) {
-        self.fullscreen = win.is_fullscreen();
+        self.fullscreen = cfg!(windows) && win.is_fullscreen();
         if !self.fullscreen
             || self.overlays.preferences.is_some()
             || self.overlays.blocks_chrome()

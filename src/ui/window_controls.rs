@@ -2,7 +2,12 @@ use super::*;
 use gpui::{WindowControlArea, svg};
 
 const BUTTON_WIDTH: f32 = 46.;
-pub(super) const WIDTH: f32 = 3. * BUTTON_WIDTH;
+// macOS draws its own window buttons at the top left.
+pub(super) const WIDTH: f32 = if cfg!(target_os = "macos") {
+    0.
+} else {
+    3. * BUTTON_WIDTH
+};
 
 pub(super) fn drag_region() -> Div {
     div()
@@ -27,6 +32,9 @@ pub(super) fn controls(
         };
     }
 
+    if cfg!(target_os = "macos") {
+        return row().into_any_element();
+    }
     let maximize = if window.is_fullscreen() {
         icon!("M1 4h3V1M8 1v3h3M11 8H8v3M4 11V8H1")
     } else if window.is_maximized() {
@@ -81,4 +89,5 @@ pub(super) fn controls(
             icon!("M1 1l10 10M11 1L1 11"),
             0xc42b1c,
         ))
+        .into_any_element()
 }

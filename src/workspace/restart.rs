@@ -127,11 +127,15 @@ impl Workspace {
         self.close_find(cx);
         self.focus.focus(window, cx);
         if !self.host.agents.contains(&agent) {
-            self.error = Some(tr_fmt!(
-                "当前 WSL 未检测到 {}",
-                "{} was not found in this WSL distribution.",
-                agent.label()
-            ));
+            self.error = Some(if cfg!(windows) {
+                tr_fmt!(
+                    "当前 WSL 未检测到 {}",
+                    "{} was not found in this WSL distribution.",
+                    agent.label()
+                )
+            } else {
+                tr_fmt!("未检测到 {}", "{} was not found.", agent.label())
+            });
             return;
         }
         let Some(thread) = thread else {
@@ -219,7 +223,11 @@ impl Workspace {
         ) {
             Ok(result) => result,
             Err(e) => {
-                self.error = Some(tr_fmt!("WSL 启动失败 · {e}", "Could not start WSL · {e}"));
+                self.error = Some(if cfg!(windows) {
+                    tr_fmt!("WSL 启动失败 · {e}", "Could not start WSL · {e}")
+                } else {
+                    tr_fmt!("shell 启动失败 · {e}", "Could not start the shell · {e}")
+                });
                 return;
             }
         };

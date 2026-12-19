@@ -263,7 +263,7 @@ mod tests {
             let mut unknown = object.clone();
             unknown["unknown"] = true.into();
             let mut conflicting = object;
-            conflicting["shortcuts"] = serde_json::json!({"open": "Ctrl+N"});
+            conflicting["shortcuts"] = serde_json::json!({"open": Action::New.default_key()});
             for bytes in [
                 b"{".to_vec(),
                 sparse.replace(r#""codex""#, r#""Codex""#).into_bytes(),

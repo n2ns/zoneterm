@@ -229,10 +229,17 @@ impl Workspace {
                     .mt(px(6.))
                     .text_size(self.settings().ui_px(12.))
                     .text_color(self.ink().rgb(MUTED))
-                    .child(tr!(
-                        "Ctrl + 滚轮缩放终端字体",
-                        "Ctrl + scroll to resize terminal text"
-                    )),
+                    .child(if cfg!(target_os = "macos") {
+                        tr!(
+                            "Cmd + 滚轮缩放终端字体",
+                            "Cmd + scroll to resize terminal text"
+                        )
+                    } else {
+                        tr!(
+                            "Ctrl + 滚轮缩放终端字体",
+                            "Ctrl + scroll to resize terminal text"
+                        )
+                    }),
             )
     }
 

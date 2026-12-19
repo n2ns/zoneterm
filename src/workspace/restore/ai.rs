@@ -102,11 +102,15 @@ impl Workspace {
         if !(self.settings.restore_ai || requested) || !self.host.agents.contains(&agent) {
             self.start_sleeping_tab(index, None, cx);
             if requested {
-                self.error = Some(tr_fmt!(
-                    "当前 WSL 未检测到 {}",
-                    "{} was not found in this WSL distribution.",
-                    agent.label()
-                ));
+                self.error = Some(if cfg!(windows) {
+                    tr_fmt!(
+                        "当前 WSL 未检测到 {}",
+                        "{} was not found in this WSL distribution.",
+                        agent.label()
+                    )
+                } else {
+                    tr_fmt!("未检测到 {}", "{} was not found.", agent.label())
+                });
             }
             return;
         }

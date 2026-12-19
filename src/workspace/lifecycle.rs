@@ -160,7 +160,11 @@ impl Workspace {
             match Session::launch(&self.host.name, &directory, size, launch.clone(), &policy) {
                 Ok(s) => s,
                 Err(e) => {
-                    self.error = Some(tr_fmt!("WSL 启动失败 · {e}", "Could not start WSL · {e}"));
+                    self.error = Some(if cfg!(windows) {
+                        tr_fmt!("WSL 启动失败 · {e}", "Could not start WSL · {e}")
+                    } else {
+                        tr_fmt!("shell 启动失败 · {e}", "Could not start the shell · {e}")
+                    });
                     cx.notify();
                     return None;
                 }

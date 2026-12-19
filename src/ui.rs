@@ -1,4 +1,6 @@
 mod activity;
+#[cfg(target_os = "macos")]
+pub(crate) mod app_menu;
 mod dialogs;
 pub(crate) mod drop_files;
 mod file_icon;
@@ -329,7 +331,8 @@ impl Workspace {
                     .flex_none()
                     .bg(ink.rgb(if live { MINT } else { QUIET })),
             )
-            .child("WSL")
+            // On macOS the host name alone says where the shell runs.
+            .when(cfg!(windows), |s| s.child("WSL"))
             .child(
                 div()
                     .max_w(px(160.))
@@ -437,15 +440,20 @@ impl Render for Workspace {
                         .child(window_controls::drag_region())
                         .child(window_controls::controls(window, ink, cx)),
                 )
-                .child(
-                    row().flex_1().justify_center().child(
-                        self.error()
-                            .clone()
-                            .unwrap_or_else(|| tr!("正在连接 WSL…", "Connecting to WSL…").into()),
-                    ),
-                );
+                .child(row().flex_1().justify_center().child(
+                    self.error().clone().unwrap_or_else(|| {
+                        if cfg!(windows) {
+                            tr!("正在连接 WSL…", "Connecting to WSL…")
+                        } else {
+                            tr!("正在启动 shell…", "Starting the shell…")
+                        }
+                        .into()
+                    }),
+                ));
         }
         let root = root.on_key_down(cx.listener(Self::key_down));
+        #[cfg(target_os = "macos")]
+        let root = self.menu_bar_actions(root, cx);
         #[cfg(windows)]
         let root = root.on_key_up(cx.listener(Self::ime_switch_on_release));
         let footer = Strip::Footer {
