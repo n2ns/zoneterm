@@ -13,6 +13,5 @@ pub(crate) const LAUNCH: LaunchSpec = LaunchSpec {
             include_str!("pi.ts")
         ),
     )),
-    event: None,
-    monitor: None,
+    state_file: None,
 };

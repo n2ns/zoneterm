@@ -158,9 +158,9 @@ Select text and choose **Edit → Send Selection to Another AI** to preview it. 
 
 Manual names take precedence in the sidebar and tabs. If no manual name is set, N2N uses a Pi, agy or OpenCode title that matches the current terminal and session ID. Otherwise, it uses the title sent by the terminal application (OSC 0 or 2). Automatic titles may appear only after the first turn. A short Pi title can include part of your prompt and is saved in the local AI history index. Keep sensitive information out of the first line.
 
-Each sidebar and tab icon follows the foreground application in its own terminal. When WSL provides `/usr/bin/perl`, each terminal starts a local monitor that exits with the shell. It checks the foreground process group and the shell's current directory every 350 milliseconds. It checks the program name less often while a recognized AI process group stays the same. Once it detects a directory change, new terminals, right-hand splits, and the directory picker use the new path.
+Each sidebar and tab icon follows the foreground application in its own terminal. Each terminal starts a monitor from n2n-server that exits with the shell. It checks the foreground process group and the shell's current directory every 350 milliseconds. It checks the program name less often while a recognized AI process group stays the same. Once it detects a directory change, new terminals, right-hand splits, and the directory picker use the new path.
 
-Codex, Claude Code, Pi, and Antigravity CLI (`agy`) each have a distinct icon. The shell icon `>_` returns when the application exits or you switch back to the shell. Until the application sends a title, N2N displays its name. Manual names always take precedence. Detection may fail if the distribution lacks Perl or you run the program indirectly through a multiplexer such as tmux. No shell configuration changes are required.
+Codex, Claude Code, Pi, and Antigravity CLI (`agy`) each have a distinct icon. The shell icon `>_` returns when the application exits or you switch back to the shell. Until the application sends a title, N2N displays its name. Manual names always take precedence. Detection may fail if you run the program indirectly through a multiplexer such as tmux. No shell configuration changes are required.
 
 ## Settings and persistence
 

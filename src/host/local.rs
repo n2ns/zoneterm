@@ -4,9 +4,6 @@ use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// Perl subroutines that read process details on macOS.
-pub(crate) const PROCESS_INFO: &str = include_str!("../integration/proc_darwin.pl");
-
 // Like GNU timeout: run the command in a new process group and kill the whole group at
 // the deadline, so a descendant cannot hold the output pipe open. Keep the exit status.
 const TIME_LIMIT: &str = r#"
@@ -27,19 +24,39 @@ pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mu
     command.args(["/usr/bin/perl", "-e", TIME_LIMIT, seconds])
 }
 
-/// The shell command that runs the helper commands, such as `opencode-config`: N2N itself,
-/// quoted for double quotes.
-pub(crate) fn helper_command() -> String {
+/// N2N itself, quoted for double quotes in a launch shell.
+pub(crate) fn helper_path() -> String {
     let exe = std::env::current_exe().unwrap_or_default();
-    let mut command = String::from('"');
+    let mut path = String::from('"');
     for c in exe.to_string_lossy().chars() {
         if matches!(c, '"' | '$' | '`' | '\\') {
-            command.push('\\');
+            path.push('\\');
         }
-        command.push(c);
+        path.push(c);
     }
-    command + "\" --n2n-helper"
+    path + "\""
 }
+
+/// The shell command that runs the helper commands, such as `opencode-config`: N2N itself.
+pub(crate) fn helper_command() -> String {
+    helper_path() + " --n2n-helper"
+}
+
+/// In tests, N2N itself is the test harness. Run helper commands before the harness reads
+/// its arguments, as `main` does.
+#[cfg(test)]
+#[used]
+#[unsafe(link_section = "__DATA,__mod_init_func")]
+static TEST_HELPER: extern "C" fn() = {
+    extern "C" fn run() {
+        if let [_, flag, args @ ..] = &std::env::args().collect::<Vec<_>>()[..]
+            && flag == "--n2n-helper"
+        {
+            std::process::exit(n2n_server::helper(args));
+        }
+    }
+    run
+};
 
 /// N2N runs the helper commands itself.
 pub(crate) fn start_helper(_host: &str) {}

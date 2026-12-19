@@ -47,10 +47,10 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
 ### Shell integration
 
 - `src/foreground.sh` defines the client wrappers for Bash and zsh. Bash imports them as `BASH_FUNC_…` variables. zsh starts with a per-terminal `ZDOTDIR` whose `.zshenv` (`src/integration/zshenv.zsh`) defines them, restores the user's `ZDOTDIR` and then reads the user's own `.zshenv`, so zsh goes on to read the user's `.zprofile`, `.zshrc` and `.zlogin`. A restore runs only a wrapper that `functions_source` places in that file. A system `/etc/zshenv` that sets `ZDOTDIR` itself runs before that file and bypasses it, so such a shell gets no wrappers. Only adapters with `LaunchSpec::zsh` have a zsh wrapper: Claude and Codex. The Pi, Antigravity and OpenCode wrappers still use Bash-only syntax.
-- The monitor in `src/foreground.sh`, `src/ai/event.pl`, `src/ai/adapters/codex/event.pl` and `src/ai/adapters/codex/codex.pl` read process details through `proc_args`, `proc_cwd`, `proc_stat`, `proc_held_files` and `proc_tty_name`. `host::PROCESS_INFO` selects `src/integration/proc_linux.pl`, which reads `/proc`, or `src/integration/proc_darwin.pl`, which calls `proc_info` and `sysctl` from Perl without starting a process.
+- `src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_command`: n2n-server in WSL, N2N itself with `--n2n-helper` on macOS. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
 - Codex threads are bound by the device and inode of the thread writer lock file. Linux matches the flock write leases in `/proc/locks`. macOS has no list of flock owners and matches the files the foreground Codex has open, which is weaker. Codex's own OSC 7577 report is not enough on macOS, because Codex sends it only after the first saved turn and never in the default auto-approve (YOLO) mode.
 - `server/src/process.rs` (in n2n-server) and `src/ai/foreground.ts` still read `/proc`. On macOS, the hibernation check fails closed, so idle AI tabs are not hibernated, and Pi and OpenCode report no cursor position.
-- Reports are signed with `/usr/bin/perl` and `Digest::SHA`, which macOS 26 includes.
+- The same helper signs the reports with SHA-256 and merges the Antigravity settings (`server/src/agy.rs`).
 
 ### Tests
 
@@ -77,9 +77,6 @@ src/
     windows/     notifications, placement, IME
     macos/       menu bar defaults, later notifications
   integration/   scripts injected into the shell
-    common/      signing, OSC reports, adapter logic shared by both systems
-    proc_linux.pl   reads /proc
-    proc_darwin.pl  calls proc_info and sysctl
     zshenv.zsh      defines the client wrappers in zsh
 ```
 
@@ -95,7 +92,7 @@ Rules:
 
 These have not been tested on a Mac unless stated.
 
-- **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. If Perl goes, signing and process details need a tool that is always present, such as `shasum`, or a small native helper.
+- **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. `host::time_limit` and `host::list_directory` in `src/host/local.rs` still use Perl.
 - **Locale.** An app started from Finder or the Dock has no `LANG`. N2N does not set one. A zsh login shell still gets `LANG=C.UTF-8` from the system `/etc/zprofile`, so Chinese input works in the default shell (tested). The system Bash 3.2 sets no locale, so a user whose login shell is Bash gets US-ASCII and broken non-ASCII input (tested). The session tests start `/bin/sh` without a profile and set `LANG` themselves.
 - **PTY exit handling.** The Windows-only parts of the Alacritty patch do not apply. The exit, ordering and handle tests in `src/session/exit_test.rs` need a Unix counterpart.
 - **Process cleanup.** Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The shell passes the hangup to its jobs. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.

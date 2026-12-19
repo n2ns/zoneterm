@@ -8,13 +8,20 @@ import subprocess
 import tempfile
 
 
+def helper():
+    """n2n-server: N2N_TEST_HELPER, or the copy N2N installed in this distribution."""
+    path = os.environ.get("N2N_TEST_HELPER") or next(Path.home().glob(".n2n-server/*/n2n-server"))
+    return f'"{path}"'
+
+
 def check(agent):
     src = Path(__file__).resolve().parents[1] / "src"
-    script = (src / "foreground.sh").read_text()
+    # The helpers are exported as Bash functions, as launch.rs does with HELPERS.
+    launch = (src / "ai/launch.rs").read_text()
     functions = {}
     for name in ("n2n_local_tty", "n2n_plain_launch"):
-        key = f"BASH_FUNC_{name}%%"
-        functions[key] = script.split(f"'{key}=", 1)[1].split("'", 1)[0]
+        body = launch.split(f'"{name}",', 1)[1].split('r#"', 1)[1].split('"#', 1)[0]
+        functions[f"BASH_FUNC_{name}%%"] = "() {\n" + body + "\n}"
     body = (src / "ai/adapters" / agent / "wrapper.sh").read_text()
     key = f"BASH_FUNC_{agent}%%"
 
@@ -38,7 +45,9 @@ printf "%s\\0" "$@" > "$HOME/argv"
                        N2N_TTY=os.ttyname(slave), HISTFILE="/dev/null", **functions)
 
             def launch(*args, auto=True, isolated=False):
-                wrapper = body.replace("@AUTO@", str(int(auto))).replace("@ISOLATE_EXTENSIONS@", str(int(isolated)))
+                wrapper = (body.replace("@AUTO@", str(int(auto)))
+                           .replace("@ISOLATE_EXTENSIONS@", str(int(isolated)))
+                           .replace("@HELPER@", helper()))
                 env[key] = "() {\n" + wrapper + "\n}"
                 subprocess.run(
                     ["/bin/bash", "--noprofile", "--norc", "-ic", f'{agent} "$@"', "test", *args],

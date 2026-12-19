@@ -1,4 +1,4 @@
-use crate::ai::launch::{LaunchSpec, Monitor};
+use crate::ai::launch::LaunchSpec;
 
 pub(crate) const LAUNCH: LaunchSpec = LaunchSpec {
     process: r"codex(?:\.js|-[^/]*-linux-[^/]*)?",
@@ -6,10 +6,5 @@ pub(crate) const LAUNCH: LaunchSpec = LaunchSpec {
     wrapper: include_str!("wrapper.sh"),
     zsh: true,
     asset: None,
-    event: Some(include_str!("event.pl")),
-    monitor: Some(Monitor {
-        functions: include_str!("codex.pl"),
-        poll: r#"codex_owner($agent eq "codex" ? $pid : 0) if $check;"#,
-        state_file: "codex.id",
-    }),
+    state_file: Some("codex.id"),
 };

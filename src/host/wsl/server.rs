@@ -240,9 +240,14 @@ fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
     result
 }
 
+/// n2n-server in the distribution, quoted for a launch shell.
+pub(crate) fn helper_path() -> String {
+    format!(r#""$HOME/.n2n-server/{ID}/n2n-server""#)
+}
+
 /// The shell command that runs n2n-server's helper commands, such as `opencode-config`.
 pub(crate) fn helper_command() -> String {
-    format!(r#""$HOME/.n2n-server/{ID}/n2n-server""#)
+    helper_path()
 }
 
 /// Install and start the server before a launch shell needs its helper commands. A failure

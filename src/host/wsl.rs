@@ -2,12 +2,9 @@ mod server;
 
 use super::{Shell, query};
 pub use server::{check_session, read_file};
-pub(crate) use server::{helper_command, start_helper};
+pub(crate) use server::{helper_command, helper_path, start_helper};
 use std::io;
 use std::process::Command;
-
-/// Perl subroutines that read process details inside the distribution.
-pub(crate) const PROCESS_INFO: &str = include_str!("../integration/proc_linux.pl");
 
 /// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
 /// a folder or a link to one, and `f` and the name for anything else when `include_files`.

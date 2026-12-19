@@ -73,15 +73,8 @@ pub(crate) struct LaunchSpec {
     /// The wrapper also parses and runs in zsh.
     pub zsh: bool,
     pub asset: Option<(&'static str, &'static str)>,
-    pub event: Option<&'static str>,
-    pub monitor: Option<Monitor>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Monitor {
-    pub functions: &'static str,
-    pub poll: &'static str,
-    pub state_file: &'static str,
+    /// A file that the client's hooks write into the PTY directory, removed with it.
+    pub state_file: Option<&'static str>,
 }
 
 // The child gets compiled shell code through WSLENV. Paths and IDs stay in "$@".
@@ -122,11 +115,9 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
     let mut assets = Vec::new();
     let mut files = Vec::new();
     let mut dirs = Vec::new();
-    let mut handlers = Vec::new();
-    let mut processes = Vec::new();
-    let mut monitors = Vec::new();
-    let mut polls = Vec::new();
+    let mut clients = Vec::new();
     let mut guards = Vec::new();
+    let helper = crate::host::helper_command();
 
     for agent in Agent::ALL {
         let adapter = agent.adapter();
@@ -142,16 +133,14 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
             crate::cli::CLIENT_PATH,
             spec.wrapper
                 .replace("@AUTO@", auto)
-                .replace("@HELPER@", &crate::host::helper_command())
+                .replace("@HELPER@", &helper)
         );
         wrappers.push(bash_function(name, &body));
         if spec.zsh {
             zsh.push(zsh_function(name, &body));
         }
-        processes.push(format!(
-            r#"return "{name}" if $name =~ m{{(?:^|/){}$}};"#,
-            spec.process
-        ));
+        // The monitor recognizes the client by this pattern for its executable or script.
+        clients.push(format!("'{name}={}'", spec.process));
         if let Some((path, contents)) = spec.asset {
             files.push(path);
             if let Some((dir, _)) = path.rsplit_once('/') {
@@ -159,18 +148,11 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
                 dirs.extend(path.rmatch_indices('/').map(|(i, _)| &path[..i]));
             }
             assets.push(format!(
-                "cat > \"$n2n_dir/{path}\" <<'N2N_ASSET'\n{contents}\nN2N_ASSET"
+                "cat > \"$n2n_dir/{path}\" <<'N2N_ASSET'\n{}\nN2N_ASSET",
+                contents.replace("@HELPER@", &helper)
             ));
         }
-        if let Some(handler) = spec.event {
-            let branch = if handlers.is_empty() { "if" } else { "elsif" };
-            handlers.push(format!("{branch} ($agent eq \"{name}\") {{\n{handler}\n}}"));
-        }
-        if let Some(monitor) = spec.monitor {
-            files.push(monitor.state_file);
-            monitors.push(monitor.functions);
-            polls.push(monitor.poll);
-        }
+        files.extend(spec.state_file);
         // Login profiles can redirect the session store after the read-only probe.
         let mut vars = String::new();
         for var in spec.store_env {
@@ -183,25 +165,21 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
     }
     files.push("zsh/.zshenv");
     dirs.push("zsh");
-    let events = include_str!("event.pl")
-        .replace("@HANDLERS@", &handlers.join("\n"))
-        .replace("@PROC@", crate::host::PROCESS_INFO);
     let zshenv = include_str!("../integration/zshenv.zsh").replace("@FUNCTIONS@", &zsh.join("\n"));
     include_str!("../foreground.sh")
         .replace("@FILES@", &files.join(" "))
         .replace("@DIRS@", &dirs.join(" "))
-        .replace("@PROCESSES@", &processes.join("\n"))
-        .replace("@POLL@", &polls.join("\n"))
+        .replace("@CLIENTS@", &clients.join(" "))
         .replace("@RESTORE@", &guards.join("\n"))
-        .replace("@MONITORS@", &monitors.join("\n"))
-        .replace("@PROC@", crate::host::PROCESS_INFO)
         .replace("@WRAPPERS@", &wrappers.join(" \\\n"))
         .replace("@ZSHENV@", &zshenv)
         .replace(
             "@ISOLATE_EXTENSIONS@",
             if policy.isolate_extensions { "1" } else { "0" },
         )
-        .replace("@EVENT@", &events)
+        .replace("@HELPER_ARGS@", &helper[crate::host::helper_path().len()..])
+        .replace("@HELPER_PATH@", &crate::host::helper_path())
+        .replace("@HELPER@", &helper)
         .replace("@ASSETS@", &assets.join("\n"))
         .replace("\r\n", "\n")
 }
@@ -271,24 +249,20 @@ mod tests {
     }
 
     #[test]
-    fn process_details_fit_in_the_single_quoted_monitor() {
-        assert!(!crate::host::PROCESS_INFO.contains('\''));
+    fn the_monitor_and_hooks_run_the_helper() {
         let script = script(LaunchPolicy::default());
-        for name in [
-            "proc_args",
-            "proc_cwd",
-            "proc_stat",
-            "proc_held_files",
-            "proc_tty_name",
-        ] {
-            // One copy in the monitor and one in the event script.
-            assert_eq!(
-                script.matches(&format!("sub {name} {{")).count(),
-                2,
-                "{name}"
-            );
+        let helper = crate::host::helper_command();
+        let args = &helper[crate::host::helper_path().len()..];
+        assert!(script.contains(&format!("exec '%s'{args} event \\\"\\$@\\\"\\n")));
+        assert!(script.contains(&format!("{helper} monitor ")));
+        for agent in Agent::ALL {
+            let spec = agent.adapter().launch;
+            assert!(!spec.process.contains('\''));
+            assert!(script.contains(&format!("'{}={}'", agent.command(), spec.process)));
         }
-        assert!(!script.contains("@PROC@") && !script.contains("@ZSHENV@"));
+        assert!(!script.contains("perl"));
+        assert!(!script.contains("@HELPER"));
+        assert!(!script.contains("@CLIENTS@") && !script.contains("@ZSHENV@"));
     }
 
     #[test]

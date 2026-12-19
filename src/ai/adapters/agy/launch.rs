@@ -12,6 +12,5 @@ pub(crate) const LAUNCH: LaunchSpec = LaunchSpec {
     wrapper: include_str!("wrapper.sh"),
     zsh: false,
     asset: Some(("agy.sh", include_str!("agy.sh"))),
-    event: Some(include_str!("event.pl")),
-    monitor: None,
+    state_file: None,
 };

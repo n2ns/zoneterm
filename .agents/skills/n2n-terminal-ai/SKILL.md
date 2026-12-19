@@ -13,8 +13,8 @@ Separate a missing launcher from a missing event. Check the WSL login-shell prob
 
 | Client | First evidence to inspect |
 | --- | --- |
-| Codex | OSC 7501 reports status. For identity, trace the foreground lock owner in `src/ai/adapters/codex/codex.pl` and validated resume signals in `src/ai/adapters/codex/identity.rs`. Keep the PTY token out of arguments and logs. |
-| Claude Code | Check the temporary plugin in `src/ai/adapters/claude/hooks.json` and event forwarding in `src/ai/adapters/claude/event.pl`. |
+| Codex | OSC 7501 reports status. For identity, trace the foreground lock owner in `server/src/monitor.rs` and validated resume signals in `src/ai/adapters/codex/identity.rs`. Keep the PTY token out of arguments and logs. |
+| Claude Code | Check the temporary plugin in `src/ai/adapters/claude/hooks.json` and event forwarding in `server/src/event.rs`. |
 | Pi | Follow the extension in `src/ai/adapters/pi/pi.ts`. Distinguish an explicit session name from the current branch's first eligible user message. |
 | agy | Inspect `src/ai/adapters/agy/agy.sh` for custom status and title commands. When forwarding a user's title command, preserve its input, output and exit status. |
 

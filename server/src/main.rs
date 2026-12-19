@@ -14,8 +14,9 @@ use std::sync::{Arc, Mutex};
 
 fn main() {
     // Launch shells run helper commands. N2N itself talks over standard input and output.
-    if let Some(command) = std::env::args().nth(1) {
-        std::process::exit(n2n_server::helper(&command));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        std::process::exit(n2n_server::helper(&args));
     }
     let output = Arc::new(Mutex::new(io::stdout()));
     if write_frame(&mut *output.lock().unwrap(), 0, DATA, &[]).is_err() {

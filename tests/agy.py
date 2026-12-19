@@ -11,8 +11,15 @@ from pathlib import Path
 
 ai = Path(__file__).resolve().parents[1] / "src/ai"
 adapter = ai / "adapters/agy"
-wrapper = (adapter / "agy.sh").read_text()
-handler = 'if ($agent eq "agy") {\n' + (adapter / "event.pl").read_text() + '\n}'
+
+
+def helper():
+    """n2n-server: N2N_TEST_HELPER, or the copy N2N installed in this distribution."""
+    path = os.environ.get("N2N_TEST_HELPER") or next(Path.home().glob(".n2n-server/*/n2n-server"))
+    return f'"{path}"'
+
+
+wrapper = (adapter / "agy.sh").read_text().replace("@HELPER@", helper())
 user = {"type": "command", "command": "echo called >> user-called"}
 custom = {"statusLine": user, "theme": "dark"}
 title = {"type": "command", "timeout": 3,
@@ -54,7 +61,7 @@ else:
 """)
         agy.chmod(0o700)
         event = home / "event"
-        event.write_text((ai / "event.pl").read_text().replace("@HANDLERS@", handler))
+        event.write_text(f'#!/bin/sh\nexec {helper()} event "$@"\n')
         event.chmod(0o700)
         (home / "input").write_bytes(payload)
         master, slave = pty.openpty()

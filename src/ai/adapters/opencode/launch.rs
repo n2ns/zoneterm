@@ -18,6 +18,5 @@ pub(crate) const LAUNCH: LaunchSpec = LaunchSpec {
             include_str!("tui.ts")
         ),
     )),
-    event: None,
-    monitor: None,
+    state_file: None,
 };
