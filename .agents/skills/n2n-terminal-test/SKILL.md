@@ -37,6 +37,7 @@ Choose the relevant command. Check that the filter ran at least one test.
 | Monitor placement | `cargo test --locked --bin n2n-terminal placement::` |
 | IME composition | `cargo test --locked --bin n2n-terminal workspace::input` |
 | Key bindings | `cargo test --locked --bin n2n-terminal shortcuts::` |
+| n2n-server and its install in WSL | `cargo clippy --locked -p n2n-server --target x86_64-unknown-linux-musl -- -D warnings` and `cargo test --locked --lib host::wsl::server -- --ignored` |
 
 Run `python3 tests/agy.py` and `python3 tests/claude.py` for wrapper changes, and `python3 tests/saved_sessions.py` for record validation, from the checkout in WSL. These are isolated fixtures. Report real CLI checks separately.
 

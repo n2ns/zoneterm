@@ -6,7 +6,48 @@ fn main() {
             .manifest_required()
             .expect("failed to embed the Windows application icon");
         copy_conpty();
+        build_server();
     }
+}
+
+/// Build n2n-server for the WSL distribution and embed it. The static musl build needs no
+/// library from the distribution, and Rust's own lld links it on Windows.
+fn build_server() {
+    const TARGET: &str = "x86_64-unknown-linux-musl";
+    println!("cargo:rerun-if-changed=server/Cargo.toml");
+    println!("cargo:rerun-if-changed=server/src");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    // A separate target directory keeps this build off the lock of the outer one.
+    let target_dir = out.join("server");
+    let status = std::process::Command::new(std::env::var("CARGO").unwrap())
+        .args([
+            "build",
+            "--locked",
+            "--release",
+            "--package",
+            "n2n-server",
+            "--target",
+            TARGET,
+        ])
+        .arg("--target-dir")
+        .arg(&target_dir)
+        .env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER", "rust-lld")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env_remove("RUSTFLAGS")
+        .status()
+        .expect("failed to run cargo for n2n-server");
+    assert!(
+        status.success(),
+        "failed to build n2n-server; run `rustup target add {TARGET}`"
+    );
+    let binary = target_dir.join(TARGET).join("release").join("n2n-server");
+    let bytes = std::fs::read(&binary).expect("n2n-server binary missing");
+    // The install directory is named after the content, so each build gets its own copy.
+    let id = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    println!("cargo:rustc-env=N2N_SERVER={}", binary.display());
+    println!("cargo:rustc-env=N2N_SERVER_ID={id:016x}");
 }
 
 /// Place the bundled ConPTY next to the executable. See vendor/conpty/N2N.md.

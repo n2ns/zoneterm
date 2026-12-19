@@ -1,0 +1,6 @@
+[package]
+name = "n2n-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Reads files and process details inside a WSL distribution for N2N Terminal"

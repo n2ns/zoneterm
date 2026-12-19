@@ -132,7 +132,7 @@ Windows notifications are off by default. Enable **Settings → AI Agents → Wi
 
 ### Files and handoffs
 
-Explorer reads files on demand using Python 3 in WSL. It previews UTF-8 text and code up to 2 MiB, 50,000 lines and 8,192 bytes per line. PNG, JPEG, GIF and WebP previews show the first frame, up to 8 MiB and 4,096 pixels on each axis.
+Explorer reads files on demand through n2n-server, a small Linux helper that N2N installs in `~/.n2n-server` in the distribution on first use and stops when it exits. It previews UTF-8 text and code up to 2 MiB, 50,000 lines and 8,192 bytes per line. PNG, JPEG, GIF and WebP previews show the first frame, up to 8 MiB and 4,096 pixels on each axis.
 
 Line numbers are on by default for text, source code and formatted JSON. Use the numbered list button next to **Close Preview** or **Settings → Fonts → File preview → Show line numbers**. Both controls change the same saved preference. Rendered Markdown and images have no line numbers.
 
@@ -192,7 +192,7 @@ The OpenAI, Claude, and Antigravity logos come from [LobeHub Icons](https://gith
 
 ## Local development
 
-Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1), Visual Studio C++ Build Tools, and the Windows SDK. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `n2n-terminal.exe`. Keep them with the executable. See [the ConPTY notes](vendor/conpty/N2N.md).
+Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1) with the `x86_64-unknown-linux-musl` target (`rustup target add x86_64-unknown-linux-musl`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux with Rust's own linker and embeds it in `n2n-terminal.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `n2n-terminal.exe`. Keep them with the executable. See [the ConPTY notes](vendor/conpty/N2N.md).
 
 ```powershell
 cargo build --release --locked
