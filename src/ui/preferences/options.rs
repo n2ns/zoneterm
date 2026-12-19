@@ -118,10 +118,17 @@ impl Workspace {
             .child(
                 self.option(
                     tr!("界面语言", "Language"),
-                    tr!(
-                        "跟随系统时，中文系统使用简体中文，其他系统使用英文。",
-                        "Use Simplified Chinese when Windows is in Chinese, or English otherwise."
-                    ),
+                    if cfg!(windows) {
+                        tr!(
+                            "跟随系统时，中文系统使用简体中文，其他系统使用英文。",
+                            "Use Simplified Chinese when Windows is in Chinese, or English otherwise."
+                        )
+                    } else {
+                        tr!(
+                            "跟随系统时，中文系统使用简体中文，其他系统使用英文。",
+                            "Use Simplified Chinese when macOS is in Chinese, or English otherwise."
+                        )
+                    },
                     compact,
                 )
                 .child(self.choices(
@@ -293,7 +300,11 @@ impl Workspace {
             .children(Agent::ALL.map(|agent| self.cli_option(agent, cx)))
             .child(
                 self.option(
-                    tr!("Windows 系统通知", "Windows notifications"),
+                    if cfg!(windows) {
+                        tr!("Windows 系统通知", "Windows notifications")
+                    } else {
+                        tr!("系统通知", "System notifications")
+                    },
                     tr!(
                         "后台 AI 完成任务、等待确认或运行失败时弹出通知。关闭后仍可在通知中心查看。",
                         "Show banners when a background AI finishes, needs input or fails. The in-app inbox still records these events when off."

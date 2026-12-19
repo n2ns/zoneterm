@@ -1,4 +1,6 @@
 //! macOS implementations.
+pub(crate) mod notifications;
+
 use std::ffi::{c_char, c_void};
 
 type Id = *mut c_void;

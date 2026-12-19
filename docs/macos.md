@@ -1,6 +1,6 @@
 # macOS support plan
 
-Status: phases 0 to 4 done. N2N builds on Windows, where every shell runs in WSL, and on macOS, where the terminal engine runs local shells. On macOS, Claude and Codex report status and session IDs and restore by ID. The macOS app uses the system menu bar, Cmd shortcuts, the system language and fonts, and native full screen. It has no system notifications yet. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
+Status: phases 0 to 4 done. N2N builds on Windows, where every shell runs in WSL, and on macOS, where the terminal engine runs local shells. On macOS, Claude and Codex report status and session IDs and restore by ID. The macOS app uses the system menu bar, Cmd shortcuts, the system language and fonts, and native full screen. `macos/bundle.sh` builds an ad hoc signed `N2N Terminal.app`, which posts AI alerts to Notification Center. The macOS window test harness is still missing. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
 
 ## Current platform ties
 
@@ -29,7 +29,7 @@ Status: phases 0 to 4 done. N2N builds on Windows, where every shell runs in WSL
 
 | File | Windows dependency |
 | --- | --- |
-| `src/notifications.rs`, `src/desktop/windows/notifications.rs` | Tray balloon notifications and their click callback (`NIN_BALLOONUSERCLICK`) |
+| `src/notifications.rs`, `src/desktop/*/notifications.rs` | Tray balloon notifications and their click callback (`NIN_BALLOONUSERCLICK`). macOS posts through GPUI to Notification Center, and each tag names the window and the session to open |
 | `src/placement.rs`, `src/desktop/windows/placement.rs`, `src/main.rs` | Restore bounds and monitor placement through the native window handle |
 | `src/workspace/input.rs`, `src/desktop/windows/ime.rs` | IME composition cancel and the Ctrl+Tab modifier hook |
 | `src/platform/windows/clipboard.rs`, `src/platform/macos/clipboard.rs` | `CF_UNICODETEXT` read for OSC 52, or the general `NSPasteboard` on macOS |
@@ -41,7 +41,7 @@ Status: phases 0 to 4 done. N2N builds on Windows, where every shell runs in WSL
 | `src/shortcuts.rs` | Default bindings use Ctrl. On macOS they use Cmd and leave Ctrl to the shell. Cmd+Q, Cmd+H and Cmd+M stay with the application menu |
 | `src/ui/titlebar.rs`, `src/ui/app_menu.rs`, `src/desktop/macos.rs` | Windows draws its menus and caption buttons in the title bar. macOS puts the menus in the system menu bar and leaves room for the window buttons. Menu items show their shortcuts through key bindings in a context no element has, so the workspace key handler still receives every key. AppKit's own Enter Full Screen item is turned off |
 | `src/workspace/chrome.rs` | Full screen on Windows hides the title bar and sidebar until the pointer reaches an edge. On macOS they stay, because the system slides its menu bar over the top edge |
-| `app.rc`, `assets/n2n-terminal.ico` | Windows icon and resources |
+| `app.rc`, `assets/n2n-terminal.ico` | Windows icon and resources. On macOS, `macos/bundle.sh` builds the `.app` from `macos/Info.plist` and `assets/n2n-terminal.icns` |
 
 ### Shell integration
 
@@ -100,10 +100,10 @@ These have not been tested on a Mac unless stated.
 - **Process cleanup.** Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The shell passes the hangup to its jobs. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.
 - **GNU tools in host commands.** The CLI installer in `src/cli.rs` uses `setsid --wait` and `timeout`. macOS has neither, so CLI installation fails there until they are replaced.
 - **Shared settings sync.** Windows wakes other windows of the same profile through directory change notifications. macOS has no watcher yet, so the sync and its writer methods are compiled only on Windows and in tests.
-- **Notifications.** macOS shows no system notification yet. `src/notifications.rs` drops the requests there. `UNUserNotificationCenter` needs an app bundle: an unbundled binary stops with `bundleProxyForCurrentProcess is nil` (tested), so notifications and their click come with the `.app` in phase 5.
+- **Notifications.** `UNUserNotificationCenter` needs an app bundle: an unbundled binary stops with `bundleProxyForCurrentProcess is nil` (tested), and GPUI posts nothing outside one. Notification Center accepts the ad hoc signed bundle from `target`, but rejects one under `/tmp` (tested). macOS silences banners and the first permission request while the screen is shared, as it is over VNC. Allow N2N Terminal in System Settings → Notifications to see the alerts in Notification Center there (tested).
 - **Option as Meta.** `src/keys.rs` sends Escape and the key for Option with a letter, so Option+B moves back a word. This is not tested in the running app, because the Mac's VNC server sends Alt as Cmd.
 - **Terminal type.** An app started from the Dock has no `TERM`. Local shells get `TERM=xterm-256color` and `COLORTERM=truecolor` (tested).
-- **Packaging.** An `.app` bundle with `Info.plist` and an `icns` icon, code signing and notarization.
+- **Packaging.** The bundle is signed ad hoc and runs on the Mac that built it. Distribution needs a Developer ID signature and notarization.
 
 ## Phases
 
@@ -114,7 +114,7 @@ These have not been tested on a Mac unless stated.
 | 2 (done) | Build on macOS: `host/local.rs`, process group cleanup, macOS config dir | `cargo build` on a Mac; session tests pass against the local shell |
 | 3 (done) | Shell integration: `proc_darwin` and zsh wrappers, Claude first, then Codex | Real Claude and Codex runs on a Mac: hooks load, status, session ID and restore |
 | 4 (done) | Desktop integration: menu bar, clipboard and OSC 52, IME, placement, full screen, language, fonts and shortcuts | Each checked in the running app on a Mac |
-| 5 | macOS window test harness (CGEvent, Accessibility), packaging, and notifications with their click | Window test passes on a Mac; a signed `.app` launches and its notification click opens the terminal |
+| 5 | macOS window test harness (CGEvent, Accessibility), packaging, and notifications with their click | Window test passes on a Mac; a signed `.app` launches and its notification click opens the terminal (done, tested) |
 
 ## Building and testing on the Mac
 
@@ -128,4 +128,7 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
+sh macos/bundle.sh --debug
 ```
+
+Start the bundle with `open "target/debug/N2N Terminal.app"`. The first notification asks for permission.

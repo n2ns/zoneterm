@@ -1,4 +1,4 @@
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::desktop::notifications as native;
 use crate::{Status, Workspace};
 use gpui::{Context, Window};
@@ -17,7 +17,7 @@ impl Alerts {
         }
     }
 
-    /// Always record inbox events, even when Windows banners are disabled.
+    /// Always record inbox events, even when system banners are disabled.
     pub fn status_changed(
         &mut self,
         tab: &crate::Tab,
@@ -69,6 +69,8 @@ fn system_notifications_are_opt_in_and_preserve_the_inbox() {
 pub(crate) struct Notifications {
     #[cfg(windows)]
     hwnd: Option<native::Handle>,
+    #[cfg(target_os = "macos")]
+    center: Option<native::Handle>,
     #[cfg(test)]
     pub sent: Vec<(usize, Status)>,
 }
@@ -78,9 +80,8 @@ impl Notifications {
         let (sender, receiver) = async_channel::unbounded();
         #[cfg(windows)]
         let hwnd = native::attach(window, sender);
-        // macOS notifications come in phase 5 of docs/macos.md. Until then nothing clicks.
-        #[cfg(not(windows))]
-        drop(sender);
+        #[cfg(target_os = "macos")]
+        let center = Some(native::attach(window, sender, cx));
         cx.spawn_in(window, async move |view, cx| {
             while let Ok(id) = receiver.recv().await {
                 if view
@@ -95,6 +96,8 @@ impl Notifications {
         Self {
             #[cfg(windows)]
             hwnd,
+            #[cfg(target_os = "macos")]
+            center,
             #[cfg(test)]
             sent: Vec::new(),
         }
@@ -109,16 +112,20 @@ impl Notifications {
         if let Some(hwnd) = self.hwnd {
             native::show(hwnd, id, status, name);
         }
-        #[cfg(not(any(windows, test)))]
-        let _ = (id, status, name);
+        #[cfg(all(target_os = "macos", not(test)))]
+        if let Some(center) = &self.center {
+            native::show(center, id, status, name);
+        }
     }
     pub fn dismiss(&self, id: usize) {
         #[cfg(windows)]
         if let Some(hwnd) = self.hwnd {
             native::dismiss(hwnd, id);
         }
-        #[cfg(not(windows))]
-        let _ = id;
+        #[cfg(target_os = "macos")]
+        if let Some(center) = &self.center {
+            native::dismiss(center, id);
+        }
     }
     #[cfg(all(windows, test))]
     pub fn simulate_click(&self, id: usize) {
