@@ -1,12 +1,16 @@
-use std::path::{Component, Path, PathBuf, Prefix};
+use std::path::PathBuf;
+#[cfg(windows)]
+use std::path::{Component, Path, Prefix};
 
 // Use the distribution's actual mount points. Pass file names
 // as separate arguments to keep them out of shell code.
+#[cfg(windows)]
 const CONVERT: &str = r#"for file do
     path=$(/usr/bin/wslpath -au "$file") && [ -e "$path" ] || exit 1
     printf "%s\000" "$path"
 done"#;
 
+#[cfg(windows)]
 fn supported(path: &Path, distro: &str) -> bool {
     if !path.is_absolute() || !path.to_str().is_some_and(|s| !s.contains(char::is_control)) {
         return false;
@@ -49,6 +53,7 @@ pub(crate) fn reference(path: &str, ai: bool) -> Option<String> {
     Some(format!(" @{path} "))
 }
 
+#[cfg(windows)]
 fn shell_words(output: &[u8], count: usize) -> Option<String> {
     let fields = std::str::from_utf8(output).ok()?.strip_suffix('\0')?;
     let mut words = Vec::new();
@@ -61,6 +66,30 @@ fn shell_words(output: &[u8], count: usize) -> Option<String> {
     (words.len() == count).then(|| words.join(" "))
 }
 
+/// Shells on macOS run on this machine, so a dropped path needs no conversion.
+#[cfg(not(windows))]
+pub(crate) fn convert(
+    _query: &n2n_terminal::host::Query,
+    _host: &str,
+    files: &[PathBuf],
+) -> Result<String, &'static str> {
+    let words: Option<Vec<_>> = files
+        .iter()
+        .map(|file| {
+            let path = file.to_str().filter(|path| valid_path(path))?;
+            file.exists().then(|| shell_word(path))
+        })
+        .collect();
+    words
+        .filter(|words| !words.is_empty())
+        .map(|words| words.join(" "))
+        .ok_or(tr!(
+            "无法读取拖入的文件",
+            "Could not read the dropped files."
+        ))
+}
+
+#[cfg(windows)]
 pub(crate) fn convert(
     query: &n2n_terminal::host::Query,
     distro: &str,
@@ -119,6 +148,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn quotes_each_path_without_commands_or_control_sequences() {
         assert_eq!(
@@ -135,6 +165,28 @@ mod tests {
         ] {
             assert!(shell_words(bad.as_bytes(), 1).is_none());
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn local_files_are_quoted_and_missing_ones_refused() {
+        let dir = std::env::temp_dir().join(format!("n2n-drop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("it's 图.png");
+        std::fs::write(&file, "").unwrap();
+        let query = n2n_terminal::host::Query::default();
+        let host = n2n_terminal::host::LOCAL;
+        let quoted = convert(&query, host, &[file.clone(), dir.clone()]);
+        let missing = convert(&query, host, &[dir.join("missing")]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let path = dir.to_str().unwrap();
+        assert_eq!(
+            quoted.unwrap(),
+            format!(r"'{path}/it'\''s 图.png' '{path}'")
+        );
+        assert!(missing.is_err());
+        assert!(convert(&query, host, &[PathBuf::from("relative")]).is_err());
+        assert!(convert(&query, host, &[]).is_err());
     }
 
     #[cfg(windows)]

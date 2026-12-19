@@ -19,10 +19,10 @@ Status: phases 0 to 4 done. N2N builds on Windows, where every shell runs in WSL
   - choosing the start directory;
   - building interactive and background commands;
   - limiting the command line length.
-- `src/dirs.rs` lists folders by running `find` through `host::command`, which enters WSL.
+- `src/dirs.rs` lists folders with `host::list_directory`. In WSL it runs GNU `find -printf`. On macOS, whose BSD `find` has no `-printf`, it runs a Perl script that prints the same records (tested).
 - `src/cli.rs` finds AI launchers with a login-shell probe. `host::time_limit` bounds it and the session checks with `/usr/bin/timeout` inside WSL. macOS has no `timeout`, so `src/host/local.rs` does the same with Perl: it runs the command in a new process group and kills the group at the deadline.
 - `src/ai/saved.py` and each adapter's `saved.py` run in the terminal's WSL directory to verify resume records.
-- `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution.
+- `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution. On macOS it inserts the local paths unchanged (tested).
 - `src/tabs.rs` treats a title ending in `wsl.exe` as a default title, not a session title.
 
 ### Desktop integration
@@ -98,8 +98,7 @@ These have not been tested on a Mac unless stated.
 - **Locale.** An app started from Finder or the Dock has no `LANG`. N2N does not set one. A zsh login shell still gets `LANG=C.UTF-8` from the system `/etc/zprofile`, so Chinese input works in the default shell (tested). The system Bash 3.2 sets no locale, so a user whose login shell is Bash gets US-ASCII and broken non-ASCII input (tested). The session tests start `/bin/sh` without a profile and set `LANG` themselves.
 - **PTY exit handling.** The Windows-only parts of the Alacritty patch do not apply. The exit, ordering and handle tests in `src/session/exit_test.rs` need a Unix counterpart.
 - **Process cleanup.** Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The shell passes the hangup to its jobs. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.
-- **GNU tools in host commands.** `src/dirs.rs` uses `find -printf` and the CLI installer in `src/cli.rs` uses `setsid --wait` and `timeout`. macOS has none of these, so folder listing and CLI installation fail there until they are replaced.
-- **Dropped files.** `src/ui/drop_files/paths.rs` accepts only Windows and WSL paths and converts them with `wslpath`, so a file dropped on the macOS window is refused with a WSL message.
+- **GNU tools in host commands.** The CLI installer in `src/cli.rs` uses `setsid --wait` and `timeout`. macOS has neither, so CLI installation fails there until they are replaced.
 - **Shared settings sync.** Windows wakes other windows of the same profile through directory change notifications. macOS has no watcher yet, so the sync and its writer methods are compiled only on Windows and in tests.
 - **Notifications.** macOS shows no system notification yet. `src/notifications.rs` drops the requests there. `UNUserNotificationCenter` needs an app bundle: an unbundled binary stops with `bundleProxyForCurrentProcess is nil` (tested), so notifications and their click come with the `.app` in phase 5.
 - **Option as Meta.** `src/keys.rs` sends Escape and the key for Option with a letter, so Option+B moves back a word. This is not tested in the running app, because the Mac's VNC server sends Alt as Cmd.

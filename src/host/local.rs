@@ -27,6 +27,29 @@ pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mu
     command.args(["/usr/bin/perl", "-e", TIME_LIMIT, seconds])
 }
 
+// The BSD find has no -printf. -d follows a link, like -xtype d in GNU find.
+const LIST_DIRECTORY: &str = r#"
+my ($directory, $files) = @ARGV;
+opendir my $handle, $directory or exit 1;
+for (readdir $handle) {
+    next if $_ eq "." || $_ eq "..";
+    my $folder = -d "$directory$_";
+    print(($folder ? "d" : "f") . "$_\0") if $folder || $files;
+}
+"#;
+
+/// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
+/// a folder or a link to one, and `f` and the name for anything else when `include_files`.
+pub(crate) fn list_directory<'a>(
+    command: &'a mut Command,
+    directory: &str,
+    include_files: bool,
+) -> &'a mut Command {
+    command
+        .args(["/usr/bin/perl", "-e", LIST_DIRECTORY, directory])
+        .arg(if include_files { "1" } else { "" })
+}
+
 /// The name of the local host in saved settings, history and layouts.
 pub const LOCAL: &str = "macOS";
 

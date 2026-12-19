@@ -14,9 +14,9 @@ mod wsl;
 #[cfg(target_os = "macos")]
 pub use local::{LOCAL, command, default_host, shell};
 #[cfg(target_os = "macos")]
-pub(crate) use local::{PROCESS_INFO, check_command_size, time_limit};
+pub(crate) use local::{PROCESS_INFO, check_command_size, list_directory, time_limit};
 #[cfg(windows)]
-pub(crate) use wsl::{PROCESS_INFO, check_command_size, time_limit};
+pub(crate) use wsl::{PROCESS_INFO, check_command_size, list_directory, time_limit};
 #[cfg(windows)]
 pub use wsl::{command, default_distro as default_host, shell};
 

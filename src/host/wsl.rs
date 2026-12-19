@@ -5,6 +5,26 @@ use std::process::Command;
 /// Perl subroutines that read process details inside the distribution.
 pub(crate) const PROCESS_INFO: &str = include_str!("../integration/proc_linux.pl");
 
+/// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
+/// a folder or a link to one, and `f` and the name for anything else when `include_files`.
+pub(crate) fn list_directory<'a>(
+    command: &'a mut Command,
+    directory: &str,
+    include_files: bool,
+) -> &'a mut Command {
+    // A trailing slash requires a directory. With -xtype d, find includes symlinks to
+    // directories without following them recursively.
+    command
+        .arg("/usr/bin/find")
+        .arg(directory)
+        .args(["-mindepth", "1", "-maxdepth", "1"])
+        .args(["-xtype", "d", "-printf", r"d%f\0"]);
+    if include_files {
+        command.args(["-o", "-printf", r"f%f\0"]);
+    }
+    command
+}
+
 /// Bound a command inside WSL with GNU `timeout` arguments. Stopping wsl.exe would leave
 /// the Linux process running.
 pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mut Command {

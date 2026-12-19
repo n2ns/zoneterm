@@ -39,25 +39,24 @@ fn read_level(
         return Err(tr!("请选择 Linux 绝对路径", "Choose an absolute Linux path").into());
     }
 
-    // A trailing slash requires a directory. With -xtype d, find includes symlinks to
-    // directories without following them recursively.
     let directory = format!("{}/", path.trim_end_matches('/'));
-    let mut find = crate::host::command(host, "/")
-        .ok_or(tr!("WSL 发行版名称无效", "Invalid WSL distribution name"))?;
-    find.arg("/usr/bin/find")
-        .arg(directory)
-        .args(["-mindepth", "1", "-maxdepth", "1"])
-        .args(["-xtype", "d", "-printf", r"d%f\0"]);
-    // Tag each NUL-delimited record. Keep the picker query directory-only.
-    if include_files {
-        find.args(["-o", "-printf", r"f%f\0"]);
-    }
-    let output = query.run(&mut find).map_err(|error| match error.kind() {
-        std::io::ErrorKind::TimedOut => {
-            tr!("读取 WSL 目录超时", "Reading the WSL folder timed out.")
-        }
-        _ => tr!("无法启动 WSL", "Could not start WSL"),
+    let mut command = crate::host::command(host, "/").ok_or(if cfg!(windows) {
+        tr!("WSL 发行版名称无效", "Invalid WSL distribution name")
+    } else {
+        tr!("主机名称无效", "Invalid host name")
     })?;
+    // Keep the picker query directory-only.
+    crate::host::list_directory(&mut command, &directory, include_files);
+    let output = query
+        .run(&mut command)
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::TimedOut if cfg!(windows) => {
+                tr!("读取 WSL 目录超时", "Reading the WSL folder timed out.")
+            }
+            std::io::ErrorKind::TimedOut => tr!("读取目录超时", "Reading the folder timed out."),
+            _ if cfg!(windows) => tr!("无法启动 WSL", "Could not start WSL"),
+            _ => tr!("无法读取目录", "Could not read the folder."),
+        })?;
     if !output.status.success() {
         return Err(tr!(
             "无法读取目录，请检查目录是否存在及访问权限",
@@ -194,6 +193,37 @@ mod tests {
             assert!(list("Ubuntu_26", path).is_err());
         }
         assert!(list("--shutdown", "/").is_err());
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn lists_local_folders_and_files() {
+        let dir = std::env::temp_dir().join(format!("n2n-dirs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub dir")).unwrap();
+        std::fs::write(dir.join("it's 图.txt"), "").unwrap();
+        std::os::unix::fs::symlink(dir.join("sub dir"), dir.join("link")).unwrap();
+        std::os::unix::fs::symlink(dir.join("missing"), dir.join("broken")).unwrap();
+        let path = dir.to_str().unwrap();
+        let listed = entries(crate::host::TEST_HOST, path);
+        let folders = list(crate::host::TEST_HOST, path);
+        let file = list(crate::host::TEST_HOST, &format!("{path}/it's 图.txt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        let entry = |name: &str, is_dir| Entry {
+            name: name.into(),
+            is_dir,
+        };
+        assert_eq!(
+            listed.unwrap(),
+            [
+                entry("link", true),
+                entry("sub dir", true),
+                entry("broken", false),
+                entry("it's 图.txt", false)
+            ]
+        );
+        assert_eq!(folders.unwrap(), ["link", "sub dir"]);
+        assert!(file.is_err());
     }
 
     #[test]
