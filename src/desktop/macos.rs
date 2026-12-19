@@ -29,6 +29,37 @@ unsafe extern "C" {
     fn objc_msgSend();
 }
 
+/// Press the window's close button, as the window test does on Windows with WM_CLOSE.
+#[cfg(any(test, feature = "window-test"))]
+pub(crate) fn perform_close(window: &gpui::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).unwrap().as_raw()
+    else {
+        unreachable!()
+    };
+    // GPUI leases the window while a test step runs, so a close request sent now would find no
+    // window to ask. Queue it for the run loop, as WM_CLOSE is posted on Windows.
+    // SAFETY: GPUI's NSView belongs to a live NSWindow, and each message matches its
+    // Objective-C signature.
+    unsafe {
+        let send: unsafe extern "C" fn(Id, Id) -> Id =
+            std::mem::transmute(objc_msgSend as *const ());
+        let ns_window = send(
+            handle.ns_view.as_ptr(),
+            sel_registerName(c"window".as_ptr()),
+        );
+        let queue: unsafe extern "C" fn(Id, Id, Id, Id, bool) =
+            std::mem::transmute(objc_msgSend as *const ());
+        queue(
+            ns_window,
+            sel_registerName(c"performSelectorOnMainThread:withObject:waitUntilDone:".as_ptr()),
+            sel_registerName(c"performClose:".as_ptr()),
+            std::ptr::null_mut(),
+            false,
+        );
+    }
+}
+
 /// Stop AppKit from adding its own Enter Full Screen item, which it places only in a menu named
 /// "View". The View menu has a full-screen command in every language. The default lives in
 /// memory for this run and is not saved.

@@ -1,16 +1,18 @@
 use super::*;
 
-// Exercise the app-side notification callback, not the Windows shell click.
+// Exercise the app-side notification callback, not the system's own click.
 pub(super) async fn search_and_navigation(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
     handle
         .update(cx, |app, win, cx| {
             app.open_search(win, cx);
-            app.commit("/tmp", cx);
-            app.tabs[0].session.input(b" cd /tmp\r".to_vec());
+            app.commit(TMP, cx);
+            app.tabs[0]
+                .session
+                .input(format!(" cd {TMP}\r").into_bytes());
         })
         .unwrap();
-    for expected in ["/tmp", "/home/user/_projects"] {
+    for expected in [TMP, PROJECTS.as_str()] {
         let start = Instant::now();
         loop {
             cx.background_executor()
@@ -20,12 +22,12 @@ pub(super) async fn search_and_navigation(t: Desktop, cx: &mut gpui::AsyncApp) {
                 .update(cx, |app, _, _| {
                     let search = app.overlays.search.as_ref().unwrap();
                     assert_eq!(app.tabs.active, Some(2));
-                    assert_eq!(app.project_root(), Some("/home/user/_projects"));
+                    assert_eq!(app.project_root(), Some(PROJECTS.as_str()));
                     if app.tabs[0].cwd != expected {
                         return false;
                     }
                     assert_eq!(search.entries[0].path, expected);
-                    assert_eq!(search.visible.contains(&0), expected == "/tmp");
+                    assert_eq!(search.visible.contains(&0), expected == TMP);
                     true
                 })
                 .unwrap();
@@ -37,12 +39,12 @@ pub(super) async fn search_and_navigation(t: Desktop, cx: &mut gpui::AsyncApp) {
                 "background cwd update: {expected}"
             );
         }
-        if expected == "/tmp" {
+        if expected == TMP {
             handle
                 .update(cx, |app, _, _| {
                     app.tabs[0]
                         .session
-                        .input(b" cd /home/user/_projects\r".to_vec());
+                        .input(format!(" cd {}\r", *PROJECTS).into_bytes());
                 })
                 .unwrap();
         }
@@ -176,10 +178,17 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     for backdrop in [false, true] {
-        t.click(244., 18., cx);
-        t.click(280., 260., cx);
+        // macOS opens About from the system menu bar.
+        if cfg!(windows) {
+            t.click(244., 18., cx);
+            t.click(280., 260., cx);
+        } else {
+            handle
+                .update(cx, |app, win, cx| app.set_about(true, win, cx))
+                .unwrap();
+        }
         t.click(580., 370., cx);
-        t.press("ctrl-n", cx);
+        t.press(shortcut!("n"), cx);
         handle
             .update(cx, |app, _, _| {
                 assert!(app.overlays.about && app.overlays.menu.is_none());
@@ -199,13 +208,18 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    t.click(76., 18., cx);
-    handle
-        .update(cx, |app, _, _| {
-            assert!(app.overlays.menu == Some(ui::Menu::File))
-        })
-        .unwrap();
-    t.click(140., 86., cx);
+    // macOS has no File menu in the window. Its menu bar item uses the same shortcut.
+    if cfg!(windows) {
+        t.click(76., 18., cx);
+        handle
+            .update(cx, |app, _, _| {
+                assert!(app.overlays.menu == Some(ui::Menu::File))
+            })
+            .unwrap();
+        t.click(140., 86., cx);
+    } else {
+        t.press(shortcut!("o"), cx);
+    }
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.menu.is_none() && app.overlays.picker.is_some())
@@ -225,8 +239,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .unwrap();
     }
     t.click(24., 60., cx);
-    t.click(941., 19., cx);
-    t.click(790., 99., cx);
+    t.click(941. + CAPTION, 19., cx);
+    t.click(790. + CAPTION, 99., cx);
     handle
         .update(cx, |app, win, _| {
             assert_eq!(app.tabs.active, Some(1));
@@ -261,8 +275,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .timer(Duration::from_millis(80))
         .await;
     for id in [1, 2, 1] {
-        t.click(981., 19., cx);
-        t.click(790., if id == 1 { 99. } else { 149. }, cx);
+        t.click(981. + CAPTION, 19., cx);
+        t.click(790. + CAPTION, if id == 1 { 99. } else { 149. }, cx);
         handle
             .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(id)))
             .unwrap();
@@ -332,7 +346,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     let first_label = point(px(320.), px(62.));
     t.mouse_gesture(MouseButton::Middle, first_label, first_label, cx);
-    t.press("ctrl-n", cx);
+    t.press(shortcut!("n"), cx);
     handle
         .update(cx, |app, win, cx| {
             assert_eq!(app.overlays.pending_close, Some(CloseTarget::Tab(1)));
@@ -353,9 +367,16 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     t.press("escape", cx);
     handle
-        .update(cx, |app, _, _| {
+        .update(cx, |app, win, _| {
             assert!(app.overlays.pending_close.is_none());
-            app.alerts.notifications.simulate_close();
+            // Windows closes through the notification window's WM_CLOSE.
+            #[cfg(windows)]
+            {
+                let _ = win;
+                app.alerts.notifications.simulate_close();
+            }
+            #[cfg(target_os = "macos")]
+            crate::desktop::perform_close(win);
         })
         .unwrap();
     cx.background_executor()

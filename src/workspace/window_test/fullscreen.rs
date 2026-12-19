@@ -26,10 +26,18 @@ pub(super) async fn round_trip(
         })
         .unwrap();
     for (enabled, expected) in [(true, screen), (false, original)] {
-        press("f11", cx);
+        // macOS gives F11 to the desktop.
+        press(
+            if cfg!(target_os = "macos") {
+                "cmd-enter"
+            } else {
+                "f11"
+            },
+            cx,
+        );
         // Windows posts the native transition and the viewport resize separately.
         let start = Instant::now();
-        loop {
+        let full = loop {
             cx.background_executor()
                 .timer(Duration::from_millis(20))
                 .await;
@@ -39,18 +47,26 @@ pub(super) async fn round_trip(
                     (win.is_fullscreen(), win.viewport_size())
                 })
                 .unwrap();
-            if native == enabled && viewport == expected {
-                break;
+            // macOS keeps a full-screen window below the camera housing.
+            let fits = viewport.width == expected.width
+                && if enabled && cfg!(target_os = "macos") {
+                    (expected.height - px(40.)..=expected.height).contains(&viewport.height)
+                } else {
+                    viewport.height == expected.height
+                };
+            if native == enabled && fits {
+                break viewport;
             }
             assert!(
                 start.elapsed() < Duration::from_secs(5),
                 "expected fullscreen={enabled} {expected:?}, got {native} {viewport:?}"
             );
-        }
+        };
         let bounds = handle
             .update(cx, |app, win, cx| {
                 assert_eq!(win.display(cx).unwrap().id(), display);
-                assert_eq!(app.fullscreen(), enabled);
+                // macOS keeps the title bar and sidebar in full screen.
+                assert_eq!(app.fullscreen(), enabled && cfg!(windows));
                 assert!(app.sidebar.hidden && app.settings.sidebar_hidden);
                 assert!(app.focus.is_focused(win));
                 assert_eq!(app.tabs.active, Some(2));
@@ -62,17 +78,25 @@ pub(super) async fn round_trip(
             assert_eq!(bounds, terminal);
             continue;
         }
+        // The edge overlays below exist only in the Windows full screen.
+        if cfg!(target_os = "macos") {
+            assert!(bounds.size.width > terminal.size.width);
+            assert!(bounds.size.height > terminal.size.height);
+            // AppKit ignores a toggle until its full-screen animation has finished.
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            continue;
+        }
         assert_eq!(bounds.left(), px(16.));
         assert_eq!(bounds.top(), px(ui::HEAD + 12.));
-        assert!((screen.height - bounds.bottom() - px(ui::FOOT + 12.)).abs() < px(1.));
+        assert!((full.height - bounds.bottom() - px(ui::FOOT + 12.)).abs() < px(1.));
         for (offset, menu) in [
             (82., Some(ui::Menu::Terminals)),
             (17., Some(ui::Menu::Inbox)),
             (17., None),
         ] {
             click(
-                f32::from(screen.width) - offset,
-                f32::from(screen.height) - 11.,
+                f32::from(full.width) - offset,
+                f32::from(full.height) - 11.,
                 cx,
             );
             handle
@@ -105,7 +129,7 @@ pub(super) async fn round_trip(
                 assert!(app.sidebar.tree.is_some() && app.fullscreen_sidebar_visible());
             })
             .unwrap();
-        let settings_y = f32::from(screen.height) - 44.;
+        let settings_y = f32::from(full.height) - 44.;
         click(24., settings_y, cx);
         move_pointer(420., 150., cx);
         click(82., 182., cx);

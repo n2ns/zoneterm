@@ -4,7 +4,47 @@ use gpui::{
     AnyWindowHandle, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     PlatformInput, point,
 };
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
+
+// The test runs WSL shells on Windows and local shells on macOS.
+#[cfg(windows)]
+const HOST: &str = "Ubuntu_26";
+#[cfg(target_os = "macos")]
+const HOST: &str = n2n_terminal::host::LOCAL;
+static HOME: LazyLock<String> = LazyLock::new(|| {
+    if cfg!(windows) {
+        "/home/user".into()
+    } else {
+        std::env::var("HOME").unwrap()
+    }
+});
+static PROJECTS: LazyLock<String> = LazyLock::new(|| format!("{}/_projects", *HOME));
+// macOS links /tmp and /var to /private, and a shell's cwd is the real directory.
+const TMP: &str = if cfg!(windows) {
+    "/tmp"
+} else {
+    "/private/tmp"
+};
+const VAR_TMP: &str = if cfg!(windows) {
+    "/var/tmp"
+} else {
+    "/private/var/tmp"
+};
+/// How far the title bar tools move right on macOS, which draws no caption buttons there.
+const CAPTION: f32 = if cfg!(windows) { 0. } else { 159. };
+/// The end of the default prompt: Bash in WSL, zsh on macOS.
+const PROMPT: &str = if cfg!(windows) { "$" } else { "%" };
+/// An application shortcut, which uses Cmd on macOS. Terminal keys keep Ctrl.
+macro_rules! shortcut {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}
 mod activity;
 mod appearance;
 mod dragging;
@@ -19,7 +59,6 @@ mod navigation;
 mod picker;
 mod recent;
 // Notification clicks are simulated through the Windows tray.
-#[cfg(windows)]
 mod session_alerts;
 mod settings_page;
 mod splits;
@@ -112,11 +151,30 @@ struct Desktop {
 }
 
 #[test]
-#[ignore = "requires a Windows desktop, GPU and Ubuntu_26"]
+#[ignore = "requires a desktop, GPU and Ubuntu_26 on Windows"]
 fn wsl_window_switch_and_render() {
+    run();
+}
+
+/// Runs the window test. macOS opens windows only on the main thread, where libtest never
+/// runs a test, so the `window-test` build calls this from `main`.
+pub(crate) fn run() {
+    // Closing the last window ends the run early with success, so the last step marks the end.
+    // macOS exits inside the quit itself, so the check runs in the quit callback.
+    static FINISHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
+            cx.on_app_quit(|_| {
+                assert!(
+                    restart_mode().is_some()
+                        || live_enabled()
+                        || FINISHED.load(std::sync::atomic::Ordering::Relaxed),
+                    "the window closed before the test finished"
+                );
+                async {}
+            })
+            .detach();
             let display_id = crate::placement::test_display(cx);
             let bounds = Bounds::centered(display_id, size(px(1160.), px(740.)), cx);
             let opening = cx.open_window(
@@ -137,13 +195,11 @@ fn wsl_window_switch_and_render() {
                 |window, cx| {
                     cx.new(|cx| {
                         let app = Workspace::new(
-                            Some("Ubuntu_26".into()),
+                            Some(HOST.into()),
                             match std::env::var("N2N_TEST_LIVE").as_deref() {
                                 Ok("restart-load" | "opencode-load") => None,
-                                Ok("1" | "resume-tab" | "file-draft") => {
-                                    Some("/home/user".into())
-                                }
-                                _ => Some("/home/user/_projects".into()),
+                                Ok("1" | "resume-tab" | "file-draft") => Some(HOME.as_str().into()),
+                                _ => Some(PROJECTS.as_str().into()),
                             },
                             Default::default(),
                             window,
@@ -214,7 +270,7 @@ fn wsl_window_switch_and_render() {
                 // Opening a terminal in the same directory should change
                 // only the count on the right of the status bar.
                 let single = desktop.footer_count(cx);
-                desktop.press("ctrl-n", cx);
+                desktop.press(shortcut!("n"), cx);
                 assert!(single != desktop.footer_count(cx), "终端总数未刷新");
                 handle
                     .update(cx, |app, _, cx| {
@@ -227,12 +283,10 @@ fn wsl_window_switch_and_render() {
                         assert_eq!(app.current().unwrap().label(), "第二个会话");
                     })
                     .unwrap();
-                #[cfg(windows)]
                 session_alerts::search_and_navigation(desktop, cx).await;
                 navigation::exercise(desktop, cx).await;
                 settings_page::exercise(desktop, cx).await;
                 dragging::exercise(desktop, cx).await;
-                #[cfg(windows)]
                 session_alerts::exercise(desktop, cx).await;
                 splits::exercise(desktop, &single, cx).await;
                 picker::exercise(desktop, cx).await;
@@ -250,7 +304,7 @@ fn wsl_window_switch_and_render() {
                     .unwrap();
                 assert_ne!(shell, previous);
                 live::until(handle, cx, "shell ready for EOF", |app| {
-                    live::screen(app.current().unwrap()).contains('$')
+                    live::screen(app.current().unwrap()).contains(PROMPT)
                 })
                 .await;
                 desktop.press("ctrl-d", cx);
@@ -258,6 +312,7 @@ fn wsl_window_switch_and_render() {
                     !app.tabs.contains(shell) && app.tabs.live(previous).is_some()
                 })
                 .await;
+                FINISHED.store(true, std::sync::atomic::Ordering::Relaxed);
                 handle.update(cx, |_, win, _| win.remove_window()).unwrap();
             })
             .detach();

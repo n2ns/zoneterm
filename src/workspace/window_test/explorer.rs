@@ -27,7 +27,7 @@ pub(super) async fn exercise(
             .update(cx, |app, win, _| {
                 assert!(app.focus.is_focused(win));
                 let rows = &app.sidebar.tree.as_ref().unwrap().model.rows;
-                assert_eq!(rows[0].path, "/home/user/_projects");
+                assert_eq!(rows[0].path, PROJECTS.as_str());
                 assert!(rows[index].expanded && rows[index].error.is_none());
                 rows[index].loading
             })
@@ -60,7 +60,7 @@ pub(super) async fn exercise(
         .update(cx, |app, _, _| {
             assert!(app.overlays.launcher.is_none());
             assert_eq!(app.tabs.active, Some(2));
-            assert_eq!(app.project_root(), Some("/home/user/_projects"));
+            assert_eq!(app.project_root(), Some(PROJECTS.as_str()));
         })
         .unwrap();
     // The settings panel must not replace or reload the expanded tree model.

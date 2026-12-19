@@ -311,10 +311,13 @@ impl Desktop {
     pub(super) fn workspace_arrow(self, forward: bool, id: Option<usize>, cx: &mut gpui::AsyncApp) {
         let handle = self.handle;
 
+        // A narrow window centers the search box on macOS, which keeps no caption buttons.
         let search_left = if self.viewport(cx).0 > 1100. {
             382.
-        } else {
+        } else if cfg!(windows) {
             352.
+        } else {
+            242.
         };
         let x = search_left - if forward { 20. } else { 52. };
         let arrow = point(px(x), px(18.));
@@ -381,9 +384,14 @@ impl Desktop {
         self.click(120., top + 22. + row as f32 * 34., cx);
     }
 
-    pub(super) fn file_action(self, y: f32, cx: &mut gpui::AsyncApp) {
+    /// Choose a File menu item. macOS has the menu in the menu bar, where the item runs the
+    /// same shortcut.
+    pub(super) fn file_action(self, y: f32, shortcut: &'static str, cx: &mut gpui::AsyncApp) {
         let handle = self.handle;
-
+        if cfg!(target_os = "macos") {
+            self.press(shortcut, cx);
+            return;
+        }
         let file = point(px(76.), px(18.));
         self.gesture(file, file, cx);
         handle

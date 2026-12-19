@@ -55,7 +55,7 @@ impl Preferences {
         self.shortcuts = (section == Section::Shortcuts).then(Editor::default);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-test"))]
     pub(crate) fn query(&self) -> &str {
         &self.query
     }

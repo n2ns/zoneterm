@@ -42,7 +42,7 @@ async fn wait_for_folder(t: Desktop, expected: &str, cx: &mut gpui::AsyncApp) {
 pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
     let window = t.window;
-    t.file_action(88., cx);
+    t.file_action(88., shortcut!("o"), cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.picker.is_some() && app.overlays.menu.is_none())
@@ -51,7 +51,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Two deliberate presses must still navigate twice without waiting for a listing.
     t.press("backspace", cx);
     t.press("backspace", cx);
-    wait_for_folder(t, "/home", cx).await;
+    wait_for_folder(t, HOME.rsplit_once('/').unwrap().0, cx).await;
     t.press("escape", cx);
     // The header opens a workspace, while each directory row launches a terminal.
     t.click(194., 55., cx);
@@ -61,12 +61,12 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs.active, Some(2));
             assert_eq!(
                 app.overlays.picker.as_ref().unwrap().path,
-                "/home/user/_projects"
+                PROJECTS.as_str()
             );
         })
         .unwrap();
     t.press("backspace", cx);
-    wait_for_folder(t, "/home/user", cx).await;
+    wait_for_folder(t, HOME.as_str(), cx).await;
     handle
         .update(cx, |app, _, _| {
             let picker = app.overlays.picker.as_ref().unwrap();
@@ -84,13 +84,13 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert_eq!(
                 app.overlays.picker.as_ref().unwrap().path,
-                "/home/user/_projects"
+                PROJECTS.as_str()
             );
             assert_eq!(app.tabs.len(), 1);
         })
         .unwrap();
     t.press("backspace", cx);
-    wait_for_folder(t, "/home/user", cx).await;
+    wait_for_folder(t, HOME.as_str(), cx).await;
     t.press("down", cx);
     handle
         .update(cx, |app, _, _| {
@@ -161,7 +161,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     t.gesture(smaller, grip, cx);
     t.press("backspace", cx);
-    wait_for_folder(t, "/home/user", cx).await;
+    wait_for_folder(t, HOME.as_str(), cx).await;
     t.press("enter", cx);
     handle
         .update(cx, |app, win, cx| {
@@ -169,8 +169,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs.active, Some(3));
             assert_eq!(app.current().unwrap().label(), "终端 1");
             assert_eq!(app.tabs[0].id, 2);
-            assert_eq!(app.tabs[0].directory, "/home/user/_projects");
-            assert_eq!(app.host.directory, "/home/user");
+            assert_eq!(app.tabs[0].directory, PROJECTS.as_str());
+            assert_eq!(app.host.directory, HOME.as_str());
             assert_eq!(app.tabs.len(), 2);
             assert_eq!(&*app.panes, [3]);
             app.open(app.host.directory.clone(), cx);
@@ -188,7 +188,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         "search path did not follow the active terminal"
     );
     // A directory search result always starts a new shell in that project.
-    t.press("ctrl-p", cx);
+    t.press(shortcut!("p"), cx);
     handle
         .update(cx, |app, _, _| {
             let search = app.overlays.search.as_mut().unwrap();
@@ -198,7 +198,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 .position(|&i| {
                     let entry = &search.entries[i];
                     matches!(entry.target, ui::search::Target::Directory)
-                        && entry.path == "/home/user"
+                        && entry.path == HOME.as_str()
                 })
                 .unwrap();
         })
@@ -207,8 +207,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, cx| {
             assert_eq!(app.tabs.len(), 3);
-            assert_eq!(app.project_root(), Some("/home/user"));
-            assert_eq!(app.current().unwrap().cwd, "/home/user");
+            assert_eq!(app.project_root(), Some(HOME.as_str()));
+            assert_eq!(app.current().unwrap().cwd, HOME.as_str());
             assert_eq!(app.current().unwrap().agent, None);
             app.move_tab(4, 3, cx);
             assert_eq!(app.tabs[1].id, 4);

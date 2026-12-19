@@ -14,7 +14,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.tabs.is_empty());
             assert_eq!(
                 app.overlays.launcher.as_ref().unwrap().0,
-                ui::LaunchTarget::Current("/tmp".into())
+                ui::LaunchTarget::Current(TMP.into())
             );
         })
         .unwrap();
@@ -38,14 +38,14 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, _| {
             assert!(app.overlays.launcher.is_none() && app.focus.is_focused(win));
             assert_eq!(app.tabs.len(), 1);
-            assert_eq!(app.current().unwrap().directory, "/tmp");
+            assert_eq!(app.current().unwrap().directory, TMP);
             assert_eq!(app.current().unwrap().agent, None);
         })
         .unwrap();
     // Close terminal 6 in the workspace list. A new terminal
     // reusing 6 should still precede terminal 7.
     for _ in 2..=7 {
-        t.press("ctrl-n", cx);
+        t.press(shortcut!("n"), cx);
     }
     window
         .update(cx, |_, win, cx| win.draw(cx).clear(cx))
@@ -63,7 +63,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     t.mouse_gesture(MouseButton::Middle, sixth, sixth, cx);
-    t.press("ctrl-n", cx);
+    t.press(shortcut!("n"), cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.tabs.len(), 7);
@@ -122,7 +122,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 assert!(app.focus.is_focused(win));
                 assert_eq!(app.tabs.len(), 1);
                 let tab = app.current().unwrap();
-                assert_eq!(tab.directory, "/tmp");
+                assert_eq!(tab.directory, TMP);
                 assert_eq!(tab.agent, None);
                 app.close(tab.id, cx);
             })

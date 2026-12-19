@@ -88,7 +88,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(1)))
         .unwrap();
-    t.press("ctrl-p", cx);
+    t.press(shortcut!("p"), cx);
     handle
         .update(cx, |app, _, cx| {
             assert!(app.overlays.search.is_some());

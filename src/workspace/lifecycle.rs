@@ -132,7 +132,7 @@ impl Workspace {
             cx.notify();
             return None;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "window-test"))]
         assert!(
             launch.is_none() || crate::workspace::window_test::live_enabled(),
             "普通窗口测试不能启动真实 AI 客户端"
@@ -143,7 +143,7 @@ impl Workspace {
             .unwrap_or_default();
         let size = self.initial_grid(area);
         let policy = self.settings.launch_policy();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "window-test"))]
         let policy = n2n_terminal::ai::LaunchPolicy {
             isolate_extensions: super::window_test::isolate_extensions(),
             ..policy

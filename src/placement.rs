@@ -71,7 +71,7 @@ fn find_display(cx: &App, uuid: &str) -> Option<std::rc::Rc<dyn PlatformDisplay>
 }
 
 // Window tests read only the preferred display and use a fixed client size and isolated layout.
-#[cfg(test)]
+#[cfg(any(test, feature = "window-test"))]
 pub(crate) fn test_display(cx: &App) -> Option<DisplayId> {
     let data = std::fs::read(settings::user_config_dir()?.join("window.json")).ok()?;
     let saved: Placement = serde_json::from_slice(&data).ok()?;

@@ -62,7 +62,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     // With two tabs the same button must reuse the selected terminal.
-    t.press("ctrl-n", cx);
+    t.press(shortcut!("n"), cx);
     let existing = handle
         .update(cx, |app, _, _| {
             assert_eq!(app.panes.len(), 4);

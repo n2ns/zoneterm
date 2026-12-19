@@ -74,7 +74,7 @@ fn spacing_scales_the_grid_without_clipping_tall_glyphs() {
     assert_eq!(cell_height(18., 26.2, 120), 32.);
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "window-test"))]
 impl Default for Metrics {
     fn default() -> Self {
         Self {
@@ -256,7 +256,7 @@ fn glyph_ink(line: &ShapedLine, text: &str, window: &Window) -> Outline {
     Some((left, left + bounds.size.width))
 }
 
-#[cfg_attr(test, derive(Clone))]
+#[cfg_attr(any(test, feature = "window-test"), derive(Clone))]
 struct Span {
     column: usize,
     width: usize,
@@ -436,7 +436,7 @@ impl FrameCache {
         (!self.redraw.holding()).then_some((&self.cells, view.columns))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-test"))]
     pub(crate) fn painted_char(&self, row: usize, column: usize) -> Option<char> {
         let view = self.view.as_ref()?;
         if column >= view.columns || row >= view.lines {
@@ -446,7 +446,7 @@ impl FrameCache {
     }
 
     /// The glyph layout at a cell, and where its origin is painted relative to the cell.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-test"))]
     pub(crate) fn painted_glyphs(
         &self,
         row: usize,
@@ -466,7 +466,7 @@ impl FrameCache {
         Some((inset, Arc::clone(line)))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-test"))]
     pub(crate) fn painted_font_size(&self, row: usize, column: usize) -> Option<Pixels> {
         let span = self
             .rows

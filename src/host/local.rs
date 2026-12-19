@@ -27,6 +27,33 @@ pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mu
     command.args(["/usr/bin/perl", "-e", TIME_LIMIT, seconds])
 }
 
+/// Print the regular file at `path` if it has at most `limit` bytes. Exit with 42 for
+/// anything else and with 43 for a larger file.
+pub fn read_file<'a>(command: &'a mut Command, path: &str, limit: usize) -> &'a mut Command {
+    // macOS has no O_PATH. Check the path first so a device or FIFO is never opened on
+    // purpose, then open without blocking and check the opened file again.
+    const READ: &str = r#"
+import os, stat, sys
+if not stat.S_ISREG(os.stat(sys.argv[1]).st_mode):
+    sys.exit(42)
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+info = os.fstat(fd)
+if not stat.S_ISREG(info.st_mode):
+    sys.exit(42)
+limit = int(sys.argv[2])
+if info.st_size > limit:
+    sys.exit(43)
+with os.fdopen(fd, 'rb') as f:
+    data = f.read(limit + 1)
+    if len(data) > limit:
+        sys.exit(43)
+    sys.stdout.buffer.write(data)
+"#;
+    command
+        .args(["/usr/bin/python3", "-IS", "-c", READ, path])
+        .arg(limit.to_string())
+}
+
 // The BSD find has no -printf. -d follows a link, like -xtype d in GNU find.
 const LIST_DIRECTORY: &str = r#"
 my ($directory, $files) = @ARGV;

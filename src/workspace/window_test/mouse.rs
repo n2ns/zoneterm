@@ -32,7 +32,7 @@ fn screen_of(app: &Workspace, id: usize) -> String {
 pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
     let window: AnyWindowHandle = handle.into();
     handle
-        .update(cx, |app, _, cx| app.open("/tmp".into(), cx))
+        .update(cx, |app, _, cx| app.open(TMP.into(), cx))
         .unwrap();
     let wait = async |cx: &mut gpui::AsyncApp, what: &str, done: &dyn Fn(&Workspace) -> bool| {
         let start = Instant::now();
@@ -49,7 +49,7 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
                 .await;
         }
     };
-    wait(cx, "shell prompt", &|app| screen(app).contains('$')).await;
+    wait(cx, "shell prompt", &|app| screen(app).contains(PROMPT)).await;
     let (area, cell_w, cell_h) = handle
         .update(cx, |app, _, _| {
             let tab = app.current().unwrap();
@@ -160,7 +160,7 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
             .unwrap();
         wait(cx, "prompt after ^C", &|app| {
             let text = screen(app);
-            text.contains("^C") && text.trim_end().ends_with('$')
+            text.contains("^C") && text.trim_end().ends_with(PROMPT)
         })
         .await;
         handle
@@ -228,7 +228,7 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
     let first = handle
         .update(cx, |app, _, cx| {
             let first = app.tabs.active.unwrap();
-            app.open_at("/tmp".into(), None, cx);
+            app.open_at(TMP.into(), None, cx);
             first
         })
         .unwrap();
@@ -390,7 +390,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .is_some_and(|l| l.trim_end().ends_with('$'))
+            .is_some_and(|l| l.trim_end().ends_with(PROMPT))
     })
     .await;
     input(
@@ -414,7 +414,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
 
     // Right-click pastes at the prompt.
     set("PASTED_N2N", cx);
-    let (_, prompt) = at(cx, "$");
+    let (_, prompt) = at(cx, PROMPT);
     drag(prompt, prompt, MouseButton::Right, none, cx);
     wait(cx, "right-click paste", &|app| {
         screen(app).contains("PASTED_N2N")
@@ -459,7 +459,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .is_some_and(|l| l.trim_end().ends_with('$'))
+            .is_some_and(|l| l.trim_end().ends_with(PROMPT))
     })
     .await;
     input(" printf '\\e[?1000l\\e[?1006l'; clear\r", cx);

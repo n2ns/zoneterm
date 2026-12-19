@@ -115,7 +115,7 @@ impl Previews {
         self.images.drain(..self.images.len().saturating_sub(LIMIT));
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-test"))]
     pub(crate) fn has_image(&self) -> bool {
         !self.images.is_empty()
     }

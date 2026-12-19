@@ -107,7 +107,7 @@ impl Workspace {
         let host = self.host.name.clone();
         let job = cx.background_spawn(async move {
             // Window tests exercise the click and recheck without changing installed software.
-            !cfg!(test) && cli::install(&host, agent)
+            !cfg!(any(test, feature = "window-test")) && cli::install(&host, agent)
         });
         cx.spawn(async move |view, cx| {
             let success = job.await;

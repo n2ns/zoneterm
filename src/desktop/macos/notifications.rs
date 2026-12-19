@@ -36,19 +36,7 @@ pub(crate) fn attach(
 ) -> Handle {
     let id = window.window_handle().window_id().as_u64();
     CLICKS.with_borrow_mut(|windows| windows.insert(id, clicks));
-    cx.on_system_notification_response(|response, _| {
-        let Some((window, session)) = parse(&response.tag) else {
-            return;
-        };
-        CLICKS.with_borrow_mut(|windows| {
-            if windows
-                .get(&window)
-                .is_some_and(|clicks| clicks.try_send(session).is_err())
-            {
-                windows.remove(&window);
-            }
-        });
-    });
+    cx.on_system_notification_response(|response, _| clicked(&response.tag));
     // Quit closes the windows first, so the hook belongs to the application.
     if !QUIT_HOOK.replace(true) {
         let app: &App = cx;
@@ -105,6 +93,26 @@ pub(crate) fn attach(
     }
 }
 
+fn clicked(tag: &str) {
+    let Some((window, session)) = parse(tag) else {
+        return;
+    };
+    CLICKS.with_borrow_mut(|windows| {
+        if windows
+            .get(&window)
+            .is_some_and(|clicks| clicks.try_send(session).is_err())
+        {
+            windows.remove(&window);
+        }
+    });
+}
+
+/// Click a notification through the same dispatch as Notification Center.
+#[cfg(any(test, feature = "window-test"))]
+pub(crate) fn simulate_click(handle: &Handle, id: usize) {
+    clicked(&tag(handle.window, id));
+}
+
 fn tag(window: u64, session: usize) -> String {
     format!("{window}:{session}")
 }
@@ -115,7 +123,7 @@ fn parse(tag: &str) -> Option<(u64, usize)> {
 }
 
 // Tests record notifications instead of posting them.
-#[cfg_attr(test, allow(dead_code))]
+#[cfg_attr(any(test, feature = "window-test"), allow(dead_code))]
 pub(crate) fn show(handle: &Handle, id: usize, status: Status, name: &str) {
     // Notification Center shows the application name and icon above the title.
     let title = match status {

@@ -71,7 +71,7 @@ pub(crate) struct Notifications {
     hwnd: Option<native::Handle>,
     #[cfg(target_os = "macos")]
     center: Option<native::Handle>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-test"))]
     pub sent: Vec<(usize, Status)>,
 }
 
@@ -98,21 +98,21 @@ impl Notifications {
             hwnd,
             #[cfg(target_os = "macos")]
             center,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "window-test"))]
             sent: Vec::new(),
         }
     }
     pub fn show(&mut self, id: usize, status: Status, name: &str) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "window-test"))]
         {
             self.sent.push((id, status));
             let _ = name;
         }
-        #[cfg(all(windows, not(test)))]
+        #[cfg(all(windows, not(any(test, feature = "window-test"))))]
         if let Some(hwnd) = self.hwnd {
             native::show(hwnd, id, status, name);
         }
-        #[cfg(all(target_os = "macos", not(test)))]
+        #[cfg(all(target_os = "macos", not(any(test, feature = "window-test"))))]
         if let Some(center) = &self.center {
             native::show(center, id, status, name);
         }
@@ -127,11 +127,15 @@ impl Notifications {
             native::dismiss(center, id);
         }
     }
-    #[cfg(all(windows, test))]
+    #[cfg(all(windows, any(test, feature = "window-test")))]
     pub fn simulate_click(&self, id: usize) {
         native::simulate_click(self.hwnd.unwrap(), id);
     }
-    #[cfg(all(windows, test))]
+    #[cfg(all(target_os = "macos", any(test, feature = "window-test")))]
+    pub fn simulate_click(&self, id: usize) {
+        native::simulate_click(self.center.as_ref().unwrap(), id);
+    }
+    #[cfg(all(windows, any(test, feature = "window-test")))]
     pub fn simulate_close(&self) {
         native::simulate_close(self.hwnd.unwrap());
     }

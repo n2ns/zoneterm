@@ -31,9 +31,14 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Glob
 # Without font-kit, GPUI on macOS has no text system and draws no text.
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform = { version = "0.3.0", features = ["font-kit"] }
+raw-window-handle = "0.6.2"
 
 [build-dependencies]
 embed-resource = "3.0.12"
+
+[features]
+# Builds a binary that runs the window test on the main thread, which macOS requires.
+window-test = ["gpui_platform/test-support"]
 
 [dev-dependencies]
 polling = "3.12.0"

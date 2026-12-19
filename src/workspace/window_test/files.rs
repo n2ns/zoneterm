@@ -1,6 +1,13 @@
 use super::*;
 use gpui::{ExternalPaths, FileDropEvent, WindowHandle};
 
+/// The path of a local file in the shell host. macOS shells see it unchanged.
+#[cfg(target_os = "macos")]
+pub(super) fn wsl_path(path: &std::path::Path) -> gpui::SharedString {
+    path.to_str().unwrap().to_owned().into()
+}
+
+#[cfg(windows)]
 pub(super) fn wsl_path(path: &std::path::Path) -> gpui::SharedString {
     let output = n2n_terminal::host::command("Ubuntu_26", "/")
         .unwrap()

@@ -33,7 +33,7 @@ impl Storage {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-test"))]
     pub fn flush(&self) {
         let (tx, rx) = mpsc::channel();
         self.submit(move || tx.send(()).unwrap());

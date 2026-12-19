@@ -196,7 +196,7 @@ impl Workspace {
     }
 
     fn start_restart(&mut self, id: usize, launch: Launch, cx: &mut Context<Self>) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "window-test"))]
         assert!(super::window_test::live_enabled());
         let Some(tab) = self.tabs.get(id) else { return };
         let Some(offer) = tab.restart_offer() else {

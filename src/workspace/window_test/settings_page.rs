@@ -1,5 +1,15 @@
 use super::*;
 
+// A monospaced font installed with the system.
+#[cfg(windows)]
+const MONO: &str = "Consolas";
+#[cfg(windows)]
+const MONO_KEYS: [&str; 5] = ["c", "o", "n", "s", "o"];
+#[cfg(target_os = "macos")]
+const MONO: &str = "Menlo";
+#[cfg(target_os = "macos")]
+const MONO_KEYS: [&str; 5] = ["m", "e", "n", "l", "o"];
+
 pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
     let window = t.window;
@@ -204,7 +214,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     };
     open_shortcuts(cx);
     next_key(cx);
-    t.press("ctrl-o", cx);
+    t.press(shortcut!("o"), cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.preferences.as_ref().unwrap().recording());
@@ -439,9 +449,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     for (y, keys) in [
         (142., ["a", "r", "i", "a", "l"]),
         (250., ["a", "r", "i", "a", "l"]),
-        (358., ["c", "o", "n", "s", "o"]),
-        (466., ["c", "o", "n", "s", "o"]),
-        (618., ["c", "o", "n", "s", "o"]),
+        (358., MONO_KEYS),
+        (466., MONO_KEYS),
+        (618., MONO_KEYS),
         (726., ["a", "r", "i", "a", "l"]),
     ] {
         click(535., y, cx);
@@ -472,9 +482,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert_eq!(
                 FontTarget::ALL.map(|t| t.face(&app.settings)),
-                [
-                    "Arial", "Arial", "Consolas", "Consolas", "Consolas", "Arial"
-                ]
+                ["Arial", "Arial", MONO, MONO, MONO, "Arial"]
             );
             assert_eq!(
                 FontTarget::ALL.map(|t| t.size(&app.settings)),
@@ -552,7 +560,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 win.dispatch_event(
                     PlatformInput::Scroll(gpui::ScrollEvent {
                         position: point(px(450.), px(189.)),
-                        modifiers: gpui::Modifiers::control(),
+                        modifiers: gpui::Modifiers::secondary_key(cx),
                         delta: gpui::ScrollDelta::Lines(point(0., dy)),
                         ..Default::default()
                     }),

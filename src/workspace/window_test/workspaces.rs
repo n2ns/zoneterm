@@ -13,8 +13,8 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             let themes = &mut app.settings.directory_themes;
             let original = std::mem::take(themes);
             for (path, theme) in [
-                ("/home/user", Theme::SolarizedDark),
-                ("/home/user/_projects", Theme::SolarizedLight),
+                (HOME.as_str(), Theme::SolarizedDark),
+                (PROJECTS.as_str(), Theme::SolarizedLight),
             ] {
                 themes.set(&app.host.name, path, Some(Some(theme)));
             }
@@ -26,7 +26,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |_, win, cx| win.draw(cx).clear(cx))
         .unwrap();
     // Restore the selected pane and layout after visiting a different workspace.
-    t.press("ctrl-1", cx);
+    t.press(shortcut!("1"), cx);
     t.press("ctrl-tab", cx);
     handle
         .update(cx, |app, _, _| {
@@ -34,7 +34,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs.active, Some(2));
         })
         .unwrap();
-    t.press("ctrl-2", cx);
+    t.press(shortcut!("2"), cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(&*app.panes, [4, 5, 3]);
@@ -44,7 +44,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Include an empty workspace so direction and wraparound are observable.
     handle
         .update(cx, |app, _, cx| {
-            assert_eq!(app.projects.ensure("/tmp"), 2);
+            assert_eq!(app.projects.ensure(TMP), 2);
             cx.notify();
         })
         .unwrap();
@@ -52,14 +52,14 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.workspace_arrow(false, Some(2), cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.project_root(), Some("/home/user/_projects"));
+            assert_eq!(app.project_root(), Some(PROJECTS.as_str()));
         })
         .unwrap();
     assert!(original != explorer::search_pixels(window, cx));
     t.workspace_arrow(false, None, cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.project_root(), Some("/tmp"));
+            assert_eq!(app.project_root(), Some(TMP));
             assert!(app.panes.is_empty());
         })
         .unwrap();
@@ -69,7 +69,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, cx| {
             assert_eq!(&*app.panes, [4, 5, 3]);
-            assert_eq!(app.project_root(), Some("/home/user"));
+            assert_eq!(app.project_root(), Some(HOME.as_str()));
             app.close_project(2, cx);
         })
         .unwrap();
@@ -212,7 +212,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(&*app.panes, [5, 4]);
             assert_eq!(app.project_roots().count(), 2);
             assert_eq!(app.tabs.active, Some(4));
-            app.request_close_project("/home/user/_projects", cx);
+            app.request_close_project(PROJECTS.as_str(), cx);
             assert_eq!(app.project_roots().count(), 1);
         })
         .unwrap();
@@ -268,7 +268,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| assert_eq!(&*app.panes, [3]))
         .unwrap();
-    t.file_action(56., cx);
+    t.file_action(56., shortcut!("n"), cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.menu.is_none());

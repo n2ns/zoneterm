@@ -21,7 +21,7 @@ use workspace::Workspace;
 
 use gpui::Pixels;
 use gpui::{App, QuitMode, TitlebarOptions, WindowOptions, prelude::*};
-#[cfg(test)]
+#[cfg(any(test, feature = "window-test"))]
 use gpui::{Bounds, WindowBounds};
 use n2n_terminal::{Agent, SessionId, Status, cli, colors, dirs, i18n, order, panes, session};
 use session::Session;
@@ -37,7 +37,11 @@ enum CloseTarget {
     Window,
 }
 
+// The window-test build runs the window test instead of the application.
+#[cfg_attr(feature = "window-test", allow(unreachable_code))]
 fn main() {
+    #[cfg(feature = "window-test")]
+    return workspace::window_test::run();
     // Drain the storage queue after GPUI stops dispatching window events.
     let storage = std::rc::Rc::new(settings::Storage::default());
     let window_storage = storage.clone();

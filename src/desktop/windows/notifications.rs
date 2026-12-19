@@ -107,6 +107,8 @@ pub(crate) fn dismiss(hwnd: HWND, id: usize) {
         remove(hwnd, id);
     }
 }
+// The window-test build records notifications, as tests do.
+#[cfg_attr(feature = "window-test", allow(dead_code))]
 fn wide<const N: usize>(text: &str) -> [u16; N] {
     let mut out = [0; N];
     let mut index = 0;
@@ -119,6 +121,7 @@ fn wide<const N: usize>(text: &str) -> [u16; N] {
     out
 }
 
+#[cfg_attr(feature = "window-test", allow(dead_code))]
 pub(crate) fn show(hwnd: HWND, id: usize, status: Status, name: &str) -> bool {
     let title = match status {
         Status::Waiting => tr!(
@@ -156,7 +159,7 @@ pub(crate) fn show(hwnd: HWND, id: usize, status: Status, name: &str) -> bool {
     true
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "window-test"))]
 pub(crate) fn simulate_click(hwnd: HWND, id: usize) {
     WINDOWS.with_borrow_mut(|w| w.get_mut(&hwnd).unwrap().icons.insert(id));
     assert_ne!(
@@ -165,7 +168,7 @@ pub(crate) fn simulate_click(hwnd: HWND, id: usize) {
     );
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "window-test"))]
 pub(crate) fn simulate_close(hwnd: HWND) {
     assert_ne!(unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) }, 0);
 }

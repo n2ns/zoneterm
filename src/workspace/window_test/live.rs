@@ -320,7 +320,7 @@ sys.exit(2)
             assert_ne!(app.current().unwrap().status, Status::Running);
             let target = app.tabs.active.unwrap();
             app.split_right(target, 1, cx);
-            app.open("/tmp".into(), cx);
+            app.open(TMP.into(), cx);
             app.activate(target, cx);
             assert_eq!(app.project_roots().count(), 2);
             app.settings.restore_ai = false;

@@ -1,6 +1,6 @@
 # macOS support plan
 
-Status: phases 0 to 4 done. N2N builds on Windows, where every shell runs in WSL, and on macOS, where the terminal engine runs local shells. On macOS, Claude and Codex report status and session IDs and restore by ID. The macOS app uses the system menu bar, Cmd shortcuts, the system language and fonts, and native full screen. `macos/bundle.sh` builds an ad hoc signed `N2N Terminal.app`, which posts AI alerts to Notification Center. The macOS window test harness is still missing. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
+Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL, and on macOS, where the terminal engine runs local shells. On macOS, Claude and Codex report status and session IDs and restore by ID. The macOS app uses the system menu bar, Cmd shortcuts, the system language and fonts, and native full screen. `macos/bundle.sh` builds an ad hoc signed `N2N Terminal.app`, which posts AI alerts to Notification Center. The window test runs on both systems. This document lists what ties the code to Windows, the target structure and the order of the work. Phases 0 and 1 run on Windows. Every later phase needs a Mac; development and testing use an Apple Silicon (M1 Pro) machine, so the macOS target is `aarch64-apple-darwin`.
 
 ## Current platform ties
 
@@ -20,6 +20,7 @@ Status: phases 0 to 4 done. N2N builds on Windows, where every shell runs in WSL
   - building interactive and background commands;
   - limiting the command line length.
 - `src/dirs.rs` lists folders with `host::list_directory`. In WSL it runs GNU `find -printf`. On macOS, whose BSD `find` has no `-printf`, it runs a Perl script that prints the same records (tested).
+- `src/workspace/preview_content.rs` reads a previewed file with `host::read_file`. In WSL a Python script pins the file with `O_PATH` and reads it through `/proc/self/fd`. macOS has neither, so its script checks that the path is a regular file, opens it without blocking and checks the opened file again (tested).
 - `src/cli.rs` finds AI launchers with a login-shell probe. `host::time_limit` bounds it and the session checks with `/usr/bin/timeout` inside WSL. macOS has no `timeout`, so `src/host/local.rs` does the same with Perl: it runs the command in a new process group and kills the group at the deadline.
 - `src/ai/saved.py` and each adapter's `saved.py` run in the terminal's WSL directory to verify resume records.
 - `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution. On macOS it inserts the local paths unchanged (tested).
@@ -53,10 +54,10 @@ Status: phases 0 to 4 done. N2N builds on Windows, where every shell runs in WSL
 
 ### Tests
 
-- The window tests use Win32 `SendInput` and UI Automation. `src/workspace/window_test/ime.rs` and `ime_stream.rs` call Win32 directly.
+- The window test dispatches keys, the mouse and file drops inside the process through GPUI, on both systems. macOS creates windows only on the main thread, where libtest never runs a test, so the Mac runs it as a binary built with the `window-test` feature: `cargo run --locked --features window-test`. Its `main` runs the window test instead of the application, and test-only hooks build under `any(test, feature = "window-test")`. The run fails if the window closes before the last step. Start it in the logged-in desktop session. `src/workspace/window_test/ime.rs` and `ime_stream.rs` call Win32 directly and run only on Windows.
 - The session and live tests start `host::TEST_HOST`: `Ubuntu_26` on Windows and the local host on macOS. `src/session/claude_test.rs` and `src/session/codex_test.rs` drive the real CLIs in `~/_projects`, which both clients must already trust. Each status test sends one short prompt. On macOS, run them in the logged-in desktop session, because Claude keeps its login in the keychain, which is locked over SSH. `joined_resume_guard_in_wsl_bash`, `lists_wsl_root` and the installer test run only on Windows.
 - Process cleanup tests count job object processes on Windows. On macOS, `closing_busy_tab_reaps_its_shell_and_its_jobs` checks the shell, its foreground program and a background job with `kill -0`.
-- The window test simulates notification clicks through the Windows tray, so `session_alerts` runs only on Windows.
+- The window test simulates notification clicks through the Windows tray on Windows and through the Notification Center click handler on macOS. It closes the window with `WM_CLOSE` on Windows and `performClose:` on macOS. Where macOS uses the system menu bar, it calls the menu command instead of clicking a menu in the window.
 
 ## Target structure
 
@@ -114,7 +115,7 @@ These have not been tested on a Mac unless stated.
 | 2 (done) | Build on macOS: `host/local.rs`, process group cleanup, macOS config dir | `cargo build` on a Mac; session tests pass against the local shell |
 | 3 (done) | Shell integration: `proc_darwin` and zsh wrappers, Claude first, then Codex | Real Claude and Codex runs on a Mac: hooks load, status, session ID and restore |
 | 4 (done) | Desktop integration: menu bar, clipboard and OSC 52, IME, placement, full screen, language, fonts and shortcuts | Each checked in the running app on a Mac |
-| 5 | macOS window test harness (CGEvent, Accessibility), packaging, and notifications with their click | Window test passes on a Mac; a signed `.app` launches and its notification click opens the terminal (done, tested) |
+| 5 (done) | macOS window test, packaging, and notifications with their click | Window test passes on a Mac (tested); a signed `.app` launches and its notification click opens the terminal (tested) |
 
 ## Building and testing on the Mac
 
@@ -128,6 +129,7 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
+sudo -n launchctl asuser $(id -u) sudo -n -u "$USER" zsh -c 'cd ~/_projects/n2n-terminal && PATH=$HOME/.cargo/bin:$PATH cargo run --locked --features window-test'
 sh macos/bundle.sh --debug
 ```
 

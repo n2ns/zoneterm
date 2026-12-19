@@ -104,7 +104,7 @@ impl Candidate {
 }
 
 impl Workspace {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-test"))]
     pub(crate) fn test_idle(&mut self, id: usize) -> Option<Candidate> {
         let index = self.tabs.index_of(id)?;
         self.tabs[index].idle.touch();
@@ -250,7 +250,7 @@ impl Workspace {
         launch: Option<Launch>,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "window-test"))]
         assert!(launch.is_none() || crate::workspace::window_test::live_enabled());
         let size = self.initial_grid(self.tabs[index].view.bounds.size);
         let tab = &mut self.tabs[index];

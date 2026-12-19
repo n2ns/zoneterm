@@ -43,24 +43,6 @@ const MAX_LINES: usize = 50_000;
 const MAX_LINE_BYTES: usize = 8192;
 const MAX_EDGE: u32 = 4096;
 
-// O_PATH pins the target without opening a device or waiting on a FIFO.
-// Read the checked inode, even if a symlink changes between stat and open.
-const READ: &str = r#"
-import os, stat, sys
-fd = os.open(sys.argv[1], os.O_PATH)
-info = os.fstat(fd)
-if not stat.S_ISREG(info.st_mode):
-    sys.exit(42)
-limit = int(sys.argv[2])
-if info.st_size > limit:
-    sys.exit(43)
-with open(f'/proc/self/fd/{fd}', 'rb') as f:
-    data = f.read(limit + 1)
-    if len(data) > limit:
-        sys.exit(43)
-    sys.stdout.buffer.write(data)
-"#;
-
 pub(crate) fn load(query: &Query, host: &str, path: &str) -> Content {
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\0') {
         return Content::Unavailable;
@@ -68,8 +50,7 @@ pub(crate) fn load(query: &Query, host: &str, path: &str) -> Content {
     let Some(mut cmd) = host::command(host, "/") else {
         return Content::Unavailable;
     };
-    cmd.args(["/usr/bin/python3", "-IS", "-c", READ, path])
-        .arg(MAX_BYTES.to_string());
+    host::read_file(&mut cmd, path, MAX_BYTES);
     let Ok(output) = query.run(&mut cmd) else {
         return Content::Unavailable;
     };
@@ -139,6 +120,33 @@ pub(super) fn decode(path: &str, data: &[u8]) -> Content {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reads_local_files_and_refuses_others() {
+        let directory = std::env::temp_dir().join(format!("n2n-preview-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("示例.txt");
+        std::fs::write(&file, "hello\n").unwrap();
+        let fifo = directory.join("fifo");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (_owner, query) = Query::cancellable();
+        let read = |path: &std::path::Path| load(&query, host::LOCAL, path.to_str().unwrap());
+        assert!(matches!(read(&file), Content::Text(lines) if lines == ["hello"]));
+        assert!(matches!(read(&directory), Content::Unsupported));
+        assert!(matches!(read(&fifo), Content::Unsupported));
+        assert!(matches!(
+            read(&directory.join("missing")),
+            Content::Unavailable
+        ));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 
     #[test]
     fn accepts_utf8_source_and_rejects_binary_content() {

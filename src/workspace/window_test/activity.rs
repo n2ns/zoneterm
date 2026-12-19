@@ -53,9 +53,9 @@ pub(super) async fn resume_pi(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, _| {
             assert_eq!(app.tabs.active, Some(2));
             assert_eq!(app.tabs.len(), 2);
-            assert_eq!(app.project_root(), Some("/home/user"));
+            assert_eq!(app.project_root(), Some(HOME.as_str()));
             let tab = app.current().unwrap();
-            assert_eq!(tab.cwd, "/home/user/_projects");
+            assert_eq!(tab.cwd, PROJECTS.as_str());
             assert!(!tab.launch_policy.auto_approves(Agent::Pi));
             assert!(app.focus.is_focused(win));
             assert!(tab.shell.is_some());
@@ -76,13 +76,13 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let (original, second) = handle
         .update(cx, |app, _, cx| {
             let original = app.tabs.active.unwrap();
-            app.open("/var/tmp".into(), cx);
+            app.open(VAR_TMP.into(), cx);
             (original, app.tabs.active.unwrap())
         })
         .unwrap();
     live::until(handle, cx, "second workspace", |app| {
         let tab = app.current().unwrap();
-        tab.cwd == "/var/tmp" && live::screen(tab).contains('$')
+        tab.cwd == VAR_TMP && live::screen(tab).contains(PROMPT)
     })
     .await;
     // Split the term in the command so its echo cannot count as a result.
@@ -97,7 +97,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         live::screen(app.current().unwrap()).contains("N2NFIND-2")
     })
     .await;
-    t.press("ctrl-f", cx);
+    t.press(shortcut!("f"), cx);
     handle
         .update(cx, |app, _, cx| app.commit("N2NFIND", cx))
         .unwrap();
@@ -156,7 +156,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, cx| {
             assert_eq!(summary(&app.tabs), Some(Status::Waiting));
-            assert_eq!(summary(app.project_tabs("/var/tmp")), Some(Status::Failed));
+            assert_eq!(summary(app.project_tabs(VAR_TMP)), Some(Status::Failed));
             let root = app.tabs[first_index].directory.clone();
             if !app.sidebar.collapsed.contains(&root) {
                 app.toggle_group(&root, win, cx);

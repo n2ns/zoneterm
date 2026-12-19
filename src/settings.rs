@@ -136,11 +136,11 @@ pub(crate) const SETTINGS: &str = "settings.json";
 pub(crate) const RECENT: &str = "recent.json";
 pub(crate) const PINNED: &str = "pinned.json";
 pub(crate) fn config_dir() -> Option<PathBuf> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "window-test"))]
     {
         crate::workspace::window_test::test_config_dir()
     }
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "window-test")))]
     user_config_dir()
 }
 /// Read a config file for display. Any failure gives the default.
@@ -261,9 +261,9 @@ impl Settings {
     pub fn load(cx: &gpui::App) -> Self {
         let mut value = match config_dir() {
             Some(dir) => Self::load_from(&dir.join(SETTINGS)),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "window-test"))]
             None => Self::default(),
-            #[cfg(not(test))]
+            #[cfg(not(any(test, feature = "window-test")))]
             None => Self {
                 restore_ai: false,
                 unreadable: Some(

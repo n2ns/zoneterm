@@ -299,12 +299,12 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
-    t.press("ctrl-o", cx);
+    t.press(shortcut!("o"), cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(
                 app.overlays.picker.as_ref().unwrap().path,
-                "/home/user/_projects"
+                PROJECTS.as_str()
             );
         })
         .unwrap();
@@ -312,7 +312,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     handle
         .update(cx, |app, win, _| {
             assert!(app.overlays.picker.is_none() && app.focus.is_focused(win));
-            assert_eq!(app.host.directory, "/home/user/_projects");
+            assert_eq!(app.host.directory, PROJECTS.as_str());
             assert_eq!(app.tabs.active, Some(2));
             assert_eq!(app.tabs.len(), 1);
         })

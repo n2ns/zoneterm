@@ -30,7 +30,7 @@ mod themes;
 pub(crate) mod tree;
 mod tree_model;
 mod updates;
-#[cfg(test)]
+#[cfg(any(test, feature = "window-test"))]
 pub(crate) mod window_test;
 
 use alacritty_terminal::event::WindowSize;
