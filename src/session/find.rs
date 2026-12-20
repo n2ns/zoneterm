@@ -431,16 +431,30 @@ mod tests {
         let s = terminal(&"abc\r\n".repeat(65));
         let id = s.identity();
         let checks = std::cell::Cell::new(0);
+        let wrote = std::cell::Cell::new(false);
         let results = id
             .scan("abc", false, false, || {
                 checks.set(checks.get() + 1);
-                if checks.get() == 34 {
+                // Hit checks run outside the grid lock.
+                if checks.get() >= 34
+                    && !wrote.get()
+                    && let Some(mut term) = s.term.try_lock_unfair()
+                {
+                    wrote.set(true);
+                    let mut p: Processor = Processor::new();
+                    p.advance(&mut *term, "abc\r\n".repeat(3).as_bytes());
+                    drop(term);
                     s.proxy.send_event(Event::Wakeup);
                 }
                 false
             })
             .unwrap();
-        assert_eq!(results.matches.len(), 65);
+        assert!(wrote.get());
+        // The rows the scan started from keep their hits, and the cursor row among them has
+        // the first new line. The rows after it wait for a rescan.
+        assert_eq!(results.matches.len(), 66);
+        assert_ne!(results.revision, s.grid_revision());
+        assert_eq!(s.identity().find("abc", false, false).matches.len(), 68);
         checks.set(0);
         assert!(
             id.scan("abc", false, false, || {

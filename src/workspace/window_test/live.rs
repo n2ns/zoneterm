@@ -240,27 +240,22 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     let check_policy = n2n_terminal::host::command("Ubuntu_26", "~")
         .unwrap()
         .args([
-            "/usr/bin/python3",
-            "-I",
+            "/bin/sh",
             "-c",
             r#"
-import sys
-from pathlib import Path
-resume = [b'n2n-terminal', b'--agent', b'pi', b'--session', sys.argv[1].encode()]
-for shell in Path('/proc').glob('[0-9]*'):
-    try:
-        if (shell/'comm').read_text().strip() not in ('sh', 'dash', 'bash'):
-            continue
-        if (shell/'cmdline').read_bytes().split(b'\0')[-6:-1] != resume:
-            continue
-        fg = (shell/'stat').read_text().rsplit(') ', 1)[1].split()[5]
-        child = Path('/proc') / fg
-        if (child/'comm').read_text().strip() == 'pi':
-            sys.exit(0 if b'N2N_PI_AUTO=0' in (child/'environ').read_bytes().split(b'\0') else 1)
-    except OSError:
-        continue
-sys.exit(2)
+resume=$(printf 'n2n-terminal\n--agent\npi\n--session\n%s' "$1")
+for shell in /proc/[0-9]*; do
+    case $(cat "$shell/comm" 2>/dev/null) in sh|dash|bash) ;; *) continue ;; esac
+    [ "$(tr '\0' '\n' < "$shell/cmdline" 2>/dev/null | tail -n 5)" = "$resume" ] || continue
+    stat=$(cat "$shell/stat" 2>/dev/null) || continue
+    set -- ${stat##*) }
+    [ "$(cat "/proc/$6/comm" 2>/dev/null)" = pi ] || continue
+    tr '\0' '\n' < "/proc/$6/environ" | grep -qx N2N_PI_AUTO=0
+    exit
+done
+exit 2
 "#,
+            "n2n-check",
         ])
         .arg(thread.as_str())
         .status()

@@ -315,11 +315,7 @@ impl PaintSpan {
             _ => return,
         };
         let (line, outline) = line;
-        let inset = if self.ascii {
-            px(0.)
-        } else {
-            fit_ink((extent - line.width).max(px(0.)) / 2., extent, outline)
-        };
+        let inset = self.inset(line, outline, cell_w);
         let y = base.y + ((cell_h - line.ascent - line.descent) / 2. + line.ascent);
         for run in &line.runs {
             for glyph in &run.glyphs {
@@ -337,6 +333,16 @@ impl PaintSpan {
                     color,
                 );
             }
+        }
+    }
+
+    /// Where a plain line's origin is painted relative to its first cell.
+    fn inset(&self, line: &gpui::LineLayout, outline: Outline, cell_w: f32) -> Pixels {
+        if self.ascii {
+            px(0.)
+        } else {
+            let extent = px(cell_w * self.width as f32);
+            fit_ink((extent - line.width).max(px(0.)) / 2., extent, outline)
         }
     }
 
@@ -461,9 +467,7 @@ impl FrameCache {
         let PaintLine::Plain(line, _, outline) = span.line.as_deref()? else {
             return None;
         };
-        let extent = px(cell_w * span.width as f32);
-        let inset = fit_ink((extent - line.width).max(px(0.)) / 2., extent, *outline);
-        Some((inset, Arc::clone(line)))
+        Some((span.inset(line, *outline, cell_w), Arc::clone(line)))
     }
 
     #[cfg(any(test, feature = "window-test"))]

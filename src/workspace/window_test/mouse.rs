@@ -420,8 +420,41 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
         screen(app).contains("PASTED_N2N")
     })
     .await;
+    // The paste is bracketed when the program asks for it.
+    input(
+        "\x15 clear; echo BRACKET_N2N; printf '\\e[?2004h'; cat -v\r",
+        cx,
+    );
+    // Readline asks for bracketed paste at the prompt and drops it before running a command,
+    // so once the output shows, the mode is the one printf set.
+    wait(cx, "bracketed paste mode", &|app| {
+        screen(app).lines().any(|l| l.starts_with("BRACKET_N2N"))
+            && app
+                .current()
+                .unwrap()
+                .session
+                .grid_lock()
+                .mode()
+                .contains(TermMode::BRACKETED_PASTE)
+    })
+    .await;
+    let (_, inside) = at(cx, "BRACKET_N2N");
+    drag(inside, inside, MouseButton::Right, none, cx);
+    wait(cx, "bracketed right-click paste", &|app| {
+        flat(app).contains("^[[200~PASTED_N2N^[[201~")
+    })
+    .await;
+    input("\x03", cx);
+    wait(cx, "prompt after cat", &|app| {
+        screen(app)
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .is_some_and(|l| l.trim_end().ends_with(PROMPT))
+    })
+    .await;
 
-    // A program that reports the mouse keeps both buttons, with or without Shift.
+    // A program that reports the mouse keeps both buttons: N2N neither copies nor pastes.
     input(
         "\x15 clear; echo COPYME_N2N tail; printf '\\e[?1000h\\e[?1006h'; cat -v\r",
         cx,
@@ -441,10 +474,23 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
         drag(first, last, MouseButton::Left, modifiers, cx);
         drag(last, last, MouseButton::Right, modifiers, cx);
     }
-    wait(cx, "reported right press", &|app| {
-        screen(app).contains("^[[<2;")
+    // Without Shift the program gets the right press. With Shift nobody does, and nothing is
+    // pasted. Later input arrives after any paste, so the marker shows every earlier echo.
+    input("MARK_N2N", cx);
+    wait(cx, "input after the presses", &|app| {
+        flat(app).contains("MARK_N2N")
     })
     .await;
+    handle
+        .update(cx, |app, _, _| {
+            let presses = flat(app)
+                .split("^[[<2;")
+                .skip(1)
+                .filter(|report| report.split('^').next().is_some_and(|r| r.ends_with('M')))
+                .count();
+            assert_eq!(presses, 1, "{}", screen(app));
+        })
+        .unwrap();
     assert_eq!(
         clipboard(cx).as_deref(),
         Some("sentinel"),
@@ -548,4 +594,125 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
         .unwrap();
 
     input(" clear\r", cx);
+}
+
+/// Presses that a program reporting the mouse never sees: one beyond X10's columns, which still
+/// selects and focuses its pane, and Ctrl+click on a link. Neither sends a release.
+pub(super) async fn unreported_presses(t: Desktop, cx: &mut gpui::AsyncApp) {
+    use gpui::Modifiers;
+    let (handle, window) = (t.handle, t.window);
+    let font = handle
+        .update(cx, |app, _, cx| {
+            let font = app.settings.terminal_size;
+            app.zoom_terminal(-40, cx);
+            let upper = app.tabs.active.unwrap();
+            app.split_in_direction(upper, true, cx);
+            font
+        })
+        .unwrap();
+    super::fit_viewport(window, 1500., 740., cx).await;
+    let (upper, lower) = handle
+        .update(cx, |app, _, _| (app.panes[0], app.tabs.active.unwrap()))
+        .unwrap();
+    assert_ne!(upper, lower);
+    live::until(handle, cx, "two shells", |app| {
+        [upper, lower]
+            .iter()
+            .all(|&id| live::screen(app.tabs.get(id).unwrap()).contains(PROMPT))
+    })
+    .await;
+    // X10 encodes columns up to 223. The default encoding is X10 without SGR or UTF-8.
+    let link = "https://example.com/N2N";
+    handle
+        .update(cx, |app, _, _| {
+            let tab = app.tabs.get(upper).unwrap();
+            assert!(tab.session.grid_lock().columns() > 224, "pane too narrow");
+            tab.session
+                .input(format!(" clear; echo {link}; printf '\\e[?1000h'; cat -v\r").into_bytes());
+        })
+        .unwrap();
+    live::until(handle, cx, "X10 mouse reporting", |app| {
+        app.tabs
+            .get(upper)
+            .unwrap()
+            .session
+            .grid_lock()
+            .mode()
+            .contains(TermMode::MOUSE_REPORT_CLICK)
+    })
+    .await;
+    let click = |position, modifiers, cx: &mut gpui::AsyncApp| {
+        for input in [
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers,
+                click_count: 1,
+                ..Default::default()
+            }),
+            // The link opens only on a Ctrl release.
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+        ] {
+            window
+                .update(cx, |_, win, cx| {
+                    win.dispatch_event(input, cx);
+                    win.draw(cx).clear(cx);
+                })
+                .unwrap();
+        }
+    };
+    let (far, on_link, near) = handle
+        .update(cx, |app, _, _| {
+            let bounds = app.tabs.get(upper).unwrap().view.bounds;
+            let row = |row: f32| px(app.metrics.cell_h * (row + 0.5));
+            (
+                bounds.origin + point(bounds.size.width - px(app.metrics.cell_w), row(3.)),
+                bounds.origin + point(px(app.metrics.cell_w * 3.5), row(0.)),
+                bounds.origin + point(px(app.metrics.cell_w * 2.5), row(3.)),
+            )
+        })
+        .unwrap();
+    click(far, Modifiers::default(), cx);
+    handle
+        .update(cx, |app, win, _| {
+            assert_eq!(app.tabs.active, Some(upper));
+            assert!(app.focus.is_focused(win));
+        })
+        .unwrap();
+    let link_key = handle
+        .update(cx, |_, _, cx| Modifiers::secondary_key(cx))
+        .unwrap();
+    click(on_link, link_key, cx);
+    // A press in range is reported with its release. Input reaches the program in order,
+    // so these are the only reports.
+    click(near, Modifiers::default(), cx);
+    live::until(handle, cx, "reported press and release", |app| {
+        flat(app).matches("^[[M").count() >= 2
+    })
+    .await;
+    handle
+        .update(cx, |app, _, cx| {
+            assert_eq!(flat(app).matches("^[[M").count(), 2, "{}", screen(app));
+            let tab = app.tabs.get(upper).unwrap();
+            tab.session
+                .input(b"\x03 printf '\\e[?1000l'; clear\r".to_vec());
+            app.close(lower, cx);
+        })
+        .unwrap();
+    live::until(handle, cx, "lower shell closed", |app| {
+        !app.tabs.contains(lower)
+    })
+    .await;
+    handle
+        .update(cx, |app, _, cx| {
+            let delta = font as i32 - app.settings.terminal_size as i32;
+            app.zoom_terminal(delta, cx);
+        })
+        .unwrap();
+    super::fit_viewport(window, 1160., 740., cx).await;
 }

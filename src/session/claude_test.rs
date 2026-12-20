@@ -110,6 +110,17 @@ fn claude_hooks_report_status_and_the_session_restores_by_id() {
     // Restore resumes the exact ID through the guarded wrapper.
     let restored = launch(Launch::Restore(Agent::Claude, id.clone()));
     assert_eq!(signed_id(&restored), id);
-    assert!(screen(&restored).contains("pong"));
+    // The ID arrives before Claude has drawn the restored conversation.
+    // Read the screen without the state lock: output holds the grid lock while it reports.
+    let end = Instant::now() + Duration::from_secs(60);
+    while !screen(&restored).contains("pong") {
+        assert!(
+            Instant::now() < end,
+            "restored reply: {}",
+            screen(&restored)
+        );
+        let _ = restored.take_update(&crate::colors::DARK);
+        std::thread::sleep(Duration::from_millis(50));
+    }
     exit(&restored);
 }

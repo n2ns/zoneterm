@@ -295,6 +295,7 @@ pub(crate) fn run() {
                 recent::exercise(desktop, cx);
                 grid::exercise(desktop, cx).await;
                 activity::exercise(desktop, cx).await;
+                mouse::unreported_presses(desktop, cx).await;
                 let (previous, shell) = handle
                     .update(cx, |app, _, cx| {
                         let previous = app.tabs.active.unwrap();
