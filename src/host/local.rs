@@ -4,24 +4,21 @@ use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 
-// Like GNU timeout: run the command in a new process group and kill the whole group at
-// the deadline, so a descendant cannot hold the output pipe open. Keep the exit status.
-const TIME_LIMIT: &str = r#"
-my $seconds = shift;
-setpgrp;
-my $pid = fork // exit 125;
-exec @ARGV or exit 127 unless $pid;
-$SIG{ALRM} = sub { kill KILL => -$$ };
-alarm $seconds;
-waitpid $pid, 0;
-exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
-"#;
-
 /// Bound a command with GNU `timeout` arguments, whose duration comes last. macOS has no
-/// `timeout`.
+/// `timeout`, so N2N runs the command in a new process group and kills the group at the
+/// deadline.
 pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mut Command {
     let seconds = limit.last().copied().unwrap_or("0");
-    command.args(["/usr/bin/perl", "-e", TIME_LIMIT, seconds])
+    helper(command).args(["time-limit", seconds])
+}
+
+/// Append N2N's helper command line to a command that runs its arguments. `env` would take
+/// a path with `=` for a variable, so the shell runs it.
+fn helper(command: &mut Command) -> &mut Command {
+    command
+        .args(["/bin/sh", "-c", r#"exec "$0" "$@""#])
+        .arg(std::env::current_exe().unwrap_or_default())
+        .arg("--n2n-helper")
 }
 
 /// N2N itself, quoted for double quotes in a launch shell.
@@ -131,17 +128,6 @@ pub fn read_file(_query: &Query, _host: &str, path: &str, limit: usize) -> FileR
     }
 }
 
-// The BSD find has no -printf. -d follows a link, like -xtype d in GNU find.
-const LIST_DIRECTORY: &str = r#"
-my ($directory, $files) = @ARGV;
-opendir my $handle, $directory or exit 1;
-for (readdir $handle) {
-    next if $_ eq "." || $_ eq "..";
-    my $folder = -d "$directory$_";
-    print(($folder ? "d" : "f") . "$_\0") if $folder || $files;
-}
-"#;
-
 /// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
 /// a folder or a link to one, and `f` and the name for anything else when `include_files`.
 pub(crate) fn list_directory<'a>(
@@ -149,8 +135,9 @@ pub(crate) fn list_directory<'a>(
     directory: &str,
     include_files: bool,
 ) -> &'a mut Command {
-    command
-        .args(["/usr/bin/perl", "-e", LIST_DIRECTORY, directory])
+    // The BSD find has no -printf.
+    helper(command)
+        .args(["list-directory", directory])
         .arg(if include_files { "1" } else { "" })
 }
 

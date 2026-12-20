@@ -19,9 +19,9 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
   - choosing the start directory;
   - building interactive and background commands;
   - limiting the command line length.
-- `src/dirs.rs` lists folders with `host::list_directory`. In WSL it runs GNU `find -printf`. On macOS, whose BSD `find` has no `-printf`, it runs a Perl script that prints the same records (tested).
+- `src/dirs.rs` lists folders with `host::list_directory`. In WSL it runs GNU `find -printf`. On macOS, whose BSD `find` has no `-printf`, N2N's `list-directory` helper command prints the same records (tested).
 - `src/workspace/preview_content.rs` reads a previewed file with `host::read_file`. In WSL, n2n-server (`server/`, installed in `~/.n2n-server`) pins the file with `O_PATH` and reads it through `/proc/self/fd`. On macOS the file is on this machine, so N2N reads it directly: it checks that the path is a regular file, opens it without blocking and checks the opened file again (tested).
-- `src/cli.rs` finds AI launchers with a login-shell probe. `host::time_limit` bounds it with `/usr/bin/timeout` inside WSL. macOS has no `timeout`, so `src/host/local.rs` does the same with Perl: it runs the command in a new process group and kills the group at the deadline.
+- `src/cli.rs` finds AI launchers with a login-shell probe. `host::time_limit` bounds it with `/usr/bin/timeout` inside WSL. macOS has no `timeout`, so N2N's `time-limit` helper command (`server/src/tools.rs`) does the same: it runs the command in a new process group and kills the group at the deadline.
 - `host::check_session` verifies resume records with `server/src/session.rs`. In WSL n2n-server runs it; on macOS N2N calls it directly (tested). Launch shells reach the same library's helper commands, such as the OpenCode config overlay, through `host::helper_command`: n2n-server in WSL, N2N itself with `--n2n-helper` on macOS (tested).
 - `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution. On macOS it inserts the local paths unchanged (tested).
 - `src/tabs.rs` treats a title ending in `wsl.exe` as a default title, not a session title.
@@ -92,7 +92,7 @@ Rules:
 
 These have not been tested on a Mac unless stated.
 
-- **System tools.** macOS ships Bash 3.2 and a system Perl that Apple has marked for future removal. `host::time_limit` and `host::list_directory` in `src/host/local.rs` still use Perl.
+- **System tools.** macOS ships Bash 3.2. N2N uses no Perl or Python.
 - **Locale.** An app started from Finder or the Dock has no `LANG`. N2N does not set one. A zsh login shell still gets `LANG=C.UTF-8` from the system `/etc/zprofile`, so Chinese input works in the default shell (tested). The system Bash 3.2 sets no locale, so a user whose login shell is Bash gets US-ASCII and broken non-ASCII input (tested). The session tests start `/bin/sh` without a profile and set `LANG` themselves.
 - **PTY exit handling.** The Windows-only parts of the Alacritty patch do not apply. The exit, ordering and handle tests in `src/session/exit_test.rs` need a Unix counterpart.
 - **Process cleanup.** Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The shell passes the hangup to its jobs. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.

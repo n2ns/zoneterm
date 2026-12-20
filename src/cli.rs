@@ -119,4 +119,10 @@ mod tests {
         assert!(installed("--shutdown").is_empty());
         assert!(installed("").is_empty());
     }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn probes_the_local_login_shell_within_the_time_limit() {
+        assert!(probe(crate::host::TEST_HOST).is_some());
+    }
 }

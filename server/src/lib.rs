@@ -11,6 +11,8 @@ pub mod opencode;
 pub mod proc;
 pub mod protocol;
 pub mod session;
+#[cfg(unix)]
+pub mod tools;
 
 /// Run a helper command from a launch shell, and return the exit status.
 #[cfg(unix)]
@@ -44,6 +46,12 @@ pub fn helper(args: &[String]) -> i32 {
         [command, rest @ ..] if command == "event" => event::run(rest),
         [command, path] if command == "agy-settings" => print(agy::settings(path, &agy::stdin())),
         [command] if command == "agy-auto" => i32::from(!agy::auto(&agy::stdin())),
+        [command, seconds, rest @ ..] if command == "time-limit" => {
+            tools::time_limit(seconds, rest)
+        }
+        [command, directory, files] if command == "list-directory" => {
+            tools::list_directory(directory, files == "1", &mut std::io::stdout().lock())
+        }
         _ => 2,
     }
 }
