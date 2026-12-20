@@ -1,112 +1,19 @@
 //! The N2N helper inside a WSL distribution. N2N installs it in `~/.n2n-server` and talks to
 //! it over standard input and output, so reading the distribution's files needs no tools from
 //! the distribution. It exits when N2N closes its input.
+#[cfg(unix)]
 mod process;
+#[cfg(unix)]
+mod serve;
 
-use n2n_server::protocol::*;
-use n2n_server::session;
-use std::ffi::{CString, OsStr, c_char, c_int};
-use std::fs::File;
-use std::io::{self, Read};
-use std::os::fd::{AsRawFd, FromRawFd};
-use std::os::unix::ffi::OsStrExt;
-use std::sync::{Arc, Mutex};
-
+#[cfg(unix)]
 fn main() {
-    // Launch shells run helper commands. N2N itself talks over standard input and output.
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if !args.is_empty() {
-        std::process::exit(n2n_server::helper(&args));
-    }
-    let output = Arc::new(Mutex::new(io::stdout()));
-    if write_frame(&mut *output.lock().unwrap(), 0, DATA, &[]).is_err() {
-        return;
-    }
-    let mut input = io::stdin().lock();
-    while let Ok(Some((id, operation, payload))) = read_frame(&mut input) {
-        // A slow request must not hold up the others.
-        let output = output.clone();
-        std::thread::spawn(move || {
-            let (status, data) = handle(operation, &payload);
-            let _ = write_frame(&mut *output.lock().unwrap(), id, status, &data);
-        });
-    }
+    serve::main();
 }
 
-fn handle(operation: u8, payload: &[u8]) -> (u8, Vec<u8>) {
-    match operation {
-        READ_FILE if payload.len() >= 8 => {
-            let limit = u64::from_le_bytes(payload[..8].try_into().unwrap());
-            read_file(OsStr::from_bytes(&payload[8..]), limit)
-        }
-        CHECK_SESSION => match SessionCheck::decode(payload) {
-            Some(check) => (DATA, vec![u8::from(check_session(&check))]),
-            None => (UNAVAILABLE, Vec::new()),
-        },
-        _ => (UNAVAILABLE, Vec::new()),
-    }
-}
-
-fn check_session(check: &SessionCheck) -> bool {
-    // Compare with the resolved directory, as the client records it.
-    let Ok(cwd) = std::fs::canonicalize(check.cwd) else {
-        return false;
-    };
-    let (Some(cwd), Some(home)) = (cwd.to_str(), std::env::var_os("HOME")) else {
-        return false;
-    };
-    cwd.starts_with('/')
-        && std::path::Path::new(cwd).is_dir()
-        && session::saved(
-            home.as_ref(),
-            check.client,
-            check.id,
-            cwd,
-            check.launcher.is_some(),
-            check.store_env,
-            |key| std::env::var_os(key),
-        )
-        && check
-            .launcher
-            .is_none_or(|shell| process::alone(shell, check.client))
-}
-
-// <fcntl.h> on Linux.
-const O_PATH: c_int = 0o1000_0000;
-const O_CLOEXEC: c_int = 0o200_0000;
-
-unsafe extern "C" {
-    fn open(path: *const c_char, flags: c_int, ...) -> c_int;
-}
-
-/// Open `path` with O_PATH. The standard library cannot: on musl, O_ACCMODE includes O_PATH,
-/// so `custom_flags` drops it.
-fn pin(path: &OsStr) -> Option<File> {
-    let path = CString::new(path.as_bytes()).ok()?;
-    // SAFETY: `path` is NUL-terminated, and a valid descriptor is owned only by the File.
-    let fd = unsafe { open(path.as_ptr(), O_PATH | O_CLOEXEC) };
-    (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
-}
-
-/// O_PATH pins the target without opening a device or waiting on a FIFO. Read the checked
-/// inode, even if a symlink changes between the check and the read.
-fn read_file(path: &OsStr, limit: u64) -> (u8, Vec<u8>) {
-    let Some(pinned) = pin(path) else {
-        return (UNAVAILABLE, Vec::new());
-    };
-    match pinned.metadata() {
-        Ok(info) if !info.is_file() => return (NOT_FILE, Vec::new()),
-        Ok(info) if info.len() > limit => return (TOO_LARGE, Vec::new()),
-        Ok(_) => {}
-        Err(_) => return (UNAVAILABLE, Vec::new()),
-    }
-    let Ok(file) = File::open(format!("/proc/self/fd/{}", pinned.as_raw_fd())) else {
-        return (UNAVAILABLE, Vec::new());
-    };
-    let mut data = Vec::new();
-    match file.take(limit + 1).read_to_end(&mut data) {
-        Ok(_) if data.len() as u64 > limit => (TOO_LARGE, Vec::new()),
-        Ok(_) => (DATA, data),
-        Err(_) => (UNAVAILABLE, Vec::new()),
-    }
+/// Only builds of the workspace reach this.
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("n2n-server runs only inside a WSL distribution");
+    std::process::exit(2);
 }
