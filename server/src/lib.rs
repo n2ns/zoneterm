@@ -1,5 +1,5 @@
-//! Shared by n2n-server, which runs inside a WSL distribution, and by N2N on macOS, which
-//! runs the same checks itself.
+//! Shared by the n2n-server binary, which N2N installs inside each WSL distribution and on
+//! the Mac, and by its tests.
 #[cfg(unix)]
 pub mod agy;
 #[cfg(unix)]

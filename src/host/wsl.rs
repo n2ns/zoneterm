@@ -1,8 +1,4 @@
-mod server;
-
 use super::{Shell, query};
-pub use server::{check_session, read_file};
-pub(crate) use server::{helper_command, helper_path, start_helper};
 use std::io;
 use std::process::Command;
 

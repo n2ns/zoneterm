@@ -3352,7 +3352,6 @@ dependencies = [
  "gpui_platform",
  "image",
  "jsonxf",
- "n2n-server",
  "polling",
  "raw-window-handle",
  "regex",

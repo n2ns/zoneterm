@@ -1,13 +1,17 @@
-//! n2n-server inside each distribution. N2N embeds the Linux binary, installs it in
-//! `~/.n2n-server/<id>` on first use and runs one per distribution while requests come, so
-//! they read the distribution's files with Linux calls and need no tools from it.
+//! n2n-server on each host: inside each WSL distribution, or on this Mac. N2N embeds the
+//! binary for the host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
+//! while requests come. Launch shells run the installed copy for their helper commands, so
+//! they need no tools from the host and keep working when N2N itself is moved. In WSL the
+//! server also reads the distribution's files with Linux calls.
 // N2N treats statuses it does not name, such as UNAVAILABLE, as unavailable, and only the
 // server decodes requests.
 #[allow(dead_code)]
-#[path = "../../../server/src/protocol.rs"]
+#[path = "../../server/src/protocol.rs"]
 mod protocol;
 
-use super::super::{FileRead, Query};
+#[cfg(windows)]
+use super::FileRead;
+use super::Query;
 use protocol::*;
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -39,11 +43,28 @@ chmod 755 "$dir/n2n-server.$$"
 mv -f "$dir/n2n-server.$$" "$dir/n2n-server"
 for old in "$root"/*; do
     [ "$old" = "$dir" ] && continue
-    for exe in /proc/[0-9]*/exe; do
-        [ "$(readlink "$exe" 2>/dev/null)" = "$old/n2n-server" ] && continue 2
-    done
+    running "$old/n2n-server" && continue
     rm -rf "$old"
 done
+"#;
+
+/// Whether a process runs the executable at `$1`.
+#[cfg(windows)]
+const RUNNING: &str = r#"
+running() {
+    for exe in /proc/[0-9]*/exe; do
+        [ "$(readlink "$exe" 2>/dev/null)" = "$1" ] && return 0
+    done
+    return 1
+}
+"#;
+/// Whether a process runs the executable at `$1`. Every caller starts it by its full path,
+/// which `ps` shows.
+#[cfg(target_os = "macos")]
+const RUNNING: &str = r#"
+running() {
+    ps -axo comm= | grep -Fqx -- "$1"
+}
 "#;
 
 type Reply = (u8, Vec<u8>);
@@ -259,7 +280,7 @@ fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
     query.check(deadline)?;
     let mut child = super::command(host, "/")
         .ok_or(io::ErrorKind::InvalidInput)?
-        .args(["/bin/sh", "-c", INSTALL, "sh", ID])
+        .args(["/bin/sh", "-c", &[RUNNING, INSTALL].concat(), "sh", ID])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -293,14 +314,9 @@ fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
     result
 }
 
-/// n2n-server in the distribution, quoted for a launch shell.
+/// n2n-server on the host, quoted for a launch shell.
 pub(crate) fn helper_path() -> String {
     format!(r#""$HOME/.n2n-server/{ID}/n2n-server""#)
-}
-
-/// The shell command that runs n2n-server's helper commands, such as `opencode-config`.
-pub(crate) fn helper_command() -> String {
-    helper_path()
 }
 
 /// Install and start the server before a launch shell needs its helper commands. A failure
@@ -332,6 +348,7 @@ fn request(
 }
 
 /// Read the regular file at `path` in the distribution if it has at most `limit` bytes.
+#[cfg(windows)]
 pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRead {
     let mut payload = (limit as u64).to_le_bytes().to_vec();
     payload.extend_from_slice(path.as_bytes());
@@ -343,8 +360,9 @@ pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRea
     }
 }
 
-/// Whether `client` can resume session `id` in `cwd` in the distribution, and with a
-/// `launcher`, whether that launcher's foreground process is the idle client.
+/// Whether `client` can resume session `id` in `cwd` on the host, and with a
+/// `launcher`, whether that launcher's foreground process is the idle client. macOS has no
+/// `/proc` to find that process, so there a check with a launcher fails.
 pub fn check_session(
     query: &Query,
     host: &str,
@@ -371,7 +389,7 @@ pub fn check_session(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
@@ -531,5 +549,116 @@ mod tests {
         assert!(!running(), "an idle server keeps running");
         assert!(matches!(hostname(), FileRead::Data(_)));
         assert!(running());
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod local_tests {
+    use super::*;
+    use crate::host::LOCAL;
+
+    fn shell(script: &str) -> Vec<u8> {
+        let output = crate::host::command(LOCAL, "/")
+            .unwrap()
+            .args(["/bin/sh", "-c", script, "sh", ID])
+            .stderr(Stdio::inherit())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{script}");
+        output.stdout
+    }
+
+    fn check() -> bool {
+        check_session(
+            &Query::default(),
+            LOCAL,
+            "claude",
+            "00000000-0000-0000-0000-000000000000",
+            "/tmp",
+            &[],
+            None,
+        )
+    }
+
+    fn pid() -> String {
+        let pid = shell(r#"pgrep -x -f "$HOME/.n2n-server/$1/n2n-server" || true"#);
+        String::from_utf8(pid).unwrap().trim().to_owned()
+    }
+
+    #[test]
+    #[ignore = "replaces ~/.n2n-server"]
+    fn helper_commands_run_the_installed_server() {
+        SERVERS.lock().unwrap().remove(LOCAL);
+        shell(r#"rm -rf "$HOME/.n2n-server""#);
+        let mut command = crate::host::command(LOCAL, "/").unwrap();
+        let output = crate::host::time_limit(&mut command, &["5"])
+            .args(["/bin/echo", "limited"])
+            .output()
+            .unwrap();
+        assert_eq!(output.stdout, b"limited\n");
+        shell(r#"[ -x "$HOME/.n2n-server/$1/n2n-server" ]"#);
+        // A hook signs its report with the PTY's key.
+        let report = shell(&format!(
+            "N2N_PTY_TOKEN=key {} report 7506 x",
+            helper_path()
+        ));
+        assert!(report.starts_with(b"\x1b]7506;"), "{report:?}");
+    }
+
+    #[test]
+    #[ignore = "replaces ~/.n2n-server; waits for the 6 s limit"]
+    fn a_stuck_check_returns_within_its_limit() {
+        assert!(!check());
+        let stuck = pid();
+        assert!(!stuck.is_empty() && !stuck.contains('\n'), "{stuck:?}");
+        shell(&format!("kill -STOP {stuck}"));
+        let start = Instant::now();
+        let checked = check();
+        let elapsed = start.elapsed();
+        shell(&format!("kill -KILL {stuck} 2>/dev/null || true"));
+        assert!(!checked);
+        assert!(
+            elapsed >= Duration::from_secs(5) && elapsed < Duration::from_secs(8),
+            "{elapsed:?}"
+        );
+        // The next check starts another server.
+        let start = Instant::now();
+        assert!(!check());
+        assert!(start.elapsed() < Duration::from_secs(3));
+        let next = pid();
+        assert!(!next.is_empty() && next != stuck, "{next:?}");
+    }
+
+    #[test]
+    #[ignore = "replaces ~/.n2n-server"]
+    fn an_install_removes_only_the_copies_no_process_runs() {
+        assert!(!check());
+        shell(
+            r#"for build in running idle; do
+                mkdir -p "$HOME/.n2n-server/$build" &&
+                cp "$HOME/.n2n-server/$1/n2n-server" "$HOME/.n2n-server/$build/"
+            done"#,
+        );
+        let mut other = crate::host::command(LOCAL, "/")
+            .unwrap()
+            .args([
+                "/bin/sh",
+                "-c",
+                r#"exec "$HOME/.n2n-server/running/n2n-server""#,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = other.stdout.take().unwrap();
+        assert!(matches!(read_frame(&mut output), Ok(Some((0, DATA, _)))));
+        SERVERS.lock().unwrap().remove(LOCAL);
+        shell(r#"rm -rf "$HOME/.n2n-server/$1""#);
+        assert!(!check());
+        let left = shell(r#"ls "$HOME/.n2n-server""#);
+        drop(other.stdin.take());
+        let _ = other.wait();
+        shell(r#"rm -rf "$HOME/.n2n-server/running""#);
+        assert_eq!(String::from_utf8(left).unwrap(), format!("{ID}\nrunning\n"));
     }
 }

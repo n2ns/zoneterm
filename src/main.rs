@@ -40,13 +40,6 @@ enum CloseTarget {
 // The window-test build runs the window test instead of the application.
 #[cfg_attr(feature = "window-test", allow(unreachable_code))]
 fn main() {
-    // Launch shells run helper commands through N2N, as n2n-server does in WSL.
-    #[cfg(target_os = "macos")]
-    if let [_, flag, args @ ..] = &std::env::args().collect::<Vec<_>>()[..]
-        && flag == "--n2n-helper"
-    {
-        std::process::exit(n2n_server::helper(args));
-    }
     #[cfg(feature = "window-test")]
     return workspace::window_test::run();
     // Drain the storage queue after GPUI stops dispatching window events.

@@ -4,8 +4,8 @@ n2n_dir=
 prepare_integrations() {
     (umask 077; printf %s "$N2N_PTY_TOKEN" > "$n2n_dir/token")
     # Write the helper path as it is now, so hooks work whatever HOME they run with.
-    n2n_helper=$(printf %s @HELPER_PATH@ | sed "s/'/'\\\\''/g")
-    printf "#!/bin/sh\nexec '%s'@HELPER_ARGS@ event \"\$@\"\n" "$n2n_helper" > "$n2n_dir/event"
+    n2n_helper=$(printf %s @HELPER@ | sed "s/'/'\\\\''/g")
+    printf "#!/bin/sh\nexec '%s' event \"\$@\"\n" "$n2n_helper" > "$n2n_dir/event"
     unset n2n_helper
 @ASSETS@
     chmod 700 "$n2n_dir/event"
@@ -43,7 +43,7 @@ if [ "$n2n_mode" = --restore-agent ]; then
 fi
 
 # Stays on this PTY only. Never read from the interactive input stream.
-if [ -x @HELPER_PATH@ ] && [ -t 1 ]; then
+if [ -x @HELPER@ ] && [ -t 1 ]; then
     if { [ "${SHELL##*/}" = bash ] || [ "${SHELL##*/}" = zsh ]; } &&
         { [ "$#" = 0 ] || [ "$n2n_mode" = --agent ]; }; then
         n2n_dir=$(mktemp -d /tmp/n2n-ai.XXXXXXXXXX) && prepare_integrations

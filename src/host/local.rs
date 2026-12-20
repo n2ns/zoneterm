@@ -5,90 +5,19 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// Bound a command with GNU `timeout` arguments, whose duration comes last. macOS has no
-/// `timeout`, so N2N runs the command in a new process group and kills the group at the
-/// deadline.
+/// `timeout`, so n2n-server runs the command in a new process group and kills the group at
+/// the deadline.
 pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mut Command {
     let seconds = limit.last().copied().unwrap_or("0");
     helper(command).args(["time-limit", seconds])
 }
 
-/// Append N2N's helper command line to a command that runs its arguments. `env` would take
-/// a path with `=` for a variable, so the shell runs it.
+/// Install n2n-server, and append the command line of its helper commands to a command that
+/// runs its arguments. The shell expands `$HOME` in the installed path.
 fn helper(command: &mut Command) -> &mut Command {
-    command
-        .args(["/bin/sh", "-c", r#"exec "$0" "$@""#])
-        .arg(std::env::current_exe().unwrap_or_default())
-        .arg("--n2n-helper")
-}
-
-/// N2N itself, quoted for double quotes in a launch shell.
-pub(crate) fn helper_path() -> String {
-    let exe = std::env::current_exe().unwrap_or_default();
-    let mut path = String::from('"');
-    for c in exe.to_string_lossy().chars() {
-        if matches!(c, '"' | '$' | '`' | '\\') {
-            path.push('\\');
-        }
-        path.push(c);
-    }
-    path + "\""
-}
-
-/// The shell command that runs the helper commands, such as `opencode-config`: N2N itself.
-pub(crate) fn helper_command() -> String {
-    helper_path() + " --n2n-helper"
-}
-
-/// In tests, N2N itself is the test harness. Run helper commands before the harness reads
-/// its arguments, as `main` does.
-#[cfg(test)]
-#[used]
-#[unsafe(link_section = "__DATA,__mod_init_func")]
-static TEST_HELPER: extern "C" fn() = {
-    extern "C" fn run() {
-        if let [_, flag, args @ ..] = &std::env::args().collect::<Vec<_>>()[..]
-            && flag == "--n2n-helper"
-        {
-            std::process::exit(n2n_server::helper(args));
-        }
-    }
-    run
-};
-
-/// N2N runs the helper commands itself.
-pub(crate) fn start_helper(_host: &str) {}
-
-/// Whether `client` can resume session `id` in `cwd`. The records are on this machine, so N2N
-/// checks them itself. Hibernation, which needs a `launcher`, is not available: there is no
-/// `/proc` to find its idle foreground process.
-pub fn check_session(
-    _query: &Query,
-    _host: &str,
-    client: &str,
-    id: &str,
-    cwd: &str,
-    store_env: &[&str],
-    launcher: Option<u32>,
-) -> bool {
-    // Compare with the resolved directory, as the client records it.
-    let Ok(cwd) = std::fs::canonicalize(cwd) else {
-        return false;
-    };
-    let (Some(cwd), Some(home)) = (cwd.to_str(), std::env::var_os("HOME")) else {
-        return false;
-    };
-    launcher.is_none()
-        && cwd.starts_with('/')
-        && std::path::Path::new(cwd).is_dir()
-        && n2n_server::session::saved(
-            home.as_ref(),
-            client,
-            id,
-            cwd,
-            false,
-            &store_env.join(" "),
-            |key| std::env::var_os(key),
-        )
+    super::start_helper(LOCAL);
+    let script = format!(r#"exec {} "$@""#, super::helper_path());
+    command.args(["/bin/sh", "-c", &script, "sh"])
 }
 
 /// Read the regular file at `path` if it has at most `limit` bytes. The file is on this

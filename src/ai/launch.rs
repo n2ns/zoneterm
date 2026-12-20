@@ -117,7 +117,7 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
     let mut dirs = Vec::new();
     let mut clients = Vec::new();
     let mut guards = Vec::new();
-    let helper = crate::host::helper_command();
+    let helper = crate::host::helper_path();
 
     for agent in Agent::ALL {
         let adapter = agent.adapter();
@@ -177,8 +177,6 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
             "@ISOLATE_EXTENSIONS@",
             if policy.isolate_extensions { "1" } else { "0" },
         )
-        .replace("@HELPER_ARGS@", &helper[crate::host::helper_path().len()..])
-        .replace("@HELPER_PATH@", &crate::host::helper_path())
         .replace("@HELPER@", &helper)
         .replace("@ASSETS@", &assets.join("\n"))
         .replace("\r\n", "\n")
@@ -251,9 +249,8 @@ mod tests {
     #[test]
     fn the_monitor_and_hooks_run_the_helper() {
         let script = script(LaunchPolicy::default());
-        let helper = crate::host::helper_command();
-        let args = &helper[crate::host::helper_path().len()..];
-        assert!(script.contains(&format!("exec '%s'{args} event \\\"\\$@\\\"\\n")));
+        let helper = crate::host::helper_path();
+        assert!(script.contains("exec '%s' event \\\"\\$@\\\"\\n"));
         assert!(script.contains(&format!("{helper} monitor ")));
         for agent in Agent::ALL {
             let spec = agent.adapter().launch;
@@ -290,7 +287,7 @@ mod tests {
                     .launch
                     .wrapper
                     .replace("@AUTO@", if agent == selected { "1" } else { "0" })
-                    .replace("@HELPER@", &crate::host::helper_command())
+                    .replace("@HELPER@", &crate::host::helper_path())
                     .replace("@ISOLATE_EXTENSIONS@", "0")
                     .replace("\r\n", "\n");
                 assert_eq!(

@@ -1,20 +1,48 @@
 fn main() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        println!("cargo:rerun-if-changed=app.rc");
-        println!("cargo:rerun-if-changed=assets/n2n-terminal.ico");
-        embed_resource::compile("app.rc", embed_resource::NONE)
-            .manifest_required()
-            .expect("failed to embed the Windows application icon");
-        copy_conpty();
-        build_server();
+    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("windows") => {
+            println!("cargo:rerun-if-changed=app.rc");
+            println!("cargo:rerun-if-changed=assets/n2n-terminal.ico");
+            embed_resource::compile("app.rc", embed_resource::NONE)
+                .manifest_required()
+                .expect("failed to embed the Windows application icon");
+            copy_conpty();
+            build_linux_server();
+        }
+        // The Mac runs the server built for N2N's own target.
+        Ok("macos") => build_server(&std::env::var("TARGET").unwrap(), &[], ""),
+        _ => {}
     }
 }
 
-/// Build n2n-server for the WSL distribution and embed it. The static musl build needs no
-/// library from the distribution. Zig compiles its C code, SQLite, for Linux, and Rust's own
-/// lld links it on Windows.
-fn build_server() {
-    const TARGET: &str = "x86_64-unknown-linux-musl";
+/// Build n2n-server for the WSL distribution. The static musl build needs no library from the
+/// distribution. Zig compiles its C code, SQLite, for Linux, and Rust's own lld links it on
+/// Windows.
+fn build_linux_server() {
+    build_server(
+        "x86_64-unknown-linux-musl",
+        &[
+            ("CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER", "rust-lld"),
+            // cc passes Rust's target name, which Zig rejects. Without its defaults, Zig gets
+            // its own target name and these flags.
+            ("CRATE_CC_NO_DEFAULTS", "1"),
+            (
+                "CC_x86_64_unknown_linux_musl",
+                "zig cc -target x86_64-linux-musl",
+            ),
+            (
+                "CFLAGS_x86_64_unknown_linux_musl",
+                "-O2 -fPIC -ffunction-sections -fdata-sections",
+            ),
+            ("AR_x86_64_unknown_linux_musl", "zig ar"),
+        ],
+        " and Zig",
+    );
+}
+
+/// Build n2n-server for `target` with the environment `env`, and embed it. `needs` names what
+/// the build needs besides the target.
+fn build_server(target: &str, env: &[(&str, &str)], needs: &str) {
     println!("cargo:rerun-if-changed=server/Cargo.toml");
     println!("cargo:rerun-if-changed=server/src");
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
@@ -28,32 +56,20 @@ fn build_server() {
             "--package",
             "n2n-server",
             "--target",
-            TARGET,
+            target,
         ])
         .arg("--target-dir")
         .arg(&target_dir)
-        .env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER", "rust-lld")
-        // cc passes Rust's target name, which Zig rejects. Without its defaults, Zig gets
-        // its own target name and these flags.
-        .env("CRATE_CC_NO_DEFAULTS", "1")
-        .env(
-            "CC_x86_64_unknown_linux_musl",
-            "zig cc -target x86_64-linux-musl",
-        )
-        .env(
-            "CFLAGS_x86_64_unknown_linux_musl",
-            "-O2 -fPIC -ffunction-sections -fdata-sections",
-        )
-        .env("AR_x86_64_unknown_linux_musl", "zig ar")
+        .envs(env.iter().copied())
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTFLAGS")
         .status()
         .expect("failed to run cargo for n2n-server");
     assert!(
         status.success(),
-        "failed to build n2n-server; it needs `rustup target add {TARGET}` and Zig"
+        "failed to build n2n-server; it needs `rustup target add {target}`{needs}"
     );
-    let binary = target_dir.join(TARGET).join("release").join("n2n-server");
+    let binary = target_dir.join(target).join("release").join("n2n-server");
     let bytes = std::fs::read(&binary).expect("n2n-server binary missing");
     // The install directory is named after the content, so each build gets its own copy.
     let id = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
