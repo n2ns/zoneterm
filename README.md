@@ -132,7 +132,7 @@ Windows notifications are off by default. Enable **Settings → AI Agents → Wi
 
 ### Files and handoffs
 
-Explorer reads files on demand through n2n-server, a small Linux helper that N2N installs in `~/.n2n-server` in the distribution on first use and stops when it exits. It previews UTF-8 text and code up to 2 MiB, 50,000 lines and 8,192 bytes per line. PNG, JPEG, GIF and WebP previews show the first frame, up to 8 MiB and 4,096 pixels on each axis.
+Explorer reads files on demand through n2n-server, a small Linux helper that N2N installs in `~/.n2n-server` in the distribution on first use. It runs while N2N sends requests and stops after a minute without one, so it does not keep the distribution running. It previews UTF-8 text and code up to 2 MiB, 50,000 lines and 8,192 bytes per line. PNG, JPEG, GIF and WebP previews show the first frame, up to 8 MiB and 4,096 pixels on each axis.
 
 Line numbers are on by default for text, source code and formatted JSON. Use the numbered list button next to **Close Preview** or **Settings → Fonts → File preview → Show line numbers**. Both controls change the same saved preference. Rendered Markdown and images have no line numbers.
 

@@ -1,6 +1,6 @@
 //! n2n-server inside each distribution. N2N embeds the Linux binary, installs it in
-//! `~/.n2n-server/<id>` on first use and keeps one running per distribution, so requests read
-//! the distribution's files with Linux calls and need no tools from it.
+//! `~/.n2n-server/<id>` on first use and runs one per distribution while requests come, so
+//! they read the distribution's files with Linux calls and need no tools from it.
 // N2N treats statuses it does not name, such as UNAVAILABLE, as unavailable, and only the
 // server decodes requests.
 #[allow(dead_code)]
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::io::{self, Write};
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, mpsc};
+use std::sync::{Arc, LazyLock, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 const BINARY: &[u8] = include_bytes!(env!("N2N_SERVER"));
@@ -54,21 +54,22 @@ type Slot = Arc<Mutex<Option<Arc<Server>>>>;
 
 static SERVERS: LazyLock<Mutex<HashMap<String, Slot>>> = LazyLock::new(Default::default);
 
+/// A server with no request for this long stops, so it does not keep the distribution running.
+/// Launch shells run the installed binary themselves.
+const IDLE: Duration = Duration::from_secs(60);
+
 struct Server {
-    input: Mutex<ChildStdin>,
+    /// Closing the input stops the server.
+    input: Mutex<Option<ChildStdin>>,
     pending: Pending,
     next: AtomicU32,
     child: Mutex<Child>,
+    used: Mutex<Instant>,
 }
 
 impl Server {
     fn get(host: &str, query: &Query, deadline: Instant) -> io::Result<Arc<Self>> {
-        let slot = SERVERS
-            .lock()
-            .unwrap()
-            .entry(host.to_owned())
-            .or_default()
-            .clone();
+        let slot = slot_of(host);
         let mut slot = slot.lock().unwrap();
         if let Some(server) = slot.as_ref()
             && server.pending.lock().unwrap().is_some()
@@ -86,7 +87,38 @@ impl Server {
         };
         let server = Arc::new(server);
         *slot = Some(server.clone());
+        let (weak, slot) = (Arc::downgrade(&server), slot_of(host));
+        std::thread::Builder::new()
+            .name("n2n-server idle".into())
+            .spawn(move || Self::stop_when_idle(&weak, &slot))?;
         Ok(server)
+    }
+
+    /// Remove the server from its slot once it has exited or been idle for `IDLE`. Dropping
+    /// the last reference closes its input.
+    fn stop_when_idle(server: &Weak<Self>, slot: &Slot) {
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
+            let Some(server) = server.upgrade() else {
+                return;
+            };
+            let mut slot = slot.lock().unwrap();
+            if !slot.as_ref().is_some_and(|s| Arc::ptr_eq(s, &server)) {
+                return;
+            }
+            let done = server
+                .pending
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_none_or(|pending| {
+                    pending.is_empty() && server.used.lock().unwrap().elapsed() >= IDLE
+                });
+            if done {
+                *slot = None;
+                return;
+            }
+        }
     }
 
     /// The running server, or `None` if this build is not installed.
@@ -123,10 +155,11 @@ impl Server {
             .and_then(|_| wait(query, deadline, &ready));
         match started {
             Ok(Some(())) => Ok(Some(Self {
-                input: Mutex::new(input),
+                input: Mutex::new(Some(input)),
                 pending,
                 next: AtomicU32::new(1),
                 child: Mutex::new(child),
+                used: Mutex::new(Instant::now()),
             })),
             Ok(None) => match child.wait()?.code() {
                 Some(NOT_INSTALLED) => Ok(None),
@@ -147,6 +180,7 @@ impl Server {
         operation: u8,
         payload: &[u8],
     ) -> io::Result<Reply> {
+        *self.used.lock().unwrap() = Instant::now();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = mpsc::channel();
         self.pending
@@ -155,7 +189,13 @@ impl Server {
             .as_mut()
             .ok_or(io::ErrorKind::BrokenPipe)?
             .insert(id, sender);
-        let result = write_frame(&mut *self.input.lock().unwrap(), id, operation, payload)
+        let result = self
+            .input
+            .lock()
+            .unwrap()
+            .as_mut()
+            .ok_or_else(|| io::ErrorKind::BrokenPipe.into())
+            .and_then(|input| write_frame(input, id, operation, payload))
             .and_then(|()| wait(query, deadline, &receiver))
             .and_then(|reply| reply.ok_or_else(|| io::ErrorKind::BrokenPipe.into()));
         match &result {
@@ -168,6 +208,7 @@ impl Server {
             }
             Ok(_) => {}
         }
+        *self.used.lock().unwrap() = Instant::now();
         result
     }
 
@@ -179,10 +220,22 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        // A server that is still running exits at the end of its input, and its wsl.exe
+        // with it.
+        self.input.get_mut().unwrap().take();
         let child = self.child.get_mut().unwrap();
-        let _ = child.kill();
         let _ = child.wait();
     }
+}
+
+/// The slot of the server of one distribution.
+fn slot_of(host: &str) -> Slot {
+    SERVERS
+        .lock()
+        .unwrap()
+        .entry(host.to_owned())
+        .or_default()
+        .clone()
 }
 
 /// The next value, or `None` once the sender is gone. Fails when the query is cancelled or
@@ -463,5 +516,20 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    #[test]
+    #[ignore = "requires WSL and Ubuntu_26; waits for the server to go idle"]
+    fn an_idle_server_stops() {
+        assert!(matches!(hostname(), FileRead::Data(_)));
+        let running = || {
+            let pids = shell(r#"pgrep -x -f "$HOME/.n2n-server/$1/n2n-server" || true"#);
+            !pids.is_empty()
+        };
+        assert!(running());
+        std::thread::sleep(Duration::from_secs(60 + 10));
+        assert!(!running(), "an idle server keeps running");
+        assert!(matches!(hostname(), FileRead::Data(_)));
+        assert!(running());
     }
 }
