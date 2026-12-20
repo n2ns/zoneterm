@@ -362,7 +362,8 @@ pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRea
 
 /// Whether `client` can resume session `id` in `cwd` on the host, and with a
 /// `launcher`, whether that launcher's foreground process is the idle client. macOS has no
-/// `/proc` to find that process, so there a check with a launcher fails.
+/// `/proc` to find that process, so there a check with a launcher fails without asking the
+/// server.
 pub fn check_session(
     query: &Query,
     host: &str,
@@ -372,6 +373,9 @@ pub fn check_session(
     store_env: &[&str],
     launcher: Option<u32>,
 ) -> bool {
+    if cfg!(target_os = "macos") && launcher.is_some() {
+        return false;
+    }
     let store_env = store_env.join(" ");
     let check = SessionCheck {
         client,
@@ -603,6 +607,24 @@ mod local_tests {
             helper_path()
         ));
         assert!(report.starts_with(b"\x1b]7506;"), "{report:?}");
+    }
+
+    #[test]
+    #[ignore = "replaces ~/.n2n-server"]
+    fn a_check_with_a_launcher_fails_without_the_server() {
+        SERVERS.lock().unwrap().remove(LOCAL);
+        shell(r#"rm -rf "$HOME/.n2n-server""#);
+        assert!(!check_session(
+            &Query::default(),
+            LOCAL,
+            "claude",
+            "00000000-0000-0000-0000-000000000000",
+            "/tmp",
+            &[],
+            Some(1),
+        ));
+        assert!(!SERVERS.lock().unwrap().contains_key(LOCAL));
+        shell(r#"[ ! -e "$HOME/.n2n-server" ]"#);
     }
 
     #[test]
