@@ -6,3 +6,5 @@ super::registry::register! {
     Antigravity => agy,
     OpenCode => opencode,
 }
+
+pub(super) use claude::status::claude_continuing;

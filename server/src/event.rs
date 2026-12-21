@@ -3,6 +3,7 @@
 use crate::{monitor, proc};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 
 /// Perl's truth: missing, `null`, `false`, `0`, `""` and `"0"` are false.
@@ -47,7 +48,48 @@ fn first_line(text: &str) -> String {
 struct Event {
     status: String,
     preview: String,
+    correlation: String,
     extra: String,
+}
+
+// Hooks run in separate processes. Only opaque, session-scoped keys enter the
+// signed report. serde_json's default maps serialize keys in sorted order.
+fn correlation(data: &serde_json::Map<String, Value>, id: &str, status: &str) -> String {
+    fn digest(id: &str, value: impl serde::Serialize) -> Option<String> {
+        let mut hash = Sha256::new();
+        hash.update(id.as_bytes());
+        hash.update(serde_json::to_vec(&value).ok()?);
+        Some(STANDARD.encode(hash.finalize()))
+    }
+    let key = |field: &str| {
+        data.get(field)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| digest(id, s))
+            .unwrap_or_default()
+    };
+    let fingerprint = || {
+        let name = data.get("tool_name")?.as_str().filter(|s| !s.is_empty())?;
+        let input = data.get("tool_input")?.as_object()?;
+        digest(id, (name, input))
+    };
+    match status {
+        "running" | "clear" | "failed" => {
+            let prompt = key("prompt_id");
+            if prompt.is_empty() {
+                return String::new();
+            }
+            format!(";{prompt}")
+        }
+        "pre_tool" => format!(
+            ";{};{}",
+            key("tool_use_id"),
+            fingerprint().unwrap_or_default()
+        ),
+        "approval" => format!(";{}", fingerprint().unwrap_or_default()),
+        "post_tool" => format!(";{}", key("tool_use_id")),
+        _ => String::new(),
+    }
 }
 
 fn claude(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
@@ -55,8 +97,16 @@ fn claude(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
         return None;
     }
     let status = match data.get("hook_event_name").and_then(Value::as_str)? {
+        "SessionStart" if data.get("source").and_then(Value::as_str) == Some("compact") => {
+            "compact"
+        }
         "SessionStart" => "start",
-        "UserPromptSubmit" | "PostToolUse" => "running",
+        "SessionEnd" if !id.is_empty() => "end",
+        "UserPromptSubmit" => "running",
+        "PreToolUse" if !id.is_empty() => "pre_tool",
+        "PostToolUse" | "PostToolUseFailure" if !id.is_empty() => "post_tool",
+        "PostToolBatch" if !id.is_empty() => "batch",
+        "PermissionRequest" if !id.is_empty() => "approval",
         "PermissionRequest" => "waiting",
         "Stop" => "done",
         "StopFailure" => "failed",
@@ -66,7 +116,7 @@ fn claude(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
     // Only expose an explicit question, never arbitrary tool arguments or commands.
     let message = match status {
         "done" => plain(data.get("last_assistant_message")),
-        "waiting" if data.get("tool_name").and_then(Value::as_str) == Some("AskUserQuestion") => {
+        "approval" if data.get("tool_name").and_then(Value::as_str) == Some("AskUserQuestion") => {
             data.get("tool_input")
                 .and_then(|input| input.pointer("/questions/0/question"))
                 .and_then(Value::as_str)
@@ -82,6 +132,7 @@ fn claude(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
         .unwrap_or_default();
     Some(Event {
         status: status.into(),
+        correlation: correlation(data, id, status),
         preview,
         extra: String::new(),
     })
@@ -111,6 +162,7 @@ fn agy(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
     }
     Some(Event {
         status: status.into(),
+        correlation: String::new(),
         preview: String::new(),
         extra,
     })
@@ -244,9 +296,16 @@ fn announce(client: &str, id: &str, event: &Event) {
         return;
     };
     let tty_dev = out.metadata().map(|m| m.rdev() as i64).unwrap_or(-1);
-    let report = signed(client, id, event, tty_dev)
-        .unwrap_or_else(|| format!("\x1b]7502;{client};{};{id}\x07", event.status));
+    let report = signed(client, id, event, tty_dev).unwrap_or_else(|| unsigned(client, id, event));
     let _ = out.write_all(format!("{report}{}", event.extra).as_bytes());
+}
+
+fn unsigned(client: &str, id: &str, event: &Event) -> String {
+    let prompt = match (client, event.status.as_str()) {
+        ("claude", "running" | "clear" | "failed") => event.correlation.as_str(),
+        _ => "",
+    };
+    format!("\x1b]7502;{client};{};{id}{prompt}\x07", event.status)
 }
 
 /// Hooks can run in a separate process group. Only announce a foreground group found in this
@@ -275,8 +334,8 @@ fn signed(client: &str, id: &str, event: &Event, tty_dev: i64) -> Option<String>
             return None;
         }
         let body = format!(
-            "source:{client}:{}:{}:{id}{}",
-            stat.group, event.status, event.preview
+            "source:{client}:{}:{}:{id}{}{}",
+            stat.group, event.status, event.correlation, event.preview
         );
         return Some(format!("\x1b]7506;{}\x07", monitor::sign(&body, key)));
     }
@@ -300,15 +359,80 @@ mod tests {
             "tool_input": {"questions": [{"question": "继续？\nsecond"}], "command": "private"}
         }));
         let event = claude(&prompt, "abc").unwrap();
-        assert_eq!(event.status, "waiting");
+        assert_eq!(event.status, "approval");
         assert_eq!(event.preview, format!(";{}", STANDARD.encode("继续？")));
         assert_eq!(claude(&prompt, "").unwrap().preview, "");
+        assert_eq!(claude(&prompt, "").unwrap().correlation, "");
         prompt.insert("tool_name".into(), json!("Bash"));
         assert_eq!(claude(&prompt, "abc").unwrap().preview, "");
     }
 
     #[test]
+    fn claude_prompt_keys_and_compaction_are_distinct_from_starts() {
+        let report = |event: &str, prompt: &str| {
+            let input = map(json!({"hook_event_name":event, "prompt_id":prompt}));
+            let event = claude(&input, "session").unwrap();
+            assert!(
+                unsigned("claude", "session", &event)
+                    .ends_with(&format!(";session{}\x07", event.correlation))
+            );
+            event.correlation
+        };
+        let key = report("UserPromptSubmit", "private;prompt");
+        assert!(key.starts_with(';'));
+        assert!(!key.contains("private"));
+        assert_ne!(key, report("UserPromptSubmit", "new"));
+        for event in ["Interrupt", "StopFailure"] {
+            assert_eq!(report(event, "private;prompt"), key);
+            assert_eq!(report(event, ""), "");
+        }
+        let start = map(json!({"hook_event_name":"SessionStart", "source":"compact"}));
+        assert_eq!(claude(&start, "session").unwrap().status, "compact");
+    }
+
+    #[test]
+    fn claude_tool_keys_match_without_disclosing_arguments() {
+        let mut data = map(
+            json!({"tool_name":"Bash","tool_input":{"command":"private command","timeout":5},"tool_use_id":"private-id"}),
+        );
+        let keys = correlation(&data, "abc", "pre_tool");
+        assert!(!keys.contains("private"));
+        let (id, input) = keys[1..].split_once(';').unwrap();
+        assert!(!id.is_empty() && !input.is_empty());
+        assert_eq!(correlation(&data, "abc", "post_tool"), format!(";{id}"));
+        data.remove("tool_use_id");
+        data.insert(
+            "tool_input".into(),
+            json!({"timeout":5,"command":"private command"}),
+        );
+        data.insert("hook_event_name".into(), json!("PermissionRequest"));
+        assert_eq!(
+            claude(&data, "abc").unwrap().correlation,
+            format!(";{input}")
+        );
+        data.insert("tool_input".into(), json!({"command":"other"}));
+        assert_ne!(
+            claude(&data, "abc").unwrap().correlation,
+            format!(";{input}")
+        );
+        data.insert("hook_event_name".into(), json!("PostToolUseFailure"));
+        assert_eq!(claude(&data, "abc").unwrap().status, "post_tool");
+        data.insert("hook_event_name".into(), json!("PostToolBatch"));
+        assert_eq!(claude(&data, "abc").unwrap().status, "batch");
+    }
+
+    #[test]
     fn claude_events_and_previews() {
+        let end = map(json!({"hook_event_name": "SessionEnd"}));
+        assert_eq!(claude(&end, "abc").unwrap().status, "end");
+        assert!(claude(&end, "").is_none());
+        let child = map(json!({"hook_event_name": "SessionEnd", "agent_id": "sub"}));
+        assert!(claude(&child, "abc").is_none());
+        for (hook, status) in [("PreToolUse", "pre_tool"), ("PostToolUse", "post_tool")] {
+            let tool = map(json!({"hook_event_name": hook}));
+            assert_eq!(claude(&tool, "abc").unwrap().status, status);
+            assert!(claude(&tool, "").is_none());
+        }
         let done = map(json!({
             "hook_event_name": "Stop",
             "last_assistant_message": "第一行\nsecond"

@@ -49,7 +49,10 @@ impl Binding {
         &self,
         activity: &Activity,
     ) -> Option<(Agent, Option<crate::SessionId>)> {
-        let thread = activity.signed_id().filter(|_| !self.has_pending_source());
+        let thread = activity
+            .signed_id()
+            .or(activity.ended_session.as_ref())
+            .filter(|_| !self.has_pending_source());
         Some((activity.agent()?, thread.cloned()))
     }
 
@@ -77,6 +80,30 @@ impl Binding {
                 activity.unsigned_event(name, event, data)
             }
         } else if let Some(signal) = self.monitor(payload) {
+            // Late tool and exit hooks cannot establish or replace an owner.
+            if let Monitor::Source(
+                Agent::Claude,
+                group,
+                Some((event @ ("end" | "pre_tool" | "approval" | "post_tool" | "batch"), id)),
+            ) = signal
+            {
+                if activity.claude_update(group, event, id) {
+                    return Change {
+                        switched: event == "end",
+                        notify: true,
+                        effect: if event == "end" {
+                            Effect::ClearTitle
+                        } else {
+                            Effect::None
+                        },
+                        ..Change::default()
+                    };
+                }
+                if let Some(candidate) = &mut self.early {
+                    candidate.claude_update(group, event, id);
+                }
+                return Change::default();
+            }
             if matches!(signal, Monitor::Foreground(None, _) | Monitor::Exit(_)) {
                 ended = self.exit_target(activity).or(self.awaiting_exit.take());
             } else if !matches!(signal, Monitor::Cwd(_)) {

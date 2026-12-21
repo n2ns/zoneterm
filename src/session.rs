@@ -543,7 +543,9 @@ impl Session {
         let retry = {
             let mut state = self.proxy.state.lock();
             let retry = std::mem::take(&mut state.retry_grid);
-            if !state.replies.ready() && (state.activity.agent().is_none() || !state.update.output)
+            if !state.replies.ready()
+                && !state.activity.check_stop()
+                && (state.activity.agent().is_none() || !state.update.output)
             {
                 return Some(state.take());
             }
@@ -777,6 +779,227 @@ mod tests {
         let ended = proxy.state.lock().take().ended.unwrap();
         assert_eq!(ended.agent, Agent::Claude);
         assert!(ended.thread.is_none());
+    }
+
+    #[test]
+    fn claude_session_end_only_clears_the_matching_signed_owner() {
+        let session = Session::dormant();
+        let proxy = &session.proxy;
+        proxy.state.lock().binding = Binding::new(KEY.into());
+        let send = |body: &str| proxy.private_osc(monitor(body).as_bytes());
+        let id = test_id(42);
+        let other = test_id(43);
+        send("fg:claude:42");
+        send(&format!("source:claude:42:start:{id}"));
+        send(&format!("source:claude:42:waiting:{id};WA=="));
+        send(&format!("source:claude:43:end:{id}"));
+        send(&format!("source:claude:42:end:{other}"));
+        send("source:claude:42:end:");
+        proxy.private_osc(format!("7502;claude;end;{id}").as_bytes());
+        let update = proxy.state.lock().take();
+        assert_eq!(update.thread.as_ref(), Some(&id));
+        assert_eq!(update.status, Status::Waiting);
+        assert_eq!(update.reply_preview.as_deref(), Some("X"));
+        send(&format!("source:claude:42:end:{id}"));
+        send(&format!("source:claude:42:done:{id}"));
+        let update = proxy.state.lock().take();
+        assert!(update.thread.is_none() && update.reply_preview.is_none());
+        assert_eq!(update.status, Status::Idle);
+        assert!(update.ended.is_none());
+        send("fg:");
+        assert_eq!(proxy.state.lock().take().ended.unwrap().thread, Some(id));
+    }
+
+    #[test]
+    fn claude_session_end_does_not_replace_a_pending_or_new_session() {
+        let session = Session::dormant();
+        let proxy = &session.proxy;
+        proxy.state.lock().binding = Binding::new(KEY.into());
+        let send = |body: &str| proxy.private_osc(monitor(body).as_bytes());
+        let id = test_id(42);
+        let next = test_id(43);
+        send(&format!("source:claude:42:start:{id}"));
+        send(&format!("source:claude:41:end:{id}"));
+        send("fg:claude:42");
+        assert_eq!(proxy.state.lock().take().thread.as_ref(), Some(&id));
+        send(&format!("source:claude:42:end:{id}"));
+        send(&format!("source:claude:42:start:{next}"));
+        send(&format!("source:claude:42:running:{next}"));
+        send(&format!("source:claude:42:pre_tool:{id}"));
+        send(&format!("source:claude:42:post_tool:{id}"));
+        send(&format!("source:claude:42:end:{id}"));
+        let update = proxy.state.lock().take();
+        assert_eq!(update.thread.as_ref(), Some(&next));
+        assert_eq!(update.status, Status::Running);
+        send(&format!("source:claude:42:end:{next}"));
+        assert!(proxy.state.lock().take().thread.is_none());
+        send("exit:0");
+        assert_eq!(proxy.state.lock().take().ended.unwrap().thread, Some(next));
+    }
+
+    #[test]
+    fn claude_unsigned_interrupts_check_the_prompt_without_claiming_ownership() {
+        for (event, expected) in [("clear", Status::Idle), ("failed", Status::Failed)] {
+            for signed in [false, true] {
+                let session = Session::dormant();
+                let proxy = &session.proxy;
+                proxy.state.lock().binding = Binding::new(KEY.into());
+                let id = test_id(52);
+                proxy.private_osc(monitor("fg:claude:42").as_bytes());
+                let current = "A".repeat(43) + "=";
+                let old = "B".repeat(42) + "A=";
+                let unsigned = |event: &str, detail: &str| {
+                    proxy.private_osc(format!("7502;claude;{event};{id}{detail}").as_bytes());
+                    proxy.state.lock().take()
+                };
+                if signed {
+                    proxy.private_osc(
+                        monitor(&format!("source:claude:42:running:{id};{current}")).as_bytes(),
+                    );
+                    proxy.private_osc(
+                        monitor(&format!("source:claude:42:approval:{id};key;WA==")).as_bytes(),
+                    );
+                } else {
+                    unsigned("running", &format!(";{current}"));
+                    unsigned("approval", "");
+                }
+                proxy.private_osc(format!("7502;claude;{event};;{old}").as_bytes());
+                assert_eq!(proxy.state.lock().take().status, Status::Waiting);
+                for key in [&old[..], "bad", "extra;data"] {
+                    let update = unsigned(event, &format!(";{key}"));
+                    assert_eq!(update.status, Status::Waiting);
+                    assert_eq!(update.thread.is_some(), signed);
+                }
+                assert_eq!(unsigned(event, &format!(";{current}")).status, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn claude_compaction_preserves_the_current_prompt_and_approval() {
+        for (event, expected) in [("clear", Status::Idle), ("failed", Status::Failed)] {
+            let session = Session::dormant();
+            let proxy = &session.proxy;
+            proxy.state.lock().binding = Binding::new(KEY.into());
+            let id = test_id(50);
+            let other = test_id(51);
+            proxy.private_osc(monitor("fg:claude:42").as_bytes());
+            let send = |event: &str, data: &str| {
+                let body = format!("source:claude:42:{event}:{id}{data}");
+                proxy.private_osc(monitor(&body).as_bytes());
+                proxy.state.lock().take()
+            };
+            assert_eq!(send("compact", "").thread.as_ref(), Some(&id));
+            for prompt in [";a", ";b", ";c"] {
+                assert_eq!(send("running", prompt).status, Status::Running);
+            }
+            assert_eq!(send("compact", "").status, Status::Running);
+            send("pre_tool", ";call;key");
+            send("approval", ";key;WA==");
+            for update in [send("compact", ""), send(event, ";a"), send(event, ";b")] {
+                assert_eq!(update.status, Status::Waiting);
+                assert_eq!(update.reply_preview.as_deref(), Some("X"));
+            }
+            assert_eq!(send("post_tool", ";call").status, Status::Running);
+            send("approval", ";new");
+            assert_eq!(send(event, ";c").status, expected);
+            send("running", ";d");
+            assert_eq!(send(event, "").status, expected);
+            send("running", ";e");
+            send("running", "");
+            assert_eq!(send(event, ";f").status, expected);
+            send("running", ";g");
+            assert_eq!(send("start", "").status, Status::Idle);
+            assert_eq!(send(event, ";h").status, expected);
+            send("running", ";i");
+            proxy.private_osc(monitor(&format!("source:claude:42:compact:{other}")).as_bytes());
+            let switched = proxy.state.lock().take();
+            assert_eq!(switched.thread.as_ref(), Some(&other));
+            assert_eq!(switched.status, Status::Idle);
+        }
+    }
+
+    #[test]
+    fn claude_parallel_approvals_track_calls_until_the_batch_ends() {
+        let session = Session::dormant();
+        let proxy = &session.proxy;
+        proxy.state.lock().binding = Binding::new(KEY.into());
+        let id = test_id(44);
+        proxy.private_osc(monitor("fg:claude:42").as_bytes());
+        let send = |event: &str, data: &str| {
+            let body = format!("source:claude:42:{event}:{id}{data}");
+            proxy.private_osc(monitor(&body).as_bytes());
+            proxy.state.lock().take()
+        };
+        send("start", "");
+        send("pre_tool", ";a;shell-one");
+        send("pre_tool", ";b;shell-two");
+        send("pre_tool", ";c;shell-three");
+        send("approval", ";shell-one;WA==");
+        send("approval", ";shell-two;WQ==");
+        proxy.private_osc(format!("7502;claude;post_tool;{id}").as_bytes());
+        assert_eq!(proxy.state.lock().take().status, Status::Waiting);
+        let pending = send("post_tool", ";c");
+        assert_eq!(pending.status, Status::Waiting);
+        assert_eq!(pending.reply_preview.as_deref(), Some("X"));
+        let remaining = send("post_tool", ";a");
+        assert_eq!(remaining.status, Status::Waiting);
+        assert_eq!(remaining.reply_preview.as_deref(), Some("Y"));
+        assert_eq!(send("post_tool", ";b").status, Status::Running);
+        send("batch", "");
+
+        send("pre_tool", ";d;identical");
+        send("approval", ";identical");
+        send("pre_tool", ";e;identical");
+        assert_eq!(send("post_tool", ";e").status, Status::Waiting);
+        assert_eq!(send("post_tool", ";d").status, Status::Waiting);
+        assert_eq!(send("batch", "").status, Status::Running);
+        send("pre_tool", ";a;duplicate");
+        send("approval", ";duplicate");
+        send("approval", ";duplicate");
+        assert_eq!(send("post_tool", ";a").status, Status::Waiting);
+        assert_eq!(send("batch", "").status, Status::Running);
+        send("pre_tool", ";g;reused");
+        send("post_tool", ";g");
+        send("pre_tool", ";h;reused");
+        send("approval", ";reused");
+        assert_eq!(send("post_tool", ";h").status, Status::Running);
+        send("approval", ";unknown");
+        assert_eq!(send("post_tool", ";unknown").status, Status::Waiting);
+        send("clear", "");
+        assert_eq!(send("pre_tool", ";f;identical").status, Status::Running);
+        send("approval", ";identical");
+        send("done", ";Wg==");
+        assert_eq!(send("post_tool", ";f").status, Status::Done);
+        assert_eq!(send("batch", "").reply_preview.as_deref(), Some("Z"));
+    }
+
+    #[test]
+    fn claude_tool_reports_cannot_switch_sessions_or_preempt_a_question() {
+        let session = Session::dormant();
+        let proxy = &session.proxy;
+        proxy.state.lock().binding = Binding::new(KEY.into());
+        let send = |body: &str| proxy.private_osc(monitor(body).as_bytes());
+        let id = test_id(42);
+        let other = test_id(43);
+        send("fg:claude:42");
+        send(&format!("source:claude:42:pre_tool:{id}"));
+        assert!(proxy.state.lock().take().thread.is_none());
+        send(&format!("source:claude:42:start:{id}"));
+        send(&format!("source:claude:42:pre_tool:{id}"));
+        assert_eq!(proxy.state.lock().take().status, Status::Running);
+        send(&format!("source:claude:42:waiting:{id};WA=="));
+        send(&format!("source:claude:42:pre_tool:{id}"));
+        send(&format!("source:claude:42:post_tool:{other}"));
+        send(&format!("source:claude:41:post_tool:{id}"));
+        let update = proxy.state.lock().take();
+        assert_eq!(update.thread.as_ref(), Some(&id));
+        assert_eq!(update.status, Status::Waiting);
+        assert_eq!(update.reply_preview.as_deref(), Some("X"));
+        send(&format!("source:claude:42:post_tool:{id}"));
+        let update = proxy.state.lock().take();
+        assert_eq!(update.status, Status::Running);
+        assert!(update.reply_preview.is_none());
     }
 
     #[test]
@@ -1136,6 +1359,38 @@ mod tests {
         let third = proxy.state.lock().take();
         assert_eq!(third.thread, Some(next));
         assert_eq!(third.status, Status::Running);
+    }
+
+    #[test]
+    fn claude_stop_checks_the_live_footer_even_before_wakeup() {
+        let (session, _rx) = Session::pending(WindowSize {
+            num_cols: 80,
+            num_lines: 4,
+            cell_width: 8,
+            cell_height: 16,
+        });
+        let proxy = &session.proxy;
+        proxy.state.lock().binding = Binding::new(KEY.into());
+        let send = |body: &str| proxy.private_osc(monitor(body).as_bytes());
+        let id = test_id(42);
+        send("fg:claude:42");
+        send(&format!("source:claude:42:running:{id}"));
+        let mut parser: alacritty_terminal::vte::ansi::Processor =
+            alacritty_terminal::vte::ansi::Processor::new();
+        parser.advance(
+            &mut *session.term.lock(),
+            "❯ \r\n  esc to interrupt".as_bytes(),
+        );
+        send(&format!("source:claude:42:done:{id};WA=="));
+        let update = session.take_update(&crate::colors::DARK).unwrap();
+        assert!(!update.output);
+        assert_eq!(update.status, Status::Running);
+        assert!(update.reply_preview.is_none());
+        parser.advance(&mut *session.term.lock(), b"\r\x1b[2K? for shortcuts");
+        proxy.send_event(Event::Wakeup);
+        let update = session.take_update(&crate::colors::DARK).unwrap();
+        assert_eq!(update.status, Status::Done);
+        assert_eq!(update.reply_preview.as_deref(), Some("X"));
     }
 
     #[test]

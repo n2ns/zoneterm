@@ -1,3 +1,4 @@
+mod approvals;
 mod title;
 
 use super::status::{Clear, Source, Turn};
@@ -49,6 +50,8 @@ pub struct Activity {
     draft_enter: bool,
     native: Option<Status>,
     session_id: Option<RuntimeId>,
+    // SessionEnd can precede shell exit or an in-process switch to another session.
+    pub(super) ended_session: Option<SessionId>,
     // Signed by the adapter for this PTY and foreground group.
     signed: bool,
     // An unsigned report named a conversation that is not tracked. The client may
@@ -56,6 +59,8 @@ pub struct Activity {
     unverified: bool,
     pub conversation_title: Option<Arc<str>>,
     reply_preview: Option<(Status, Arc<str>)>,
+    approvals: approvals::Batch,
+    claude_prompt: Option<String>,
 }
 
 impl Activity {
@@ -86,10 +91,65 @@ impl Activity {
         self.thread().filter(|_| self.signed)
     }
 
+    // A delayed interrupt must not discard another turn's pending approval.
+    fn claude_turn(&mut self, event: &str, id: &str, prompt: &str) -> bool {
+        if matches!(event, "start" | "running") {
+            self.claude_prompt = (!prompt.is_empty()).then(|| prompt.to_owned());
+            self.approvals = Default::default();
+        } else if matches!(event, "done" | "failed" | "clear")
+            && (id.is_empty() || self.session_id().is_none_or(|active| active == id))
+        {
+            if !prompt.is_empty() && self.claude_prompt.as_deref().is_some_and(|p| p != prompt) {
+                return false;
+            }
+            self.approvals = Default::default();
+        }
+        true
+    }
+
     /// Unsigned reports arrive in terminal output, where any program can print them.
     /// Like Orca's terminal status, they may report status but never set a conversation.
     /// A switch they report still ends the tracked one, which is no longer verified.
     pub(super) fn unsigned_event(&mut self, name: &str, event: &str, id: &str) -> bool {
+        if name == "claude" && (event == "end" || self.ended_session.is_some()) {
+            return false;
+        }
+        let id = if name == "claude" && event != "title" {
+            let (id, prompt) = id.split_once(';').unwrap_or((id, ""));
+            if !self.claude_turn(event, id, prompt) {
+                return false;
+            }
+            id
+        } else {
+            id
+        };
+        // Unsigned hooks have no call keys. Keep an approval until the batch ends.
+        let event = if name == "claude" && matches!(event, "post_tool" | "approval" | "batch") {
+            if self.agent != Some(Agent::Claude)
+                || self.session_id().is_some_and(|active| active != id)
+            {
+                return false;
+            }
+            match event {
+                "approval" => {
+                    self.approvals.unverified = Some(id.to_owned());
+                    "waiting"
+                }
+                "batch" if self.approvals.unverified.as_deref() == Some(id) => {
+                    self.approvals.unverified = None;
+                    if self.approvals.waiting() {
+                        return false;
+                    }
+                    "running"
+                }
+                "post_tool" if self.status == Status::Waiting && !self.approvals.waiting() => {
+                    "running"
+                }
+                _ => return false,
+            }
+        } else {
+            event
+        };
         if event == "title" {
             // A title applies only to the conversation already tracked.
             return self.native_event(name, event, id);
@@ -118,7 +178,88 @@ impl Activity {
         true
     }
 
+    pub(super) fn claude_update(&mut self, group: u32, event: &str, id: &str) -> bool {
+        let (id, detail) = id.split_once(';').unwrap_or((id, ""));
+        if !self.owns_group(Agent::Claude, group)
+            || self.signed_id().map(SessionId::as_str) != Some(id)
+        {
+            return false;
+        }
+        if event != "end" {
+            match event {
+                "pre_tool" => self.approvals.start(detail),
+                "approval" => {
+                    let (key, preview) = detail.split_once(';').unwrap_or((detail, ""));
+                    self.approvals.request(
+                        key,
+                        title::display_text(preview)
+                            .filter(|text| !text.is_empty())
+                            .map(Into::into),
+                    );
+                }
+                "post_tool" => {
+                    self.approvals.finish(detail);
+                    if self.status != Status::Waiting {
+                        return false;
+                    }
+                }
+                "batch" => {
+                    let waiting = self.approvals.waiting();
+                    self.approvals = Default::default();
+                    if !waiting {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+            if self.approvals.waiting() {
+                self.native_event("claude", "waiting", id);
+                self.reply_preview = self.approvals.preview().map(|text| (Status::Waiting, text));
+                return true;
+            }
+            if event == "pre_tool" && self.status == Status::Waiting {
+                return false;
+            }
+            return self.native_event("claude", "running", id);
+        }
+        *self = Self {
+            agent: self.agent,
+            process_group: self.process_group,
+            ended_session: self.signed_id().cloned(),
+            native: Some(Status::Idle),
+            ..Self::default()
+        };
+        true
+    }
+
     pub(super) fn signed_event(&mut self, agent: Agent, event: &str, id: &str) {
+        let event = if agent == Agent::Claude && event == "compact" {
+            // The binding already selected the reporting process group.
+            if self
+                .signed_id()
+                .or(self.ended_session.as_ref())
+                .map(SessionId::as_str)
+                == Some(id)
+            {
+                return;
+            }
+            "start"
+        } else {
+            event
+        };
+        let (id, prompt) =
+            if agent == Agent::Claude && matches!(event, "running" | "failed" | "clear") {
+                id.split_once(';').unwrap_or((id, ""))
+            } else {
+                (id, "")
+            };
+        if let Some(ended) = &self.ended_session {
+            if id.is_empty() || !(event == "start" || (event == "running" && ended.as_str() != id))
+            {
+                return;
+            }
+            self.ended_session = None;
+        }
         // Only signed completions and Claude questions can carry an excerpt. The
         // text must never be interpreted as a session ID or a terminal title.
         let (id, preview) = if event == "done" || (agent == Agent::Claude && event == "waiting") {
@@ -153,6 +294,9 @@ impl Activity {
                 self.draft_input = false;
             }
             self.draft_enter = false;
+        }
+        if agent == Agent::Claude && !self.claude_turn(event, id, prompt) {
+            return;
         }
         self.native_event(agent.command(), event, id);
         // A late completion from a different conversation cannot change ownership.
@@ -418,6 +562,7 @@ impl Activity {
         // A draft can arrive while the previous turn is still running, including a bracketed paste.
         self.draft_input = self.agent.is_some() && !matches!(bytes, b"\r" | b"\x03");
         if self.agent.is_none() || bytes == b"\x03" {
+            self.approvals = Default::default();
             self.reply_preview = None;
             self.approval_cleared = false;
             self.native = None;
@@ -454,8 +599,19 @@ impl Activity {
         old != self.status
     }
 
+    pub(crate) fn check_stop(&self) -> bool {
+        self.agent == Some(Agent::Claude) && self.native == Some(Status::Done)
+    }
+
     pub fn status(&mut self, grid: &Grid<Cell>) -> Status {
-        if let Some(agent) = self.agent
+        if self.check_stop() {
+            // Keep the signed completion and preview pending until Claude stops.
+            self.status = if super::adapters::claude_continuing(grid) {
+                Status::Running
+            } else {
+                Status::Done
+            };
+        } else if let Some(agent) = self.agent
             && self.native.is_none()
         {
             let footer = agent.footer(grid);
@@ -869,6 +1025,33 @@ mod tests {
     }
 
     #[test]
+    fn claude_stop_can_continue_without_a_new_submit() {
+        let id = uuid::Uuid::from_u128(5).to_string();
+        let mut a = Activity::default();
+        a.foreground(Some(Agent::Claude));
+        a.signed_event(Agent::Claude, "running", &id);
+        a.signed_event(Agent::Claude, "done", &format!("{id};WA=="));
+        let busy = screen(&[
+            "✻ Thinking…",
+            "❯ ",
+            "bypass permissions on · esc to interrupt",
+        ]);
+        assert_eq!(a.status(&busy), Status::Running);
+        assert!(a.reply_preview().is_none());
+        assert!(!a.completed(Agent::Claude, a.thread().unwrap()));
+        a.signed_event(Agent::Claude, "done", &format!("{id};WQ=="));
+        assert_eq!(a.status(&busy), Status::Running);
+        let idle = screen(&["esc to interrupt", "❯ ", "? for shortcuts"]);
+        assert_eq!(a.status(&idle), Status::Done);
+        assert_eq!(a.reply_preview().as_deref(), Some("Y"));
+        assert!(a.completed(Agent::Claude, a.thread().unwrap()));
+        a.signed_event(Agent::Claude, "waiting", &id);
+        assert_eq!(a.status(&busy), Status::Waiting);
+        a.signed_event(Agent::Claude, "failed", &id);
+        assert_eq!(a.status(&busy), Status::Failed);
+    }
+
+    #[test]
     fn claude_footer_still_shows_a_turn_whose_submit_hook_was_lost() {
         let id = uuid::Uuid::from_u128(5).to_string();
         let prompt = screen(&["❯ ", "? for shortcuts"]);
@@ -886,6 +1069,45 @@ mod tests {
         assert_eq!(a.status(&busy), Status::Running);
         a.native_event("claude", "done", &id);
         assert_eq!(a.status(&prompt), Status::Done);
+    }
+
+    #[test]
+    fn unsigned_claude_approval_waits_for_its_batch() {
+        use crate::ai::identity::Binding;
+        let mut binding = Binding::new("this-pty".into());
+        let mut a = Activity::default();
+        a.foreground(Some(Agent::Claude));
+        binding.dispatch(&mut a, b"7502;claude;approval;one");
+        binding.dispatch(&mut a, b"7502;claude;post_tool;one");
+        binding.dispatch(&mut a, b"7502;claude;batch;two");
+        assert_eq!(a.current(), Status::Waiting);
+        binding.dispatch(&mut a, b"7502;claude;batch;one");
+        assert_eq!((a.current(), a.session_id()), (Status::Running, None));
+        binding.dispatch(&mut a, b"7502;claude;approval;one");
+        binding.dispatch(&mut a, b"7502;claude;done;one");
+        binding.dispatch(&mut a, b"7502;claude;batch;one");
+        assert_eq!(a.current(), Status::Done);
+    }
+
+    #[test]
+    fn unsigned_claude_tool_result_clears_waiting_without_switching_sessions() {
+        use crate::ai::identity::Binding;
+        let mut binding = Binding::new("this-pty".into());
+        let mut a = Activity::default();
+        a.foreground(Some(Agent::Claude));
+        binding.dispatch(&mut a, b"7502;claude;waiting;one");
+        assert_eq!(a.current(), Status::Waiting);
+        binding.dispatch(&mut a, b"7502;claude;post_tool;one");
+        assert_eq!((a.current(), a.session_id()), (Status::Running, None));
+
+        let id = uuid::Uuid::from_u128(1).to_string();
+        a.signed_event(Agent::Claude, "start", &id);
+        a.signed_event(Agent::Claude, "waiting", &id);
+        binding.dispatch(&mut a, b"7502;claude;post_tool;other");
+        assert_eq!(a.current(), Status::Waiting);
+        binding.dispatch(&mut a, format!("7502;claude;post_tool;{id}").as_bytes());
+        assert_eq!(a.current(), Status::Running);
+        assert_eq!(a.signed_id().map(SessionId::as_str), Some(id.as_str()));
     }
 
     #[test]

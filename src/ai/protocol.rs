@@ -67,7 +67,7 @@ pub(crate) fn decode(payload: &[u8]) -> Option<(&str, &str, &str)> {
         return (spec.title_events && spec.source == Source::Extension)
             .then_some((agent, "title", data));
     }
-    let mut fields = std::str::from_utf8(payload).ok()?.split(';');
+    let mut fields = std::str::from_utf8(payload).ok()?.splitn(4, ';');
     match (fields.next()?, fields.next()?) {
         ("633", "C") if fields.next().is_none() => Some(("shell", "running", "")),
         ("633", "D")
@@ -80,8 +80,24 @@ pub(crate) fn decode(payload: &[u8]) -> Option<(&str, &str, &str)> {
             if Agent::from_command(agent)?.adapter().status.source == Source::Extension =>
         {
             let event = fields.next()?;
-            let id = fields.next()?;
-            if !matches!(
+            let data = fields.next()?;
+            let id = if let Some((id, key)) = data.split_once(';') {
+                use base64::{Engine as _, engine::general_purpose::STANDARD};
+                if agent != "claude"
+                    || !matches!(event, "running" | "failed" | "clear")
+                    || key.len() != 44
+                    || STANDARD.decode(key).ok()?.len() != 32
+                {
+                    return None;
+                }
+                id
+            } else {
+                data
+            };
+            let tool_result = agent == "claude"
+                && matches!(event, "post_tool" | "approval" | "batch")
+                && !id.is_empty();
+            let standard = matches!(
                 event,
                 "start"
                     | "running"
@@ -92,7 +108,8 @@ pub(crate) fn decode(payload: &[u8]) -> Option<(&str, &str, &str)> {
                     | "clear"
                     | "end"
                     | "id"
-            ) || fields.next().is_some()
+            );
+            if !(standard || tool_result)
                 || id.len() > 128
                 || !id
                     .bytes()
@@ -100,7 +117,7 @@ pub(crate) fn decode(payload: &[u8]) -> Option<(&str, &str, &str)> {
             {
                 return None;
             }
-            Some((agent, event, id))
+            Some((agent, event, data))
         }
         _ => None,
     }
