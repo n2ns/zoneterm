@@ -55,7 +55,7 @@ pub struct Activity {
     // show it, so no other one is bound until a signed switch.
     unverified: bool,
     pub conversation_title: Option<Arc<str>>,
-    pub(crate) reply_preview: Option<Arc<str>>,
+    reply_preview: Option<(Status, Arc<str>)>,
 }
 
 impl Activity {
@@ -119,9 +119,9 @@ impl Activity {
     }
 
     pub(super) fn signed_event(&mut self, agent: Agent, event: &str, id: &str) {
-        // Only signed completions can carry a bounded assistant excerpt. The
+        // Only signed completions and Claude questions can carry an excerpt. The
         // text must never be interpreted as a session ID or a terminal title.
-        let (id, preview) = if event == "done" {
+        let (id, preview) = if event == "done" || (agent == Agent::Claude && event == "waiting") {
             id.split_once(';')
                 .map_or((id, None), |(id, text)| (id, Some(text)))
         } else {
@@ -163,7 +163,7 @@ impl Activity {
             {
                 self.reply_preview = title::display_text(encoded)
                     .filter(|text| !text.is_empty())
-                    .map(Into::into);
+                    .map(|text| (self.status, text.into()));
             }
         }
     }
@@ -174,6 +174,11 @@ impl Activity {
 
     pub fn current(&self) -> Status {
         self.status
+    }
+
+    pub(crate) fn reply_preview(&self) -> Option<Arc<str>> {
+        let (status, text) = self.reply_preview.as_ref()?;
+        (*status == self.status).then(|| text.clone())
     }
 
     pub fn completed(&self, agent: Agent, id: &SessionId) -> bool {
@@ -227,7 +232,11 @@ impl Activity {
             self.conversation_title = None;
         }
         let old = self.status;
-        if matches!(event, "start" | "running" | "done" | "failed" | "clear") {
+        if matches!(
+            event,
+            "start" | "running" | "waiting" | "done" | "failed" | "clear"
+        ) || (event == "idle" && old == Status::Waiting)
+        {
             self.reply_preview = None;
         }
         let next = match event {
@@ -791,6 +800,30 @@ mod tests {
                 assert!(!a.submitted && a.draft_input);
             }
         }
+    }
+
+    #[test]
+    fn claude_question_stays_with_its_signed_wait() {
+        let mut a = Activity::default();
+        let id = uuid::Uuid::from_u128(5).to_string();
+        let other = uuid::Uuid::from_u128(6).to_string();
+        a.foreground(Some(Agent::Claude));
+        a.signed_event(Agent::Claude, "start", &id);
+        a.signed_event(Agent::Claude, "waiting", &format!("{id};5Lit5paH"));
+        assert_eq!(a.current(), Status::Waiting);
+        assert_eq!(a.reply_preview().as_deref(), Some("中文"));
+        a.signed_event(Agent::Claude, "waiting", &format!("{other};WA=="));
+        assert_eq!(a.reply_preview().as_deref(), Some("中文"));
+        a.signed_event(Agent::Claude, "waiting", &id);
+        assert!(a.reply_preview().is_none());
+        a.signed_event(Agent::Claude, "waiting", &format!("{id};WA=="));
+        a.signed_event(Agent::Claude, "done", &id);
+        assert!(a.reply_preview().is_none());
+        a.signed_event(Agent::Claude, "done", &format!("{id};WA=="));
+        a.input(b"\r");
+        a.event(&Event::Title("Claude Code · Waiting for input".into()));
+        assert_eq!(a.current(), Status::Waiting);
+        assert!(a.reply_preview().is_none());
     }
 
     #[test]

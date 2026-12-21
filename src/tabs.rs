@@ -405,6 +405,45 @@ mod tests {
     }
 
     #[test]
+    fn task_navigation_orders_live_decisions_and_completions_independently() {
+        use Status::*;
+        use std::time::{Duration, Instant};
+        let mut tabs = Tabs::default();
+        let start = Instant::now();
+        let ids = [
+            Waiting, Failed, Done, Waiting, Done, Waiting, Done, Running, Idle,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, status)| {
+            let id = add(&mut tabs, if i % 2 == 0 { "/a" } else { "/b" });
+            let tab = tabs.get_mut(id).unwrap();
+            tab.agent = Some(Agent::Claude);
+            tab.status = status;
+            tab.status_since = start + Duration::from_secs([3, 0, 1, 1, 4, 2, 2, 8, 9][i]);
+            id
+        });
+        let ids: Vec<_> = ids.collect();
+        for (state, order) in [(Waiting, [3, 5, 0]), (Done, [4, 6, 2])] {
+            let [first, second, last] = order.map(|i| ids[i]);
+            let next = |active| activity::next_task(&tabs, active, state);
+            assert_eq!(next(None), Some(first));
+            assert_eq!(next(Some(ids[1])), Some(first));
+            assert_eq!(next(Some(first)), Some(second));
+            assert_eq!(next(Some(second)), Some(last));
+            assert_eq!(next(Some(last)), Some(first));
+        }
+        tabs.get_mut(ids[3]).unwrap().exited = true;
+        tabs.get_mut(ids[5]).unwrap().status = Running;
+        tabs.get_mut(ids[4]).unwrap().idle.sleeping = true;
+        assert_eq!(activity::next_task(&tabs, None, Done), Some(ids[6]));
+        assert_eq!(activity::next_task(&tabs, None, Waiting), Some(ids[0]));
+        assert_eq!(activity::next_task(&tabs, Some(ids[0]), Waiting), None);
+        tabs.get_mut(ids[0]).unwrap().status = Failed;
+        assert_eq!(activity::next_task(&tabs, None, Waiting), None);
+    }
+
+    #[test]
     fn deferred_activity_is_visible_but_not_actionable() {
         let mut tabs = Tabs::default();
         let id = add(&mut tabs, "/work");
@@ -415,7 +454,7 @@ mod tests {
         assert_eq!(tab.activity_agent(), Some(Agent::Pi));
         assert!(!tab.has_activity());
         assert!(activity::summary(&tabs).is_none());
-        assert!(activity::next_pending(&tabs, None).is_none());
+        assert!(activity::next_task(&tabs, None, Status::Waiting).is_none());
     }
 
     #[test]

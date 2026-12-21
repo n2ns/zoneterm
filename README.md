@@ -10,11 +10,11 @@ Run `n2n-terminal.exe` to open WSL's default distribution. It starts in the dire
 & '.\target\release\n2n-terminal.exe' 'Ubuntu_26' '/home/user/_projects'
 ```
 
-The search box shows the active terminal's current directory, including changes made with `cd`. Click it to search terminals and directories. The arrows before it cycle through workspaces in sidebar order, restoring each workspace's selected terminal and pane layout.
+The search box shows the active terminal's current directory, including changes made with `cd`. Click the box to search terminals and directories. Click the copy button at its right edge to copy the full path, even when the beginning is hidden. The arrows before it cycle through workspaces in sidebar order, restoring each workspace's selected terminal and pane layout.
 
 ### Open a directory
 
-Click **+** in the **Workspace** header, press **Ctrl+O**, or choose **File → Open Directory** to browse Linux directories in the current WSL distribution.
+Click **+** in the **Workspace** header or choose **File → Open Folder** to browse Linux directories in the current WSL distribution.
 
 - The left pane lists the 12 most recently opened directories in this distribution. Click one to navigate to it.
 - Click a directory once to enter it. Press **Backspace** to go up one level. Use the up and down arrows to select a directory and the right arrow to enter it.
@@ -39,6 +39,8 @@ N2N leaves prompt commands and hooks untouched. Changing `PATH` at the prompt ke
 
 Open **Settings → Shortcuts** to search by Chinese or English action name, current shortcut, or default shortcut. Click a binding or **Unbound**, then press the new key combination to save it. Press **Esc** to cancel recording.
 
+On Windows, Ctrl+O and Ctrl+P go to the foreground terminal by default. You can assign shortcuts to **Open Folder** and **Search Terminals and Folders** in Settings.
+
 You can use F1–F12 alone, Ctrl or Alt with one other key, or Shift with a function or navigation key. If a shortcut conflicts with an existing binding, N2N keeps the original binding. You can clear individual shortcuts or restore their defaults. You can reassign **Full Screen**, but you must keep a shortcut for exiting full screen.
 
 Confirm **Restore All Defaults** to reset every shortcut, including actions hidden by the search filter. Other settings stay unchanged. N2N handles bound keys first and passes Tab on its own to the terminal.
@@ -53,7 +55,7 @@ Confirm **Restore All Defaults** to reset every shortcut, including actions hidd
 | Preview a file | Click a file in **Explorer** to fill the pane area with a read-only preview. Terminals keep running. Press Esc or click **×** to return to the same layout. |
 | Reference a file | Right-click a file and choose **Send to Active Terminal**. This closes the preview and inserts an absolute WSL path into the current draft. Press Enter yourself when ready. |
 | List all terminals | Click the terminal count at the bottom right to see terminals grouped by workspace, even when the sidebar is collapsed. Click a terminal to switch to it. |
-| Search terminals and directories | Press Ctrl+P or click the search box at the top. Search by terminal name, CLI name, or path. Use the up and down arrows to select a result. Press Enter to switch to a terminal or create one in the selected directory. Press Esc to cancel. |
+| Search terminals and directories | Click the search box at the top or choose **View → Search Terminals and Folders**. Search by terminal name, CLI name, or path. Use the up and down arrows to select a result. Press Enter to switch to a terminal or create one in the selected directory. Press Esc to cancel. |
 | Toggle full screen | Press F11 to fill the current display with terminal tabs and panes. The title bar, sidebar and Windows taskbar disappear. The status bar stays visible. Move the pointer to the top edge for the title bar or the left edge for the expanded sidebar. Both appear over the terminals and hide when the pointer leaves. Press F11 again or choose **View → Exit Full Screen** to restore the previous window and sidebar state. |
 | Collapse a directory | Click the arrow next to its name. Each directory keeps its collapsed state when you toggle the sidebar. Its terminals continue running. Switching to a terminal in the group expands it automatically. |
 | Switch workspaces | Click a workspace name, or use Ctrl+1 through Ctrl+9 in sidebar order. Selecting a terminal in another workspace switches layouts and focuses that terminal. Background shells keep processing output without painting hidden panes. |
@@ -72,7 +74,7 @@ Confirm **Restore All Defaults** to reset every shortcut, including actions hidd
 | Change interface language | Under **Settings → General → Language**, choose **Follow system** (default), **简体中文**, or **English**. The system option uses Simplified Chinese for any Chinese Windows display language and English otherwise. Changes apply immediately. Explicit choices persist across launches. Terminal output, AI conversations, and custom names stay unchanged. |
 | Change terminal colors | In **Settings → General → Theme scope**, choose **Terminals** to set the default. To change just one terminal, right-click its tab or sidebar entry and choose **Terminal Theme…**. Each terminal's theme applies to its tab and contents. Each split's toolbar follows the tab selected in that split. |
 | Zoom terminal text | Hold Ctrl and scroll the mouse wheel inside a terminal to change the font size in all terminals. |
-| Browse WSL directories | Press Ctrl+O or choose **File → Open Directory**. |
+| Browse WSL directories | Click **+** in the **Workspace** header or choose **File → Open Folder**. |
 | Switch terminals | Ctrl+Tab cycles through terminals in the current workspace. The shell or AI client receives Tab and Shift+Tab. |
 | Add a tab to a pane | Click **+** at the top right of the pane to use the selected terminal type. Each pane remembers its selected tab. |
 | Move a tab | Drag a tab to a tab bar to reorder it or merge it into another pane. Drag it onto the terminal content to split it out or move a pane. A green border previews the destination. Press Esc to cancel. |
@@ -87,7 +89,8 @@ Confirm **Restore All Defaults** to reset every shortcut, including actions hidd
 | Clipboard from applications | Applications can copy to and read the Windows clipboard with OSC 52. Any program running in a terminal can read the clipboard this way. |
 | Browse scrollback | Use the mouse wheel, Shift+PageUp, or Shift+PageDown. |
 | Find in a terminal | Press Ctrl+F to search the active terminal and its scrollback. Use **Aa** for case sensitivity and `.*` for regular expressions. Up moves to the previous match. Down or Enter moves to the next one. Esc closes the bar. N2N highlights up to 50,000 recent matches. Reassign or clear the shortcut in Settings to send Ctrl+F to the shell. |
-| Visit the next AI task | Press F9 or use the arrow in **AI Activity** to cycle through clients waiting for input and failed turns across workspaces in this window. |
+| Visit completed AI tasks | Press F8 to cycle through completed turns across workspaces in this window, newest first. Visiting a task does not clear its completion status. |
+| Visit AI tasks awaiting input | Press F9 or use the arrow in **AI Activity** to cycle through clients waiting for input in this window, longest wait first. Failed turns have a separate list. |
 | Close a terminal | Click **×** in the pane toolbar to close its selected tab, or middle-click any tab or sidebar entry. Closing the last tab of a local split gives its space back to its sibling. N2N asks for confirmation before closing a terminal or window with an AI client that is working or waiting for approval. Press Esc to cancel. |
 
 In split layouts, the green highlight marks the pane receiving input. Background sessions keep running. Only AI sessions show status dots in the sidebar and on tabs. Gray means idle, green means working, orange means waiting for input, blue means the current turn is complete, and red means the turn failed.
@@ -134,7 +137,7 @@ After a detected AI client exits, use **Resume** or **New chat** in the terminal
 
 **AI Activity** below Explorer groups agents across workspaces. Select a row to focus its terminal. The timer shows how long a client has been running or waiting. Pi and Claude Code can include a short first-line reply preview in a signed completion event. N2N keeps the preview in memory and excludes it from saved layouts, history and notifications. Other clients show their session title. A collapsed workspace shows one dot, prioritizing waiting, failed, running, completed and idle clients in that order.
 
-The title bar shows color-coded counts of sessions that are working, waiting for input, complete, or failed. Click a count to open the task list, then click a terminal to switch to it. The bell at the right end of the status bar opens the latest 100 notifications for this window.
+The title bar shows counts for working, completed and failed turns. Click a count to choose a terminal. The **Needs input** button appears at the right while a client is waiting. Click it to focus the only waiting terminal or choose from a list ordered by wait time. Narrow windows show just the status dot and count. When a signed Claude Code permission request includes an explicit AskUserQuestion prompt, N2N shows the first line of its first question in memory only. Otherwise the list shows the terminal title. The bell at the right end of the status bar opens the latest 100 notifications for this window.
 
 Windows notifications are off by default. Enable **Settings → AI Agents → Windows notifications** for banners when a background AI finishes, waits for approval, or fails. You can mute banners by directory. The in-app notification center keeps recording events even when banners are off.
 

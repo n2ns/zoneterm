@@ -42,7 +42,7 @@ fn first_line(text: &str) -> String {
     line.split(['\r', '\n']).next().unwrap_or("").to_owned()
 }
 
-/// What a handler makes of an event: the status, the reply preview and any extra report.
+/// What a handler makes of an event: the status, the preview and any extra report.
 #[derive(Debug, Default, PartialEq)]
 struct Event {
     status: String,
@@ -63,16 +63,23 @@ fn claude(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
         "Interrupt" => "clear",
         _ => return None,
     };
-    let mut preview = String::new();
-    if status == "done"
-        && !id.is_empty()
-        && let Some(message) = plain(data.get("last_assistant_message"))
-    {
-        let line = first_line(&message);
-        if !line.is_empty() {
-            preview = format!(";{}", STANDARD.encode(line));
+    // Only expose an explicit question, never arbitrary tool arguments or commands.
+    let message = match status {
+        "done" => plain(data.get("last_assistant_message")),
+        "waiting" if data.get("tool_name").and_then(Value::as_str) == Some("AskUserQuestion") => {
+            data.get("tool_input")
+                .and_then(|input| input.pointer("/questions/0/question"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
         }
-    }
+        _ => None,
+    };
+    let preview = message
+        .filter(|_| !id.is_empty())
+        .map(|text| first_line(&text))
+        .filter(|line| !line.is_empty())
+        .map(|line| format!(";{}", STANDARD.encode(line)))
+        .unwrap_or_default();
     Some(Event {
         status: status.into(),
         preview,
@@ -283,6 +290,21 @@ mod tests {
 
     fn map(value: Value) -> serde_json::Map<String, Value> {
         value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn claude_only_previews_an_explicit_question_for_a_known_session() {
+        let mut prompt = map(json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": "继续？\nsecond"}], "command": "private"}
+        }));
+        let event = claude(&prompt, "abc").unwrap();
+        assert_eq!(event.status, "waiting");
+        assert_eq!(event.preview, format!(";{}", STANDARD.encode("继续？")));
+        assert_eq!(claude(&prompt, "").unwrap().preview, "");
+        prompt.insert("tool_name".into(), json!("Bash"));
+        assert_eq!(claude(&prompt, "abc").unwrap().preview, "");
     }
 
     #[test]

@@ -62,6 +62,12 @@ impl Workspace {
 }
 
 impl Workspace {
+    pub(crate) fn copy_current_directory(&self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.current().filter(|tab| !tab.cwd.is_empty()) {
+            clipboard::write(cx, tab.cwd.clone());
+        }
+    }
+
     pub(crate) fn toggle_menu(&mut self, menu: Menu, win: &mut Window, cx: &mut Context<Self>) {
         self.focus_workspace(win, cx);
         self.overlays.menu = (self.overlays.menu != Some(menu)).then_some(menu);

@@ -220,11 +220,12 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     };
     open_shortcuts(cx);
     next_key(cx);
-    t.press(shortcut!("o"), cx);
+    t.press(shortcut!("n"), cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.preferences.as_ref().unwrap().recording());
-            assert!(app.overlays.picker.is_none());
+            assert!(app.overlays.launcher.is_none());
+            assert_eq!(app.tabs.len(), 2);
             assert_eq!(app.settings.shortcuts.key(Action::Next), "Ctrl+Tab");
         })
         .unwrap();

@@ -1,13 +1,18 @@
 //! Shortcut and menu commands.
 
 use super::*;
+use crate::Status;
 use crate::panes::Arrangement;
 use crate::ui::{LaunchTarget, Menu};
 use alacritty_terminal::grid::Scroll;
 
 impl Workspace {
     pub(crate) fn next_pending(&self) -> Option<usize> {
-        crate::tabs::activity::next_pending(&self.tabs, self.tabs.active)
+        crate::tabs::activity::next_task(&self.tabs, self.tabs.active, Status::Waiting)
+    }
+
+    pub(crate) fn next_completed(&self) -> Option<usize> {
+        crate::tabs::activity::next_task(&self.tabs, self.tabs.active, Status::Done)
     }
 
     // Menus and shortcuts share one handler for consistent
@@ -94,8 +99,13 @@ impl Workspace {
             Action::Rows => self.arrange(Arrangement::Rows, cx),
             Action::Grid => self.arrange(Arrangement::Grid, cx),
             Action::History => self.open_history(win, cx),
-            Action::NextPending => {
-                if let Some(id) = self.next_pending() {
+            Action::NextPending | Action::NextCompleted => {
+                let target = if action == Action::NextPending {
+                    self.next_pending()
+                } else {
+                    self.next_completed()
+                };
+                if let Some(id) = target {
                     self.switch_from_menu(id, win, cx);
                 }
             }

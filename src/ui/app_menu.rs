@@ -70,6 +70,7 @@ commands!(
     Collapse,
     Next,
     Search,
+    NextCompleted,
     NextPending,
     Fullscreen,
 );
@@ -191,6 +192,7 @@ pub(crate) fn install(shortcuts: &Shortcuts, cx: &mut App) {
             MenuItem::separator(),
             command(Action::Next),
             command(Action::Search),
+            command(Action::NextCompleted),
             command(Action::NextPending),
             MenuItem::separator(),
             command(Action::Fullscreen),

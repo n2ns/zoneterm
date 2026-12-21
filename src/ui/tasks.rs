@@ -1,11 +1,14 @@
 use super::*;
-use crate::{Status, tabs::activity::live};
+use crate::{
+    Status,
+    tabs::activity::{live, ordered},
+};
 
 pub(super) fn status_label(status: Status) -> &'static str {
     match status {
         Status::Idle => tr!("空闲", "Idle"),
         Status::Running => tr!("处理中", "Running"),
-        Status::Waiting => tr!("等待输入", "Waiting for input"),
+        Status::Waiting => tr!("待决策", "Needs input"),
         Status::Done => tr!("已完成", "Completed"),
         Status::Failed => tr!("失败", "Failed"),
     }
@@ -22,7 +25,7 @@ pub(super) fn task_name(tab: &Tab) -> String {
 impl Workspace {
     fn task_counts(&self) -> impl Iterator<Item = (Status, usize)> {
         use Status::*;
-        let mut counts = [(Running, 0), (Waiting, 0), (Done, 0), (Failed, 0)];
+        let mut counts = [(Running, 0), (Done, 0), (Failed, 0), (Waiting, 0)];
         for tab in live(self.tabs()) {
             if let Some((_, count)) = counts.iter_mut().find(|(status, _)| *status == tab.status) {
                 *count += 1;
@@ -31,8 +34,28 @@ impl Workspace {
         counts.into_iter().filter(|(_, count)| *count > 0)
     }
 
-    pub(super) fn activity_width(&self, window: &Window) -> f32 {
-        self.task_counts().count() as f32 * button_width(window)
+    pub(crate) fn activity_width(&self, window: &Window) -> f32 {
+        self.task_counts()
+            .map(|(status, _)| button_width(window, status))
+            .sum()
+    }
+
+    fn open_tasks(&mut self, status: Status, win: &mut Window, cx: &mut Context<Self>) {
+        if status == Status::Waiting {
+            let decisions = ordered(self.tabs(), status);
+            match decisions.as_slice() {
+                [] => return,
+                [tab] => {
+                    let id = tab.id;
+                    self.focus_workspace(win, cx);
+                    self.close_find(cx);
+                    self.switch_from_menu(id, win, cx);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        self.toggle_menu(Menu::Tasks(status), win, cx);
     }
 
     pub(super) fn activity_buttons(&self, window: &Window, cx: &Context<Self>) -> Div {
@@ -45,29 +68,38 @@ impl Workspace {
                 row()
                     .id(("activity", status as usize))
                     .h(px(26.))
-                    .w(px(button_width(window)))
+                    .w(px(button_width(window, status)))
                     .flex_none()
                     .gap(px(if compact { 2. } else { 6. }))
                     .justify_center()
                     .rounded(px(5.))
                     .cursor_pointer()
+                    .when(status == Status::Waiting, |s| s.bg(ink.rgb(0x34353a)))
                     .when(self.overlays().menu == Some(menu), |s| s.bg(ink.rgb(HOVER)))
                     .hover(move |s| s.bg(ink.rgb(0x34353a)))
                     .child(ink.dot(status))
+                    .when(status == Status::Waiting && !compact, |s| {
+                        s.child(
+                            div()
+                                .text_size(self.settings().ui_px(13.).min(px(13.)))
+                                .text_color(ink.rgb(TEXT))
+                                .child(status_label(status)),
+                        )
+                    })
                     .child(
                         div()
                             .text_size(self.settings().ui_px(if compact { 11. } else { 13. }))
                             .text_color(ink.rgb(TEXT))
                             .child(count.to_string()),
                     )
-                    .on_click(cx.listener(move |this, _, win, cx| this.toggle_menu(menu, win, cx)))
+                    .on_click(cx.listener(move |this, _, win, cx| this.open_tasks(status, win, cx)))
             }))
     }
 
     pub(super) fn tasks_popup(&self, status: Status, window: &Window, cx: &Context<Self>) -> Div {
         let ink = self.ink();
-        let tabs = live(self.tabs()).filter(|tab| tab.status == status);
-        let count = tabs.clone().count();
+        let tabs = ordered(self.tabs(), status);
+        let count = tabs.len();
         let header = row()
             .h(px(36.))
             .px(px(10.))
@@ -93,9 +125,30 @@ impl Workspace {
                         .child(tr!("当前没有此状态的任务", "No tasks with this status")),
                 )
             })
-            .children(tabs.map(|tab| {
+            .children(tabs.into_iter().map(|tab| {
                 let id = tab.id;
-                self.task_line(tab.agent, status, task_name(tab), tab.cwd.clone())
+                let (name, detail) = if status == Status::Waiting {
+                    let agent = tab.agent.expect("live agent");
+                    (
+                        format!("{} · {}", agent.label(), tab.directory),
+                        tab.reply_preview
+                            .as_deref()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| task_name(tab)),
+                    )
+                } else {
+                    (task_name(tab), tab.cwd.clone())
+                };
+                self.task_line(tab.agent, status, name, detail)
+                    .when(status == Status::Waiting, |s| {
+                        s.child(
+                            div()
+                                .flex_none()
+                                .text_size(self.settings().ui_px(12.))
+                                .text_color(ink.rgb(MUTED))
+                                .child(activity::elapsed(tab.status_since.elapsed().as_secs())),
+                        )
+                    })
                     .id(("task", id))
                     .cursor_pointer()
                     .when(self.tabs().active == Some(id), |s| {
@@ -103,6 +156,10 @@ impl Workspace {
                     })
                     .hover(move |s| s.bg(ink.rgb(HOVER)))
                     .on_click(cx.listener(move |this, _, win, cx| {
+                        if !live(this.tabs()).any(|t| t.id == id && t.status == status) {
+                            return;
+                        }
+                        this.close_find(cx);
                         this.switch_from_menu(id, win, cx);
                     }))
             }));
@@ -146,7 +203,8 @@ impl Workspace {
                         div()
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .text_ellipsis_start()
+                            .when(status == Status::Waiting, |s| s.text_ellipsis())
+                            .when(status != Status::Waiting, |s| s.text_ellipsis_start())
                             .text_size(self.settings().ui_px(12.))
                             .line_height(self.settings().ui_px(17.))
                             .text_color(ink.rgb(MUTED))
@@ -185,10 +243,11 @@ impl Workspace {
     }
 }
 
-pub(super) fn button_width(window: &Window) -> f32 {
-    if window.viewport_size().width < px(titlebar::COMPACT) {
-        26.
-    } else {
-        40.
+pub(super) fn button_width(window: &Window, status: Status) -> f32 {
+    match (window.viewport_size().width < px(titlebar::COMPACT), status) {
+        (true, Status::Waiting) => 40.,
+        (false, Status::Waiting) => 112.,
+        (true, _) => 26.,
+        (false, _) => 40.,
     }
 }

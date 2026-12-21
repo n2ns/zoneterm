@@ -164,11 +164,12 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     t.open_activity(cx);
-    for id in [original, second] {
+    // A failed turn must not be selected even after visiting the only decision.
+    for _ in 0..2 {
         t.press("f9", cx);
         handle
             .update(cx, |app, win, _| {
-                assert_eq!(app.tabs.active, Some(id));
+                assert_eq!(app.tabs.active, Some(original));
                 assert!(app.sidebar.activity && !app.sidebar.hidden);
                 assert!(
                     !app.sidebar
@@ -180,6 +181,48 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .unwrap();
     }
     t.click(120., 130., cx);
+    t.send_title(first_index, "Claude Code · Done", cx);
+    live::until(handle, cx, "no remaining decisions", |app| {
+        app.tabs[first_index].status == Status::Done
+    })
+    .await;
+    t.press("f9", cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.next_pending().is_none());
+            assert_eq!(app.tabs.active, Some(original));
+        })
+        .unwrap();
+
+    // The second workspace starts waiting first, reversing the tab order.
+    t.send_title(second_index, "Codex · Waiting for input", cx);
+    live::until(handle, cx, "older decision", |app| {
+        app.tabs[second_index].status == Status::Waiting
+    })
+    .await;
+    t.send_title(first_index, "Claude Code · Waiting for input", cx);
+    live::until(handle, cx, "two decisions", |app| {
+        app.tabs[first_index].status == Status::Waiting
+    })
+    .await;
+    let decisions = right - 174. + CAPTION;
+    t.click(decisions, 19., cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.overlays.menu == Some(ui::Menu::Tasks(Status::Waiting)));
+            assert_eq!(app.tabs.active, Some(original));
+        })
+        .unwrap();
+    t.click(right - 240. + CAPTION, 99., cx);
+    for id in [second, original, second] {
+        handle
+            .update(cx, |app, win, _| {
+                assert!(app.overlays.menu.is_none() && app.focus.is_focused(win));
+                assert_eq!(app.tabs.active, Some(id));
+            })
+            .unwrap();
+        t.press("f9", cx);
+    }
     let width = handle
         .update(cx, |app, win, _| {
             assert_eq!(app.tabs.active, Some(original));
@@ -198,13 +241,52 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.sidebar.hidden && app.sidebar.activity_clock.is_none());
         })
         .unwrap();
-    t.press("f9", cx);
+    t.send_title(second_index, "Codex · Failed", cx);
+    live::until(handle, cx, "only one decision", |app| {
+        app.tabs[second_index].status == Status::Failed
+    })
+    .await;
+    t.click(decisions, 19., cx);
     handle
-        .update(cx, |app, _, _| {
+        .update(cx, |app, win, _| {
             assert!(app.sidebar.hidden);
+            assert!(app.overlays.menu.is_none() && app.focus.is_focused(win));
             assert_eq!(app.tabs.active, Some(original));
         })
         .unwrap();
+    // A failed turn is not a completion. Both shortcuts work with the sidebar hidden.
+    t.press("f8", cx);
+    handle
+        .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(original)))
+        .unwrap();
+    t.send_title(second_index, "Codex · Done", cx);
+    live::until(handle, cx, "one completion", |app| {
+        app.tabs[second_index].status == Status::Done
+    })
+    .await;
+    for (key, id) in [("f8", second), ("f9", original)] {
+        t.press(key, cx);
+        handle
+            .update(cx, |app, win, _| {
+                assert!(app.sidebar.hidden && app.focus.is_focused(win));
+                assert_eq!(app.tabs.active, Some(id));
+            })
+            .unwrap();
+    }
+    t.send_title(first_index, "Claude Code · Done", cx);
+    live::until(handle, cx, "two completions", |app| {
+        app.tabs[first_index].status == Status::Done
+    })
+    .await;
+    for id in [second, original] {
+        t.press("f8", cx);
+        handle
+            .update(cx, |app, win, _| {
+                assert!(app.focus.is_focused(win));
+                assert_eq!(app.tabs.active, Some(id));
+            })
+            .unwrap();
+    }
     t.foreground(first_index, None, cx).await;
     t.foreground(second_index, None, cx).await;
     handle

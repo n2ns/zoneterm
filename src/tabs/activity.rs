@@ -4,10 +4,6 @@ use Status::*;
 
 pub(crate) const PRIORITY: [Status; 5] = [Waiting, Failed, Running, Done, Idle];
 
-pub(crate) fn needs_attention(status: Status) -> bool {
-    matches!(status, Waiting | Failed)
-}
-
 pub(crate) fn live(tabs: &[Tab]) -> impl Iterator<Item = &Tab> + Clone {
     tabs.iter().filter(|t| t.has_activity() && !t.idle.sleeping)
 }
@@ -18,15 +14,20 @@ pub(crate) fn summary(tabs: &[Tab]) -> Option<Status> {
         .find(|&status| live(tabs).any(|t| t.status == status))
 }
 
-pub(crate) fn next_pending(tabs: &[Tab], active: Option<usize>) -> Option<usize> {
-    let pending = PRIORITY
-        .into_iter()
-        .filter(|&s| needs_attention(s))
-        .flat_map(|status| live(tabs).filter(move |t| t.status == status).map(|t| t.id));
-    next_other(pending, active)
+pub(crate) fn ordered(tabs: &[Tab], status: Status) -> Vec<&Tab> {
+    let mut group: Vec<_> = live(tabs).filter(|t| t.status == status).collect();
+    match status {
+        Waiting => group.sort_by_key(|t| (t.status_since, t.id)),
+        Done => group.sort_by_key(|t| (std::cmp::Reverse(t.status_since), t.id)),
+        _ => {}
+    }
+    group
 }
 
-// Keep pending terminals in a cycle. A single unresolved prompt must not starve failures.
+pub(crate) fn next_task(tabs: &[Tab], active: Option<usize>, status: Status) -> Option<usize> {
+    next_other(ordered(tabs, status).into_iter().map(|t| t.id), active)
+}
+
 fn next_other(mut ids: impl Iterator<Item = usize>, active: Option<usize>) -> Option<usize> {
     let first = ids.next()?;
     if active == Some(first) {

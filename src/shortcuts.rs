@@ -37,8 +37,8 @@ macro_rules! actions {
 
 actions! {
     New => ("新建终端", "New Terminal", "Ctrl+N"),
-    Open => ("打开目录", "Open Folder", "Ctrl+O"),
-    Search => ("搜索终端和目录", "Search Terminals and Folders", "Ctrl+P"),
+    Open => ("打开目录", "Open Folder", ""),
+    Search => ("搜索终端和目录", "Search Terminals and Folders", ""),
     Next => ("下一个终端", "Next Terminal", "Ctrl+Tab"),
     Previous => ("上一个终端", "Previous Terminal", ""),
     ToggleSidebar => ("切换左侧边栏（收起／展开）", "Toggle Sidebar", ""),
@@ -57,7 +57,8 @@ actions! {
     Rows => ("上下分屏", "Split Top/Bottom", ""),
     Grid => ("四宫格", "2×2 Grid", ""),
     History => ("AI 历史会话", "AI History", ""),
-    NextPending => ("下一个 AI 待办", "Next AI Requiring Attention", "F9"),
+    NextCompleted => ("下一个已完成的 AI 任务", "Next Completed AI Task", "F8"),
+    NextPending => ("下一个待决策的 AI 任务", "Next AI Awaiting Input", "F9"),
     Handoff => ("将选区交给其他 AI", "Hand Off Selection to AI", ""),
     Find => ("查找终端内容", "Find in Terminal", "Ctrl+F"),
     ZoomIn => ("增大终端字号", "Increase Terminal Font Size", ""),
@@ -315,7 +316,7 @@ impl<'de> Deserialize<'de> for Shortcuts {
         use serde::de::Error;
         let mut result = Self::default();
         let bindings = BTreeMap::<Action, String>::deserialize(deserializer)?;
-        for action in [Action::Find, Action::NextPending] {
+        for action in [Action::Find, Action::NextPending, Action::NextCompleted] {
             if !bindings.contains_key(&action)
                 && bindings.values().any(|key| key == action.default_key())
             {
@@ -378,10 +379,9 @@ mod tests {
         let map = Shortcuts::default();
         for (value, action) in [
             ("ctrl-n", Action::New),
-            ("ctrl-o", Action::Open),
-            ("ctrl-p", Action::Search),
             ("ctrl-f", Action::Find),
             ("ctrl-tab", Action::Next),
+            ("f8", Action::NextCompleted),
             ("f9", Action::NextPending),
             ("f11", Action::Fullscreen),
             ("shift-insert", Action::Paste),
@@ -392,6 +392,8 @@ mod tests {
         }
         for value in [
             "ctrl-c",
+            "ctrl-o",
+            "ctrl-p",
             "ctrl-u",
             "tab",
             "shift-tab",
@@ -401,6 +403,22 @@ mod tests {
         ] {
             assert_eq!(map.resolve(&key(value)), None);
         }
+    }
+
+    #[test]
+    fn folder_and_search_keys_are_opt_in_and_reset_to_unbound() {
+        let mut map = Shortcuts::default();
+        for (action, stroke) in [(Action::Open, "ctrl-o"), (Action::Search, "ctrl-p")] {
+            assert_eq!(map.key(action), "");
+            map.bind(action, &key(stroke)).unwrap();
+            let saved = serde_json::to_string(&map).unwrap();
+            map = serde_json::from_str(&saved).unwrap();
+            assert_eq!(map.resolve(&key(stroke)), Some(action));
+            map.reset(action).unwrap();
+            assert_eq!(map.resolve(&key(stroke)), None);
+        }
+        assert_eq!(map, Shortcuts::default());
+        assert_eq!(map.resolve(&key("ctrl-f")), Some(Action::Find));
     }
 
     #[test]
@@ -480,10 +498,10 @@ mod tests {
         let mut disk = start.clone();
         disk.bind(Action::Next, &key("f6")).unwrap();
         let mut local = start.clone();
-        local.bind(Action::Open, &key("f6")).unwrap();
-        local.bind(Action::New, &key("ctrl-o")).unwrap();
+        local.bind(Action::Find, &key("f6")).unwrap();
+        local.bind(Action::New, &key("ctrl-f")).unwrap();
         assert_eq!(local.resolve_conflicts(&start, &disk), Some(start.clone()));
-        local.bind(Action::Open, &key("ctrl-n")).unwrap();
+        local.bind(Action::Find, &key("ctrl-n")).unwrap();
         assert_eq!(local.resolve_conflicts(&start, &disk), None);
     }
 
@@ -507,8 +525,8 @@ mod tests {
         ] {
             assert!(map.bind(Action::Next, &key(value)).is_err(), "{value}");
         }
-        let error = map.bind(Action::New, &key("ctrl-o")).unwrap_err();
-        assert!(error.contains(Action::Open.label()));
+        let error = map.bind(Action::New, &key("ctrl-f")).unwrap_err();
+        assert!(error.contains(Action::Find.label()));
         map.clear(Action::Fullscreen);
         assert_eq!(map, Shortcuts::default());
         map.clear(Action::New);
@@ -523,10 +541,11 @@ mod tests {
     #[test]
     fn swapped_and_unbound_keys_survive_reload() {
         let mut map = Shortcuts::default();
-        map.clear(Action::Open);
-        map.bind(Action::New, &key("ctrl-o")).unwrap();
-        map.bind(Action::Open, &key("ctrl-n")).unwrap();
+        map.clear(Action::Find);
+        map.bind(Action::New, &key("ctrl-f")).unwrap();
+        map.bind(Action::Find, &key("ctrl-n")).unwrap();
         map.bind(Action::Previous, &key("alt-left")).unwrap();
+        map.clear(Action::NextCompleted);
         map.bind(Action::Fullscreen, &key("f8")).unwrap();
         map.clear(Action::Paste);
         let saved = serde_json::to_string(&map).unwrap();
@@ -546,7 +565,7 @@ mod tests {
         assert_eq!(map.resolve(&key("f11")), None);
         assert_eq!(
             serde_json::to_string(&map).unwrap(),
-            r#"{"fullscreen":"F8"}"#
+            r#"{"fullscreen":"F8","next_completed":""}"#
         );
         map.reset(Action::Fullscreen).unwrap();
         assert_eq!(map.resolve(&key("f11")), Some(Action::Fullscreen));
@@ -600,6 +619,7 @@ mod mac_tests {
             ("cmd-1", Action::Workspace1),
             ("cmd-9", Action::Workspace9),
             ("ctrl-tab", Action::Next),
+            ("f8", Action::NextCompleted),
             ("f9", Action::NextPending),
             ("shift-pageup", Action::PageUp),
         ] {

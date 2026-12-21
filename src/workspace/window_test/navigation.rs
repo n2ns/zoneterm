@@ -88,7 +88,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(1)))
         .unwrap();
-    t.press(shortcut!("p"), cx);
+    t.click(580., 18., cx);
     handle
         .update(cx, |app, _, cx| {
             assert!(app.overlays.search.is_some());
@@ -107,6 +107,23 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.click(154., 51., cx);
     handle
         .update(cx, |app, _, _| assert!(app.overlays.search.is_none()))
+        .unwrap();
+    // The copy target must use the active cwd, including the truncated prefix.
+    let path = format!("/home/{}a folder/目录", "long-path/".repeat(12));
+    let original = handle
+        .update(cx, |app, _, cx| {
+            cx.notify();
+            std::mem::replace(&mut app.tabs.current_mut().unwrap().cwd, path.clone())
+        })
+        .unwrap();
+    t.click(762., 18., cx);
+    handle
+        .update(cx, |app, win, cx| {
+            assert_eq!(clipboard::read(cx).as_deref(), Some(path.as_str()));
+            assert!(app.overlays.search.is_none() && app.focus.is_focused(win));
+            app.tabs.current_mut().unwrap().cwd = original;
+            cx.notify();
+        })
         .unwrap();
     t.click(580., 18., cx);
     handle
@@ -164,4 +181,26 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.cycle_sidebar(None, cx);
     return_from_settings(false, cx);
     t.click(80., 152., cx);
+    #[cfg(windows)]
+    {
+        // Capture both control bytes in WSL before Readline interprets them.
+        handle
+            .update(cx, |app, _, _| {
+                app.active_session().unwrap().input(
+                    b" printf 'N2N%s\\n' READY; IFS= read -rs -t 8 -N 2 keys && [[ $keys == $'\\x0f\\x10' ]] && printf 'N2N%s\\n' BOTH\r".to_vec(),
+                );
+            })
+            .unwrap();
+        live::until(handle, cx, "control key reader", |app| {
+            live::screen(app.current().unwrap()).contains("N2NREADY")
+        })
+        .await;
+        t.press("ctrl-o", cx);
+        t.press("ctrl-p", cx);
+        live::until(handle, cx, "Ctrl+O and Ctrl+P reached the PTY", |app| {
+            assert!(app.overlays.picker.is_none() && app.overlays.search.is_none());
+            live::screen(app.current().unwrap()).contains("N2NBOTH")
+        })
+        .await;
+    }
 }

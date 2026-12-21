@@ -1,12 +1,8 @@
 //! Cross-workspace activity, using the same terminal identity and status as the task menu.
 use super::*;
-use crate::{
-    Status,
-    shortcuts::Action,
-    tabs::activity::{PRIORITY, needs_attention},
-};
+use crate::{Status, shortcuts::Action, tabs::activity::PRIORITY};
 
-fn elapsed(seconds: u64) -> String {
+pub(super) fn elapsed(seconds: u64) -> String {
     let (minutes, seconds) = (seconds / 60, seconds % 60);
     if minutes < 60 {
         format!("{minutes}:{seconds:02}")
@@ -75,7 +71,6 @@ impl Workspace {
                     .child(tr!("暂无 AI 会话", "No AI sessions")),
             );
         }
-        let mut pending_header = false;
         for status in PRIORITY {
             let mut group = rows
                 .clone()
@@ -90,24 +85,15 @@ impl Workspace {
             if group.peek().is_none() {
                 continue;
             }
-            let pending = needs_attention(status);
-            if !pending || !pending_header {
-                let label = if pending {
-                    tr!("需要处理", "Needs attention")
-                } else {
-                    tasks::status_label(status)
-                };
-                list = list.child(
-                    row().flex_none().h(px(size + 14.)).px(px(6.)).child(
-                        div()
-                            .truncate()
-                            .text_size(px(size - 1.))
-                            .text_color(ink.rgb(MUTED))
-                            .child(label),
-                    ),
-                );
-            }
-            pending_header = pending;
+            list = list.child(
+                row().flex_none().h(px(size + 14.)).px(px(6.)).child(
+                    div()
+                        .truncate()
+                        .text_size(px(size - 1.))
+                        .text_color(ink.rgb(MUTED))
+                        .child(tasks::status_label(status)),
+                ),
+            );
             list = list.children(group.map(|tab| self.activity_item(tab, size, compact, cx)));
         }
         div()
@@ -180,7 +166,7 @@ impl Workspace {
             .when_some(
                 tab.reply_preview
                     .as_ref()
-                    .filter(|_| tab.status == Status::Done),
+                    .filter(|_| matches!(tab.status, Status::Done | Status::Waiting)),
                 |s, text| s.child(details().truncate().child(text.to_string())),
             )
             .child(path)

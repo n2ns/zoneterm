@@ -40,6 +40,7 @@ pub(super) fn glyph(name: &'static str, side: f32, color: u32) -> gpui::Svg {
         "pin" => path!("M14 3l7 7-2 1-5 3-1 5-8-8 5-1 3-5zM9 15l-6 6"),
         "pinned" => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 3h12v2h-1.5v6L20 15v1H4v-1l3.5-4V5H6zM11 16h2v5l-1 2-1-2z"/></svg>"#,
         "search" => path!("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"),
+        "copy" => path!("M9 9h12v12H9zM5 15H3V3h12v2"),
         "plus" | "plus-ai" => path!("M12 4v16M4 12h16"),
         "tree" => path!("M4 3v15h6M4 7h6m0-3h4l2 2h5v5H10ZM10 15h4l2 2h5v5H10Z"),
         "files" => path!("M8 2h8l5 5v11H8ZM16 2v5h5M4 6v14q0 2 2 2h11"),

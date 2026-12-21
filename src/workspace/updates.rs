@@ -1,5 +1,6 @@
 //! Deliver PTY updates to their owning session and coalesce screen invalidations.
 use super::*;
+use crate::Status;
 
 /// Coalesces terminal output into at most one repaint per frame.
 #[derive(Default)]
@@ -41,9 +42,14 @@ impl Workspace {
         self.report_focus();
     }
 
-    // One timer per visible feed, independent of the number of clients. Dropping
-    // the handle when the panel is hidden cancels the timer.
+    // The activity panel and decision menu share a single visible timer.
     fn sync_activity_clock(&mut self, cx: &mut Context<Self>) {
+        let decisions = self.overlays.menu == Some(crate::ui::Menu::Tasks(Status::Waiting));
+        if decisions
+            && !crate::tabs::activity::live(&self.tabs).any(|t| t.status == Status::Waiting)
+        {
+            self.overlays.menu = None;
+        }
         let visible = self.sidebar.activity
             && self.overlays.preferences.is_none()
             && if self.fullscreen() {
@@ -51,7 +57,9 @@ impl Workspace {
             } else {
                 !self.sidebar.hidden
             };
-        if !visible || !self.tabs.iter().any(Tab::activity_timed) {
+        if !(decisions && self.overlays.menu.is_some()
+            || visible && self.tabs.iter().any(Tab::activity_timed))
+        {
             self.sidebar.activity_clock = None;
         } else if self.sidebar.activity_clock.is_none() {
             self.sidebar.activity_clock = Some(cx.spawn(async move |view, cx| {

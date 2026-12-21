@@ -166,7 +166,7 @@ impl State {
         update.agent = self.activity.agent();
         update.input_generation = self.input_generation;
         update.conversation_title = self.activity.conversation_title.clone();
-        update.reply_preview = self.activity.reply_preview.clone();
+        update.reply_preview = self.activity.reply_preview();
         update.thread = self.thread();
         update.unverified = self.activity.unverified();
         update.status = self.activity.current();

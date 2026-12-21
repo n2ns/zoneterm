@@ -229,7 +229,12 @@ impl Workspace {
         let ctrl = mods == Modifiers::control();
         match shortcut {
             Some(Action::Find) => self.close_find(cx),
-            Some(action @ (Action::Next | Action::Previous | Action::NextPending)) => {
+            Some(
+                action @ (Action::Next
+                | Action::Previous
+                | Action::NextPending
+                | Action::NextCompleted),
+            ) => {
                 self.close_find(cx);
                 self.run_shortcut(action, win, cx);
             }

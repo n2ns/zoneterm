@@ -299,7 +299,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
-    t.press(shortcut!("o"), cx);
+    t.file_action(88., shortcut!("o"), cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(

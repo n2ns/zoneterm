@@ -188,7 +188,11 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         "search path did not follow the active terminal"
     );
     // A directory search result always starts a new shell in that project.
-    t.press(shortcut!("p"), cx);
+    if cfg!(windows) {
+        t.click(t.viewport(cx).0 / 2., 18., cx);
+    } else {
+        t.press(shortcut!("p"), cx);
+    }
     handle
         .update(cx, |app, _, _| {
             let search = app.overlays.search.as_mut().unwrap();

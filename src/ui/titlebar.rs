@@ -140,7 +140,7 @@ impl Workspace {
             .filter(|path| !path.is_empty());
         // Keep the path suffix visible even when the menus grow at larger font sizes.
         let min_search = if cwd.is_some() { 104. } else { BUTTON };
-        let right = TOOLS + 4. * tasks::button_width(window);
+        let right = TOOLS + self.activity_width(window);
         let search_width = (width - 2. * left.max(right) - 24.).clamp(min_search, 396.);
         let full_search = if language() == Language::En {
             194.
@@ -216,14 +216,31 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, win, cx| this.open_search(win, cx)))
                     .child(ink.tool_icon("search", TOOL_GLYPH, ink.color(MUTED)))
                     .when_some(cwd, |s, path| {
-                        s.px(px(8.)).child(
-                            div()
-                                .min_w_0()
-                                .text_ellipsis_start()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .child(path.to_owned()),
-                        )
+                        s.pl(px(8.))
+                            .pr(px(2.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_ellipsis_start()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(path.to_owned()),
+                            )
+                            .child(
+                                ink.tool(
+                                    0,
+                                    "copy",
+                                    tr!("复制当前目录路径", "Copy current directory path"),
+                                )
+                                .size(px(24.))
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.copy_current_directory(cx);
+                                    },
+                                )),
+                            )
                     })
                     .when(cwd.is_none(), |s| {
                         if search_width >= full_search {
@@ -350,6 +367,7 @@ impl Workspace {
             Action::ToggleSidebar => !self.fullscreen(),
             Action::Collapse => self.panes().len() > 1,
             Action::Next => self.project_tab_count() > 1,
+            Action::NextCompleted => self.next_completed().is_some(),
             Action::NextPending => self.next_pending().is_some(),
             _ => true,
         }
@@ -444,6 +462,7 @@ impl Workspace {
                 .child(item(Action::Next))
                 .child(item(Action::Fullscreen))
                 .child(item(Action::Search))
+                .child(item(Action::NextCompleted))
                 .child(item(Action::NextPending)),
             Menu::Layout => popup()
                 .children(
@@ -496,9 +515,18 @@ impl Workspace {
                     } else {
                         tr!("浏览目录", "Browse Folders")
                     },
-                    key(Action::Open),
+                    match key(Action::Open) {
+                        "" => tr!("工作区旁的 +", "Workspace +"),
+                        binding => binding,
+                    },
                 ))
-                .child(line(Action::Search.label(), key(Action::Search)))
+                .child(line(
+                    Action::Search.label(),
+                    match key(Action::Search) {
+                        "" => tr!("顶部搜索框", "Top search box"),
+                        binding => binding,
+                    },
+                ))
                 .child(line(
                     tr!("切换全屏模式", "Toggle Full Screen"),
                     key(Action::Fullscreen),

@@ -277,7 +277,11 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .unwrap();
     }
     t.open_workspace_panel(cx);
-    t.click(941. + CAPTION, 19., cx);
+    // Running is the first counter. The decision button on its right is localized.
+    let counters = handle
+        .update(cx, |app, win, _| app.activity_width(win))
+        .unwrap();
+    t.click(right - 159. + CAPTION - counters + 20., 19., cx);
     t.click(790. + CAPTION, 99., cx);
     handle
         .update(cx, |app, win, _| {
