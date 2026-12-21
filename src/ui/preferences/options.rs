@@ -112,7 +112,7 @@ impl Workspace {
 
     pub(super) fn general_options(&self, width: f32, scope: Scope, cx: &Context<Self>) -> Div {
         let compact = width < f32::from(self.settings().ui_extent(700.));
-        div()
+        let options = div()
             .flex()
             .flex_col()
             .child(
@@ -187,6 +187,26 @@ impl Workspace {
                 ),
             )
             .child(self.theme_options(width, compact, scope, cx))
+            .child(self.launch_options(cx));
+        #[cfg(windows)]
+        let options = options.child(
+            self.option(
+                tr!("Windows 系统命令集成", "Windows system command integration"),
+                tr!(
+                    "在新开的 WSL 终端中，将缺少的 Windows、System32 和 Windows PowerShell 目录追加到 PATH 末尾。",
+                    "Append the Windows, System32 and Windows PowerShell folders to PATH in new WSL terminals if missing."
+                ),
+                compact,
+            )
+            .child(
+                self.toggle(
+                    "settings-windows-system-path",
+                    self.settings().append_windows_system_path,
+                )
+                .on_click(cx.listener(|app, _, _, cx| app.toggle_windows_system_path(cx))),
+            ),
+        );
+        options
     }
 
     fn cli_option(&self, agent: Agent, cx: &Context<Self>) -> Div {

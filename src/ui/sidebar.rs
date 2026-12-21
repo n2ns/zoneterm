@@ -2,9 +2,20 @@ use super::*;
 use crate::{settings::FontTarget, shortcuts::Action, tabs::activity};
 
 pub(super) const RAIL_WIDTH: f32 = 48.;
-pub(super) const TOOL_HEIGHT: f32 = 36.;
-pub(super) const TOOL_BOTTOM: f32 = 4.;
-pub(super) const TOOL_INSET: f32 = 7.;
+const TOOL_ICON: f32 = 26.;
+const TOOL_HEIGHT: f32 = 36.;
+const TOOL_GAP: f32 = 10.;
+const TOOL_PADDING_Y: f32 = 12.;
+const TOOL_INSET: f32 = 7.;
+const RAIL_BORDER: f32 = 1.;
+
+pub(crate) const LAYOUT_FROM_BOTTOM: f32 = FOOT + TOOL_PADDING_Y + 2. * TOOL_HEIGHT + TOOL_GAP;
+
+pub(super) fn over_layout_button(p: gpui::Point<gpui::Pixels>, height: gpui::Pixels) -> bool {
+    let top = height - px(LAYOUT_FROM_BOTTOM);
+    (top..top + px(TOOL_HEIGHT)).contains(&p.y)
+        && (px(TOOL_INSET)..px(RAIL_WIDTH - TOOL_INSET - RAIL_BORDER)).contains(&p.x)
+}
 
 pub(super) enum SidebarRow<'a> {
     Folder(ProjectRow<'a>),
@@ -225,7 +236,7 @@ impl Workspace {
                                 cx.stop_propagation();
                                 this.close(id, cx);
                             }))
-                            .child(ink.tool_icon("close", 14., ink.color(MUTED))),
+                            .child(ink.tool_icon("close", CLOSE_GLYPH, ink.color(MUTED))),
                     ),
             )
     }
@@ -381,11 +392,7 @@ impl Workspace {
             .hover(move |s| s.bg(ink.rgb(HOVER)).text_color(ink.rgb(TEXT)))
             .on_click(cx.listener(move |this, _, win, cx| {
                 this.focus_workspace(win, cx);
-                if this.project_root() == Some(target.as_str()) && this.project_tab_count() == 0 {
-                    this.open_at(this.host().directory.clone(), None, cx);
-                } else {
-                    this.switch_project(&target, cx);
-                }
+                this.switch_project(&target, cx);
             }))
             .when(!compact, |s| {
                 s.child(ink.glyph("folder", 15., if active { MINT } else { QUIET }))
@@ -440,23 +447,37 @@ impl Workspace {
                 .when(active, |s| s.bg(ink.rgb(0x262b2e)))
                 .when(!active, |s| s.hover(move |s| s.bg(ink.rgb(HOVER))))
                 .tooltip(move |_, cx| cx.new(|_| Tip(label.into())).into())
-                .child(ink.tool_icon(icon, 21., ink.color(if active { TEXT } else { MUTED })))
+                .child(ink.tool_icon(
+                    icon,
+                    TOOL_ICON,
+                    ink.color(if active { TEXT } else { MUTED }),
+                ))
         };
         let view = |icon, label, target| {
             button(icon, label, panel_visible && current == target)
                 .on_click(cx.listener(move |app, _, win, cx| app.select_sidebar(target, win, cx)))
         };
         let shade = if ink.light { 0.045 } else { 0.15 };
-        div()
-            .flex()
+        let rail = div();
+        #[cfg(any(test, feature = "window-test"))]
+        let rail = {
+            let bounds = self.sidebar_state().rail_bounds.clone();
+            rail.on_children_prepainted(move |children, _, _| {
+                bounds.set(Some(
+                    children.try_into().expect("five rail tools and a spacer"),
+                ));
+            })
+        };
+        rail.flex()
             .flex_col()
             .flex_none()
             .w(px(RAIL_WIDTH))
             .h_full()
+            .gap(px(TOOL_GAP))
             .px(px(TOOL_INSET))
-            .py(px(TOOL_BOTTOM))
+            .py(px(TOOL_PADDING_Y))
             .bg(ink.rgb(PANEL).blend(rgb(0).opacity(shade)))
-            .border_r_1()
+            .border_r(px(RAIL_BORDER))
             .border_color(ink.rgb(BORDER))
             .child(view(
                 "workspace",

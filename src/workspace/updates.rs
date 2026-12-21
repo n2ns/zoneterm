@@ -117,6 +117,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         let active = self.tabs.active;
+        let focused = self.focused_terminal();
         let palette = self.tab_palette(&self.tabs[index]);
         let tab = &mut self.tabs[index];
         let id = tab.id;
@@ -124,7 +125,7 @@ impl Workspace {
             return true;
         };
         if let Some(text) = &update.copy {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+            clipboard::write(cx, text.clone());
             tab.session.copied(text);
         }
         if let Some(message) = &update.start_error {
@@ -178,12 +179,8 @@ impl Workspace {
         tab.reply_preview = update.reply_preview;
         if update.status != tab.status {
             tab.status = update.status;
-            self.alerts.status_changed(
-                tab,
-                active != Some(id) || !self.window_active,
-                &self.host.name,
-                &self.settings,
-            );
+            self.alerts
+                .status_changed(tab, focused != Some(id), &self.host.name, &self.settings);
         }
         let running = !tab.exited;
         if history_change && tab.thread.is_some() {

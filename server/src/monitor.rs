@@ -223,7 +223,8 @@ fn codex_thread(pid: i64, dir: &str) -> String {
         Ok(home) if !home.is_empty() && home != "0" => home,
         _ => format!("{}/.codex", std::env::var("HOME").unwrap_or_default()),
     };
-    let root = std::path::Path::new(&home).join("thread-writer-locks");
+    let home = std::path::Path::new(&home);
+    let root = home.join("thread-writer-locks");
     let Ok(files) = std::fs::read_dir(&root) else {
         return String::new();
     };
@@ -255,11 +256,11 @@ fn codex_thread(pid: i64, dir: &str) -> String {
         && let Ok(record) = std::fs::read_to_string(std::path::Path::new(dir).join("codex.id"))
     {
         let record = record.split_inclusive('\n').next().unwrap_or("");
-        if let Some(id) = ids.into_iter().find(|id| record == format!("{pid}:{id}")) {
-            return id;
+        if let Some(id) = ids.iter().find(|id| record == format!("{pid}:{id}")) {
+            return id.clone();
         }
     }
-    String::new()
+    crate::session::codex_root(home, &ids).unwrap_or_default()
 }
 
 #[cfg(test)]

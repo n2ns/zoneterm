@@ -20,7 +20,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(!app.tabs.contains(6));
         })
         .unwrap();
-    t.press(shortcut!("n"), cx);
+    t.new_shell(cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.tabs.len(), 2);
@@ -59,7 +59,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
-    t.click(24., 96., cx);
+    t.open_explorer(cx);
     let previous_label = explorer::search_pixels(window, cx);
     handle
         .update(cx, |app, _, _| {
@@ -99,7 +99,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.sidebar.tree.as_ref().unwrap().model.rows[0].path, TMP);
         })
         .unwrap();
-    t.click(24., 60., cx);
+    t.open_workspace_panel(cx);
     // Keep launch directories separate even when both
     // shells have changed to the same working directory.
     window
@@ -186,7 +186,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             app.activate(8, cx);
         })
         .unwrap();
-    t.press(shortcut!("n"), cx);
+    t.new_shell(cx);
     handle
         .update(cx, |app, _, cx| {
             let tab = app.current().unwrap();

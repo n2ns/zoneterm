@@ -13,6 +13,12 @@ const MONO_KEYS: [&str; 5] = ["m", "e", "n", "l", "o"];
 pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
     let window = t.window;
+    // Reset must restore the faces resolved at startup, including platform fallbacks.
+    let initial_faces = handle
+        .update(cx, |app, _, _| {
+            FontTarget::ALL.map(|target| target.family(&app.settings).clone())
+        })
+        .unwrap();
     // The activity bar is the only space reserved outside Settings.
     let settings_width = 1160. + 48.;
     fit_viewport(window, settings_width, 740., cx).await;
@@ -528,18 +534,48 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         click(1079., y, cx);
         handle
             .update(cx, |app, _, _| {
-                let defaults = settings::Settings::default();
                 for (index, target) in FontTarget::ALL.into_iter().enumerate() {
                     assert_eq!(
                         target.size(&app.settings),
-                        target.size(&defaults) + u32::from(index > i)
+                        target.defaults().1 + u32::from(index > i)
                     );
                     if index <= i {
-                        assert_eq!(target.face(&app.settings), target.face(&defaults));
+                        assert_eq!(target.family(&app.settings), &initial_faces[index]);
                     }
                 }
             })
             .unwrap();
+    }
+    #[cfg(windows)]
+    {
+        general(cx);
+        // Scroll to the last option regardless of how many CLI launch choices are available.
+        window
+            .update(cx, |_, win, cx| {
+                win.draw(cx).clear(cx);
+                win.dispatch_event(
+                    PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: point(px(450.), px(189.)),
+                        delta: gpui::ScrollDelta::Lines(point(0., -100.)),
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.draw(cx).clear(cx);
+            })
+            .unwrap();
+        let y = t.viewport(cx).1 - ui::FOOT - 44.;
+        for enabled in [false, true] {
+            click(1110., y, cx);
+            handle
+                .update(cx, |app, _, _| {
+                    let next = app.settings.launch_policy();
+                    let current = app.current().unwrap().launch_policy;
+                    assert_eq!(next.append_windows_system_path, enabled);
+                    assert!(current.append_windows_system_path);
+                })
+                .unwrap();
+        }
     }
     t.press("escape", cx);
     handle

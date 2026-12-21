@@ -1,6 +1,7 @@
 mod alerts;
 mod chrome;
 mod clients;
+mod clipboard;
 pub(crate) use clients::CliState;
 mod close;
 mod commands;
@@ -222,14 +223,8 @@ impl Workspace {
         crate::placement::observe(window, cx);
         let view = cx.weak_entity();
         window.on_window_should_close(cx, move |win, cx| {
-            view.update(cx, |this, cx| {
-                let close = this.request_window_close(cx);
-                if close {
-                    crate::placement::save(win, cx, &this.storage);
-                }
-                close
-            })
-            .unwrap_or(true)
+            view.update(cx, |this, cx| this.request_window_close(win, cx))
+                .unwrap_or(true)
         });
         cx.observe_window_appearance(window, |this, win, cx| this.apply_theme(win, cx))
             .detach();
@@ -331,7 +326,7 @@ impl Workspace {
     }
 
     pub(super) fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        if let Some(text) = clipboard::read(cx) {
             self.paste_text(&text, cx);
         }
     }

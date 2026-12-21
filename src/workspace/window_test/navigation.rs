@@ -19,9 +19,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // directory and preserves focus with the sidebar collapsed.
     // Settings uses the same category positions regardless of the previous view.
     let return_from_settings = |hidden: bool, cx: &mut gpui::AsyncApp| {
-        explorer::settings_round_trip(handle, &click, (24., t.viewport(cx).1 - 44.), cx);
+        explorer::settings_round_trip(t, |cx| t.open_settings(cx), cx);
         t.open_settings(cx);
-        t.click(24., 60., cx);
+        t.open_workspace_panel(cx);
         handle
             .update(cx, |app, _, _| {
                 assert!(
@@ -33,7 +33,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .unwrap();
         t.click(95., 118., cx);
         if hidden {
-            t.click(24., 60., cx);
+            t.open_workspace_panel(cx);
         }
         handle
             .update(cx, |app, win, _| {
@@ -52,9 +52,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     for (hidden, offset, active) in [(false, 83., 1), (true, 49., 2)] {
         if hidden {
-            t.click(24., 51., cx);
+            t.open_workspace_panel(cx);
             for hidden in [false, true] {
-                t.click(24., 96., cx);
+                t.open_explorer(cx);
                 handle
                     .update(cx, |app, _, _| {
                         assert!(app.sidebar.tree.is_some());
@@ -83,7 +83,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    t.click(24., 51., cx);
+    t.open_workspace_panel(cx);
     t.click(335., 51., cx);
     handle
         .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(1)))
@@ -133,7 +133,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     t.press("escape", cx);
     for hidden in [true, false] {
-        t.click(24., 60., cx);
+        t.open_workspace_panel(cx);
         handle
             .update(cx, |app, win, _| {
                 assert_eq!(app.sidebar.hidden, hidden);

@@ -53,6 +53,10 @@ const FOOT_GAP: f32 = 9.;
 pub(crate) const HEAD: f32 = 34.;
 pub(crate) const TAB_TOP: f32 = 1.;
 pub(crate) const ACCENT_INSET: f32 = 0.;
+// Compact actions share a hit box. Primary navigation has its own larger rail metrics.
+const TOOL_SIDE: f32 = 26.;
+const TOOL_GLYPH: f32 = 16.;
+const CLOSE_GLYPH: f32 = 14.;
 
 pub(crate) fn tab_gutter(width: f32) -> f32 {
     if width < 305. { 2. } else { 4. }
@@ -148,14 +152,18 @@ impl Ink {
         row()
             .id((name, id))
             .group("tool")
-            .size(px(26.))
+            .size(px(TOOL_SIDE))
             .flex_none()
             .justify_center()
             .cursor_pointer()
             .rounded(px(4.))
             .hover(move |s| s.bg(rgb(hover)))
             .tooltip(move |_, cx| cx.new(|_| Tip(hint.into())).into())
-            .child(self.tool_icon(name, if close { 14. } else { 16. }, foreground))
+            .child(self.tool_icon(
+                name,
+                if close { CLOSE_GLYPH } else { TOOL_GLYPH },
+                foreground,
+            ))
     }
 
     pub(crate) fn session_icon(self, agent: Option<Agent>) -> gpui::AnyElement {
@@ -557,26 +565,7 @@ impl Render for Workspace {
                                 row()
                                     .gap_2()
                                     .flex_none()
-                                    .child(Self::launch_button(
-                                        row()
-                                            .id("start")
-                                            .cursor_pointer()
-                                            .rounded(px(7.))
-                                            .bg(ink.rgb(0x203e38))
-                                            .hover(move |s| s.bg(ink.rgb(0x2c534a)))
-                                            .px_3()
-                                            .py_2()
-                                            .gap_2()
-                                            .child(ink.glyph("plus", 15., MINT))
-                                            .child(
-                                                div()
-                                                    .text_color(ink.rgb(MINT))
-                                                    .child(crate::shortcuts::Action::New.label()),
-                                            )
-                                            .child(ink.glyph("chevron-up", 14., MINT)),
-                                        LaunchTarget::Current(self.host().directory.clone()),
-                                        cx,
-                                    ))
+                                    .child(self.home_launch_button(cx))
                                     .child(
                                         row()
                                             .id("browse")

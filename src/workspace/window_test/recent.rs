@@ -3,6 +3,18 @@ use super::*;
 pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
     let window = t.window;
+    // Selecting an empty workspace, even repeatedly, must leave it empty.
+    let folder = t.sidebar_row(0, cx).center();
+    for _ in 0..2 {
+        t.gesture(folder, folder, cx);
+        handle
+            .update(cx, |app, _, _| {
+                assert_eq!(app.project_root(), Some(TMP));
+                assert!(app.tabs.is_empty() && app.panes.is_empty());
+                assert!(app.overlays.launcher.is_none());
+            })
+            .unwrap();
+    }
     // Both the empty-state button and its arrow open the
     // picker. Canceling must leave the session list empty.
     handle
@@ -42,10 +54,27 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.current().unwrap().agent, None);
         })
         .unwrap();
+    let first = t.sidebar_row(1, cx).center();
+    let arrow = point(t.sidebar_row(0, cx).left() + px(10.), folder.y);
+    for (position, collapsed) in [
+        (folder, false),
+        (arrow, true),
+        (arrow, false),
+        (first, false),
+    ] {
+        t.gesture(position, position, cx);
+        handle
+            .update(cx, |app, _, _| {
+                assert_eq!(app.tabs.len(), 1);
+                assert_eq!(app.tabs.active, Some(app.tabs[0].id));
+                assert_eq!(app.sidebar.collapsed.contains(TMP), collapsed);
+            })
+            .unwrap();
+    }
     // Close terminal 6 in the workspace list. A new terminal
     // reusing 6 should still precede terminal 7.
     for _ in 2..=7 {
-        t.press(shortcut!("n"), cx);
+        t.new_shell(cx);
     }
     window
         .update(cx, |_, win, cx| win.draw(cx).clear(cx))
@@ -63,7 +92,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     t.mouse_gesture(MouseButton::Middle, sixth, sixth, cx);
-    t.press(shortcut!("n"), cx);
+    t.new_shell(cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.tabs.len(), 7);
@@ -113,8 +142,8 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.tabs.is_empty());
         })
         .unwrap();
-    // The empty sidebar folder and recent row both reopen the last working directory.
-    for (x, y) in [(98., 84.), (347., 350.), (395., 350.), (687., 350.)] {
+    // The recent row still explicitly opens a terminal.
+    for (x, y) in [(347., 350.), (395., 350.), (687., 350.)] {
         t.click(x, y, cx);
         handle
             .update(cx, |app, win, cx| {

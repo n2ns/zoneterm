@@ -1,0 +1,3 @@
+interface:
+  display_name: "N2N Terminal Packaging"
+  short_description: "Build Windows installers and macOS app bundles"

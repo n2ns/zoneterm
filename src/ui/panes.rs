@@ -356,12 +356,13 @@ impl Workspace {
                 let cwd = self.tabs().get(id).unwrap().cwd.clone();
                 s.child(Self::launch_button(
                     button("plus", tr!("在此窗格新建终端", "New Terminal in This Pane"))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                this.activate(id, cx);
-                            }),
-                        ),
+                        .capture_any_mouse_down(cx.listener(
+                            move |this, event: &gpui::MouseDownEvent, _, cx| {
+                                if matches!(event.button, MouseButton::Left | MouseButton::Right) {
+                                    this.activate(id, cx);
+                                }
+                            },
+                        )),
                     LaunchTarget::Current(cwd),
                     cx,
                 ))
@@ -387,17 +388,18 @@ impl Workspace {
                 button("close", close_label())
                     .on_click(cx.listener(move |this, _, _, cx| this.close(id, cx))),
             )
-            .child(Self::anchored_button(
-                button("more", tr!("更多操作", "More Actions")),
-                cx,
-                move |this, bounds, win, cx| {
-                    let pos = point(
-                        bounds.right() - this.tab_popup_width(),
-                        bounds.bottom() + px(4.),
-                    );
-                    this.show_tab_menu(id, pos, win, cx);
-                },
-            ))
+            .child(Self::measured_button(|bounds| {
+                button("more", tr!("更多操作", "More Actions")).on_click(cx.listener(
+                    move |this, _, win, cx| {
+                        let bounds = bounds.get();
+                        let pos = point(
+                            bounds.right() - this.tab_popup_width(),
+                            bounds.bottom() + px(4.),
+                        );
+                        this.show_tab_menu(id, pos, win, cx);
+                    },
+                ))
+            }))
     }
 
     pub(super) fn drop_target(
@@ -606,6 +608,10 @@ impl Workspace {
                         && app.overlays().pending_close.is_none();
                     let drag = view.clone();
                     window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                        #[cfg(any(test, feature = "window-test"))]
+                        crate::workspace::window_test::session_alerts::isolate_move(
+                            e, phase, window, cx,
+                        );
                         if phase == DispatchPhase::Bubble && e.pressed_button.is_some() {
                             drag.update(cx, |this, cx| this.mouse_move(id, e, window, cx));
                         }

@@ -1,4 +1,5 @@
 mod fonts;
+mod launch;
 mod storage;
 use crate::theme::{DirectoryThemes, TerminalDefault, Theme};
 pub(crate) use storage::Storage;
@@ -7,6 +8,7 @@ use crate::{Agent, i18n::LanguagePreference};
 pub(crate) use fonts::FontTarget;
 #[cfg(test)]
 use gpui::WindowAppearance;
+pub(crate) use launch::LaunchDefault;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -24,6 +26,13 @@ pub(crate) struct Settings {
     pub theme: Theme,
     #[serde(default)]
     pub directory_themes: DirectoryThemes,
+    #[serde(default)]
+    launch_default: LaunchDefault,
+    #[serde(default)]
+    launch_overrides: crate::directory_overrides::DirectoryOverrides<LaunchDefault>,
+    #[cfg(windows)]
+    #[serde(default = "Settings::default_enabled")]
+    pub append_windows_system_path: bool,
     #[serde(rename = "terminal_scheme")]
     pub terminal_theme: TerminalDefault,
     pub ui_font: gpui::SharedString,
@@ -102,6 +111,10 @@ impl Default for Settings {
             shortcuts: Default::default(),
             theme: Theme::Dark,
             directory_themes: DirectoryThemes::default(),
+            launch_default: LaunchDefault::default(),
+            launch_overrides: Default::default(),
+            #[cfg(windows)]
+            append_windows_system_path: Self::default_enabled(),
             terminal_theme: TerminalDefault::FollowApp,
             ui_font: FontTarget::Interface.defaults().0.into(),
             ui_size: FontTarget::Interface.defaults().1,
@@ -239,6 +252,8 @@ impl Settings {
     pub(crate) fn launch_policy(&self) -> n2n_terminal::ai::LaunchPolicy {
         n2n_terminal::ai::LaunchPolicy {
             auto_approve: Agent::ALL.map(|agent| self.auto_allow(agent)),
+            #[cfg(windows)]
+            append_windows_system_path: self.append_windows_system_path,
             ..Default::default()
         }
     }
@@ -535,6 +550,24 @@ fn auto_allow_defaults_on_and_persists_per_cli() {
         settings.toggle_auto_allow(selected);
     }
     assert_eq!(settings.theme, Theme::Light);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_system_path_defaults_on_and_persists_when_disabled() {
+    let defaults = Settings::default();
+    assert!(defaults.append_windows_system_path);
+    let mut legacy = serde_json::to_value(&defaults).unwrap();
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("append_windows_system_path");
+    let mut settings: Settings = serde_json::from_value(legacy).unwrap();
+    assert!(settings.launch_policy().append_windows_system_path);
+    settings.append_windows_system_path = false;
+    let saved = serde_json::to_vec(&settings).unwrap();
+    let loaded: Settings = serde_json::from_slice(&saved).unwrap();
+    assert!(!loaded.launch_policy().append_windows_system_path);
 }
 
 #[test]

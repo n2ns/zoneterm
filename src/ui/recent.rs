@@ -84,7 +84,7 @@ impl Workspace {
                             .child(
                                 row()
                                     .id(("pin-recent", i))
-                                    .size(px(26.))
+                                    .size(px(TOOL_SIDE))
                                     .flex_none()
                                     .justify_center()
                                     .rounded(px(5.))

@@ -112,6 +112,27 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
         wrappers.push(bash_function(name, body));
         zsh.push(zsh_function(name, body));
     }
+    #[cfg(windows)]
+    let system_path = policy.append_windows_system_path;
+    #[cfg(not(windows))]
+    let system_path = false;
+    let (path_setup, path_check) = if system_path {
+        let body = include_str!("../host/windows_path.sh");
+        wrappers.push(bash_function("n2n_windows_path", body));
+        zsh.push(zsh_function("n2n_windows_path", body));
+        zsh.push(include_str!("../integration/windows_login.zsh").into());
+        (
+            include_str!("../host/windows_login.sh")
+                .replace("@PATH_BODY@", body)
+                .replace(
+                    "@BASH_LOGIN@",
+                    include_str!("../integration/windows_login.bash"),
+                ),
+            "n2n_windows_path\n",
+        )
+    } else {
+        (String::new(), "")
+    };
     let mut assets = Vec::new();
     let mut files = Vec::new();
     let mut dirs = Vec::new();
@@ -128,8 +149,9 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
         } else {
             "0"
         };
+        // A user may have changed PATH since login. Keep the recheck local to the wrapper.
         let body = format!(
-            "local -x PATH=\"{}\"\n{}",
+            "local -x PATH=\"{}\"\n{path_check}{}",
             crate::cli::CLIENT_PATH,
             spec.wrapper
                 .replace("@AUTO@", auto)
@@ -165,8 +187,12 @@ pub(super) fn script(policy: LaunchPolicy) -> String {
     }
     files.push("zsh/.zshenv");
     dirs.push("zsh");
+    if system_path {
+        files.push("login.bash");
+    }
     let zshenv = include_str!("../integration/zshenv.zsh").replace("@FUNCTIONS@", &zsh.join("\n"));
     include_str!("../foreground.sh")
+        .replace("@SYSTEM_PATH@", &path_setup)
         .replace("@FILES@", &files.join(" "))
         .replace("@DIRS@", &dirs.join(" "))
         .replace("@CLIENTS@", &clients.join(" "))
@@ -247,6 +273,121 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn windows_system_path_is_optional_for_each_launch() {
+        let enabled = script(LaunchPolicy::default());
+        let disabled = script(LaunchPolicy {
+            append_windows_system_path: false,
+            ..Default::default()
+        });
+        assert!(enabled.contains("/mnt/c/Windows/System32/WindowsPowerShell/v1.0"));
+        assert!(enabled.contains("BASH_FUNC_n2n_windows_path%%"));
+        assert!(enabled.contains("sched +0 n2n_windows_path"));
+        for file in ["zsh/.zprofile", "zsh/.zshrc", "zsh/.zlogin"] {
+            assert!(!enabled.contains(file));
+        }
+        assert!(enabled.contains("login.bash"));
+        assert!(!enabled.contains("PROMPT_COMMAND"));
+        assert!(!enabled.contains("precmd_functions"));
+        // bash_function encloses these bodies in single quotes.
+        assert!(!include_str!("../host/windows_path.sh").contains('\''));
+        assert!(!disabled.contains("/mnt/c/Windows"));
+        assert!(!disabled.contains("n2n_windows_path"));
+        assert!(!disabled.contains("login.bash"));
+        assert!(!disabled.contains("sched +0"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires the Ubuntu_26 WSL distribution"]
+    fn windows_system_path_appends_only_missing_directories() {
+        // Control directory identity independently of the host's drive mounts.
+        let snippet = include_str!("../host/windows_path.sh").replace("/mnt/", "$root/mnt/");
+        let script = r#"
+set -e
+root=$(mktemp -d /tmp/n2n-path.XXXXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+win=$root/mnt/c/Windows
+sys=$win/System32
+ps=$sys/WindowsPowerShell/v1.0
+mkdir -p "$ps" "$root/mnt/C/Windows"
+ln -s Windows "$root/mnt/c/WINDOWS"
+apply_path() {
+@PATH_BODY@
+}
+check() (
+    PATH=$1
+    WSL_INTEROP=$2
+    apply_path
+    [ "$PATH" = "$3" ] || { printf 'expected %s, got %s\n' "$3" "$PATH" >&2; exit 1; }
+)
+base="/opt/with spaces:/usr/bin:$win.old"
+all="$base:$win:$sys:$ps"
+check "$base" "" "$base"
+check "$base" enabled "$all"
+check "$all" enabled "$all"
+partial="$root/mnt/c/WINDOWS/System32/:/usr/bin:$root/mnt/c/WINDOWS"
+check "$partial" enabled "$partial:$ps"
+aliases="$win//:$sys/.:$ps///"
+check "$aliases" enabled "$aliases"
+wrong_mount="$root/mnt/C/Windows:$sys/."
+check "$wrong_mount" enabled "$wrong_mount:$win:$ps"
+unlink "$root/mnt/c/WINDOWS"
+mkdir -p "$root/mnt/c/WINDOWS/System32"
+check "$partial" enabled "$partial:$win:$sys:$ps"
+"#
+        .replace("@PATH_BODY@", &snippet)
+        .replace("\r\n", "\n");
+        for shell in [
+            &["/bin/sh"][..],
+            &["/bin/bash", "--noprofile", "--norc", "-O", "nocasematch"],
+        ] {
+            let mut cmd = crate::host::command(crate::host::TEST_HOST, "/").unwrap();
+            let output = cmd.args(shell).arg("-c").arg(&script).output().unwrap();
+            assert!(
+                output.status.success(),
+                "{shell:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires Ubuntu_26 with Windows mounted under /mnt/c"]
+    fn windows_system_path_follows_login_profiles() {
+        check_windows_login(include_str!("../host/windows_path_test.sh"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires Ubuntu_26 with /usr/bin/zsh and Windows mounted under /mnt/c"]
+    fn windows_system_path_preserves_zsh_startup_directory() {
+        check_windows_login(include_str!("../host/windows_zsh_test.sh"));
+    }
+
+    #[cfg(windows)]
+    fn check_windows_login(fixture: &str) {
+        // Use the real login function and wrappers, with no monitor or AI process.
+        let bridge = script(LaunchPolicy::default());
+        let mut cmd = crate::host::command(crate::host::TEST_HOST, "/").unwrap();
+        let output = cmd
+            .env("WSLENV", "N2N_BRIDGE/u")
+            .env(
+                "N2N_BRIDGE",
+                bridge.trim_end().strip_suffix("login_shell -l").unwrap(),
+            )
+            .args(["/bin/sh", "-c", &fixture.replace("\r\n", "\n")])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
     fn the_monitor_and_hooks_run_the_helper() {
         let script = script(LaunchPolicy::default());
         let helper = crate::host::helper_path();
@@ -259,6 +400,9 @@ mod tests {
         }
         assert!(!script.contains("perl"));
         assert!(!script.contains("@HELPER"));
+        assert!(!script.contains("@SYSTEM_PATH@"));
+        assert!(!script.contains("@PATH_BODY@"));
+        assert!(!script.contains("@BASH_LOGIN@"));
         assert!(!script.contains("@CLIENTS@") && !script.contains("@ZSHENV@"));
     }
 
@@ -267,7 +411,7 @@ mod tests {
         for selected in Agent::ALL {
             let script = script(LaunchPolicy {
                 auto_approve: Agent::ALL.map(|agent| agent == selected),
-                isolate_extensions: false,
+                ..Default::default()
             });
             for agent in Agent::ALL {
                 let name = agent.command();
@@ -290,9 +434,17 @@ mod tests {
                     .replace("@HELPER@", &crate::host::helper_path())
                     .replace("@ISOLATE_EXTENSIONS@", "0")
                     .replace("\r\n", "\n");
+                let check = if cfg!(windows) {
+                    "n2n_windows_path\n"
+                } else {
+                    ""
+                };
                 assert_eq!(
                     body,
-                    format!("local -x PATH=\"{}\"\n{expected}", crate::cli::CLIENT_PATH)
+                    format!(
+                        "local -x PATH=\"{}\"\n{check}{expected}",
+                        crate::cli::CLIENT_PATH
+                    )
                 );
                 assert!(!body.contains('\''));
                 let zsh = format!("\n{name}() {{\nemulate -L zsh\n{body}\n}}");

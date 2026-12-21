@@ -9,13 +9,14 @@ pub(super) async fn exercise(
     cx: &mut AsyncApp,
 ) {
     let window: AnyWindowHandle = handle.into();
+    let t = Desktop { handle, window };
     let width = |cx: &mut AsyncApp| {
         handle
             .update(cx, |app, win, _| app.pane_area(win).left)
             .unwrap()
     };
     let workspace_width = width(cx);
-    click(24., 96., cx);
+    t.open_explorer(cx);
     let edge = width(cx);
     assert_eq!(edge, workspace_width);
     for index in [0, 1] {
@@ -55,7 +56,7 @@ pub(super) async fn exercise(
             assert_eq!(app.tabs.len(), 2);
         })
         .unwrap();
-    click(24., 96., cx);
+    t.open_explorer(cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.launcher.is_none());
@@ -64,8 +65,18 @@ pub(super) async fn exercise(
         })
         .unwrap();
     // The settings panel must not replace or reload the expanded tree model.
-    for exit in [(94., 18.), (24., 96.)] {
-        settings_round_trip(handle, click, exit, cx);
+    for via_rail in [false, true] {
+        settings_round_trip(
+            t,
+            |cx| {
+                if via_rail {
+                    t.open_explorer(cx);
+                } else {
+                    click(94., 18., cx);
+                }
+            },
+            cx,
+        );
         handle
             .update(cx, |app, _, _| {
                 assert!(app.sidebar.tree.as_ref().unwrap().model.rows[1].expanded);
@@ -85,12 +96,10 @@ pub(super) async fn exercise(
         cx,
     );
     assert_eq!(width(cx), 341.);
-    click(24., 60., cx);
+    t.open_workspace_panel(cx);
     assert_eq!(width(cx), 341.);
-    let gear_y = handle
-        .update(cx, |_, win, _| f32::from(win.viewport_size().height) - 44.)
-        .unwrap();
-    click(24., gear_y, cx);
+
+    t.open_settings(cx);
     gesture(point(px(341.), px(300.)), point(px(275.), px(300.)), cx);
     handle
         .update(cx, |app, _, _| {
@@ -98,12 +107,12 @@ pub(super) async fn exercise(
             assert_eq!(app.sidebar.width, Some(275.));
         })
         .unwrap();
-    click(24., gear_y, cx);
+    t.open_settings(cx);
     assert_eq!(width(cx), 275.);
-    click(24., 96., cx);
+    t.open_explorer(cx);
     assert_eq!(width(cx), 275.);
     preview_and_send(Desktop { handle, window }, cx).await;
-    click(24., 60., cx);
+    t.open_workspace_panel(cx);
     handle
         .update(cx, |app, win, cx| {
             assert!(app.sidebar.tree.is_none() && !app.sidebar.hidden);
@@ -362,12 +371,8 @@ pub(super) fn search_pixels(window: AnyWindowHandle, cx: &mut AsyncApp) -> Vec<u
         .unwrap()
 }
 
-pub(super) fn settings_round_trip(
-    handle: WindowHandle<Workspace>,
-    click: &impl Fn(f32, f32, &mut AsyncApp),
-    exit: (f32, f32),
-    cx: &mut AsyncApp,
-) {
+pub(super) fn settings_round_trip(t: Desktop, exit: impl FnOnce(&mut AsyncApp), cx: &mut AsyncApp) {
+    let handle = t.handle;
     let state = |app: &Workspace, win: &Window| {
         (
             app.sidebar.tree.is_some(),
@@ -376,13 +381,9 @@ pub(super) fn settings_round_trip(
             app.tabs.active,
         )
     };
-    let (before, gear_y) = handle
-        .update(cx, |app, win, _| {
-            (state(app, win), f32::from(win.viewport_size().height) - 44.)
-        })
-        .unwrap();
-    click(24., gear_y, cx);
-    click(90., 182., cx);
+    let before = handle.update(cx, |app, win, _| state(app, win)).unwrap();
+    t.open_settings(cx);
+    t.click(90., 182., cx);
     handle
         .update(cx, |app, _, _| {
             assert!(
@@ -391,7 +392,7 @@ pub(super) fn settings_round_trip(
             );
         })
         .unwrap();
-    click(exit.0, exit.1, cx);
+    exit(cx);
     handle
         .update(cx, |app, win, _| {
             assert!(app.overlays.preferences.is_none() && app.focus.is_focused(win));

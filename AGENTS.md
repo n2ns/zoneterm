@@ -33,6 +33,7 @@ Choose by task. Follow additional links only for the parts of the change that ne
 | [n2n-terminal-ai](.agents/skills/n2n-terminal-ai/SKILL.md) | CLI adapters, identity, status and recovery |
 | [n2n-terminal-perf](.agents/skills/n2n-terminal-perf/SKILL.md) | Profiling, rendering cost, latency and memory |
 | [n2n-terminal-test](.agents/skills/n2n-terminal-test/SKILL.md) | Build commands, focused checks and live regression tests |
+| [n2n-terminal-package](.agents/skills/n2n-terminal-package/SKILL.md) | Windows installers, macOS app bundles and local package verification |
 
 ## Verification
 

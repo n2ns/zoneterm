@@ -142,7 +142,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     cx.background_executor().timer(Duration::from_secs(2)).await;
     if file_draft {
         let desktop = Desktop { handle, window };
-        desktop.click(24., 96., cx);
+        desktop.open_explorer(cx);
         super::explorer::send_draft(desktop, true, cx).await;
         handle.update(cx, |_, win, _| win.remove_window()).unwrap();
         return;
@@ -219,6 +219,8 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
             assert!(app.tabs[1].idle.sleeping);
             assert!(!original.matches(&app.tabs[1].session));
             eprintln!("Pi hibernated");
+            // Waking an existing tab must not require startup restoration.
+            app.settings.restore_ai = false;
             app.open_history(win, cx);
             app.commit(thread.as_str(), cx);
         })
@@ -243,10 +245,10 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
             "/bin/sh",
             "-c",
             r#"
-resume=$(printf 'n2n-terminal\n--agent\npi\n--session\n%s' "$1")
+resume=$(printf 'n2n-terminal\n--restore-agent\npi\n/home/user/_projects\n--session\n%s' "$1")
 for shell in /proc/[0-9]*; do
     case $(cat "$shell/comm" 2>/dev/null) in sh|dash|bash) ;; *) continue ;; esac
-    [ "$(tr '\0' '\n' < "$shell/cmdline" 2>/dev/null | tail -n 5)" = "$resume" ] || continue
+    [ "$(tr '\0' '\n' < "$shell/cmdline" 2>/dev/null | tail -n 6)" = "$resume" ] || continue
     stat=$(cat "$shell/stat" 2>/dev/null) || continue
     set -- ${stat##*) }
     [ "$(cat "/proc/$6/comm" 2>/dev/null)" = pi ] || continue
@@ -386,6 +388,8 @@ exit 2
 pub(super) type Clients = &'static [(Agent, &'static str)];
 
 // Each pane has its own marker, including when the same CLI runs twice.
+pub(super) const CODEX_PAIR: [(Agent, &str); 2] =
+    [(Agent::Codex, "CEDAR"), (Agent::Codex, "LOTUS")];
 pub(super) const OPENCODE_PAIR: [(Agent, &str); 2] =
     [(Agent::OpenCode, "CEDAR"), (Agent::OpenCode, "LOTUS")];
 pub(super) const FOUR_CLIENTS: [(Agent, &str); 4] = [

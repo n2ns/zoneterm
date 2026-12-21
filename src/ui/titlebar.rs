@@ -214,7 +214,7 @@ impl Workspace {
                     .cursor_pointer()
                     .hover(move |s| s.border_color(ink.rgb(QUIET)).text_color(ink.rgb(TEXT)))
                     .on_click(cx.listener(|this, _, win, cx| this.open_search(win, cx)))
-                    .child(ink.tool_icon("search", 16., ink.color(MUTED)))
+                    .child(ink.tool_icon("search", TOOL_GLYPH, ink.color(MUTED)))
                     .when_some(cwd, |s, path| {
                         s.px(px(8.)).child(
                             div()
@@ -292,10 +292,9 @@ impl Workspace {
         let width = self.menu_width(window);
         let tools_end = window.viewport_size().width - px(TOOLS);
         let tools_start = tools_end - px(self.activity_width(window));
-        let layout_top = px(FOOT + sidebar::TOOL_BOTTOM + 2. * sidebar::TOOL_HEIGHT);
         let frame = div().absolute();
         let frame = match self.overlays().menu {
-            Some(Menu::Layout) => frame.bottom(layout_top + px(4.)),
+            Some(Menu::Layout) => frame.bottom(px(sidebar::LAYOUT_FROM_BOTTOM + 4.)),
             Some(m) if m.in_footer() => frame.bottom(px(FOOT + 4.)),
             _ => frame.top(px(TITLE)),
         };
@@ -322,12 +321,7 @@ impl Workspace {
                             return;
                         }
                     }
-                    let top = size.height - layout_top;
-                    if (top..top + px(sidebar::TOOL_HEIGHT)).contains(&p.y)
-                        && (px(sidebar::TOOL_INSET)
-                            ..px(sidebar::RAIL_WIDTH - sidebar::TOOL_INSET - 1.))
-                            .contains(&p.x)
-                    {
+                    if sidebar::over_layout_button(p, size.height) {
                         return;
                     }
                     let over_menu =

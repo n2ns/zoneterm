@@ -19,12 +19,17 @@ impl Workspace {
         self.pointer.pressed.clear();
     }
 
-    pub(crate) fn request_window_close(&mut self, cx: &mut Context<Self>) -> bool {
+    fn save_window_state(&self, win: &Window, cx: &Context<Self>) {
+        self.save_layout();
+        crate::placement::save(win, cx, &self.storage);
+    }
+
+    pub(crate) fn request_window_close(&mut self, win: &Window, cx: &mut Context<Self>) -> bool {
         if self.overlays.pending_close.is_some() {
             return false;
         }
         if !self.tabs.iter().any(Tab::protected) {
-            self.save_layout();
+            self.save_window_state(win, cx);
             return true;
         }
         self.ask_close(CloseTarget::Window);
@@ -69,8 +74,7 @@ impl Workspace {
                 cx.notify();
             }
             CloseTarget::Window => {
-                self.save_layout();
-                crate::placement::save(win, cx, &self.storage);
+                self.save_window_state(win, cx);
                 win.remove_window();
             }
         }

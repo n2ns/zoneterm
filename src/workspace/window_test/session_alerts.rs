@@ -1,5 +1,27 @@
 use super::*;
 
+// While the test awaits a real foreground change, the native pointer can move
+// independently of the injected press. GPUI 0.3 starts a drag on displacement
+// alone, even for moves with no button down.
+struct SyntheticPress(AnyWindowHandle);
+impl gpui::Global for SyntheticPress {}
+
+pub(crate) fn isolate_move(
+    event: &MouseMoveEvent,
+    phase: gpui::DispatchPhase,
+    win: &gpui::Window,
+    cx: &mut gpui::App,
+) {
+    if phase == gpui::DispatchPhase::Capture
+        && event.pressed_button.is_none()
+        && cx
+            .try_global::<SyntheticPress>()
+            .is_some_and(|press| press.0 == win.window_handle())
+    {
+        cx.stop_propagation();
+    }
+}
+
 // Exercise the app-side notification callback, not the system's own click.
 pub(super) async fn search_and_navigation(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
@@ -105,6 +127,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     window
         .update(cx, |_, win, cx| {
             win.draw(cx).clear(cx);
+            assert!(!cx.has_active_drag());
+            cx.set_global(SyntheticPress(window));
             win.dispatch_event(
                 PlatformInput::MouseDown(MouseDownEvent {
                     button: MouseButton::Left,
@@ -114,12 +138,26 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 }),
                 cx,
             );
+            // Reproduce an unrelated desktop hover beyond GPUI's drag threshold.
+            win.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: tab1 + point(px(320.), px(100.)),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert!(
+                !cx.has_active_drag(),
+                "native hover stole the sidebar press"
+            );
         })
         .unwrap();
     t.foreground(0, Some(Agent::Codex), cx).await;
     window
         .update(cx, |_, win, cx| {
             win.draw(cx).clear(cx);
+            cx.remove_global::<SyntheticPress>();
+            assert!(!cx.has_active_drag());
             win.dispatch_event(
                 PlatformInput::MouseUp(MouseUpEvent {
                     button: MouseButton::Left,
@@ -169,7 +207,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     // With the sidebar collapsed, the status panel still
     // lists multiple terminals with the same status.
-    t.click(24., 51., cx);
+    t.open_workspace_panel(cx);
     // Collapsing the sidebar leaves the title bar unchanged.
     t.click(290., 18., cx);
     handle
@@ -226,7 +264,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     t.press("escape", cx);
-    t.click(24., 60., cx);
+    t.open_workspace_panel(cx);
     t.open_root_launcher(cx);
     t.press("escape", cx);
     for (y, id) in [(118., 1), (152., 2)] {
@@ -238,7 +276,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    t.click(24., 60., cx);
+    t.open_workspace_panel(cx);
     t.click(941. + CAPTION, 19., cx);
     t.click(790. + CAPTION, 99., cx);
     handle
@@ -340,7 +378,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     cx.background_executor()
         .timer(Duration::from_millis(90))
         .await;
-    t.click(24., 51., cx);
+    t.open_workspace_panel(cx);
     handle
         .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(2)))
         .unwrap();
@@ -388,4 +426,53 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     t.press("escape", cx);
+    covered_terminal(t, cx).await;
+}
+
+async fn covered_terminal(t: Desktop, cx: &mut gpui::AsyncApp) {
+    let handle = t.handle;
+    let was_active = handle
+        .update(cx, |app, _, cx| {
+            let active = app.window_active;
+            app.set_window_active(true, cx);
+            assert_eq!(app.tabs.active, Some(2));
+            active
+        })
+        .unwrap();
+    for (settings, title, status) in [
+        (false, "Claude Code · Done", Status::Done),
+        (true, "Claude Code · Waiting for input", Status::Waiting),
+    ] {
+        handle
+            .update(cx, |app, win, cx| {
+                if settings {
+                    app.open_settings(win, cx);
+                } else {
+                    app.preview_file("/etc/hosts".into(), win, cx);
+                }
+                app.alerts.notifications.sent.clear();
+            })
+            .unwrap();
+        t.send_title(1, title, cx);
+        live::until(handle, cx, "covered terminal status", |app| {
+            app.tabs[1].status == status
+        })
+        .await;
+        handle
+            .update(cx, |app, _, cx| {
+                assert_eq!(app.alerts.notifications.sent.last(), Some(&(2, status)));
+                app.set_window_active(false, cx);
+                app.set_window_active(true, cx);
+                assert!(app.alerts.inbox.entries().next().unwrap().unread);
+            })
+            .unwrap();
+        t.press("escape", cx);
+        live::until(handle, cx, "visible terminal marks notice read", |app| {
+            !app.alerts.inbox.entries().next().unwrap().unread
+        })
+        .await;
+    }
+    handle
+        .update(cx, |app, _, cx| app.set_window_active(was_active, cx))
+        .unwrap();
 }

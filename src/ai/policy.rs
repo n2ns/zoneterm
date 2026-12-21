@@ -5,6 +5,9 @@ use crate::Agent;
 pub struct LaunchPolicy {
     /// Whether each AI client starts with automatic approval, in [`Agent::ALL`] order.
     pub auto_approve: [bool; Agent::ALL.len()],
+    /// Append missing Windows system directories to this WSL terminal's PATH.
+    #[cfg(windows)]
+    pub append_windows_system_path: bool,
     /// Optional isolation for tests that exercise idle clients without third-party extensions.
     pub isolate_extensions: bool,
 }
@@ -14,6 +17,8 @@ impl Default for LaunchPolicy {
     fn default() -> Self {
         Self {
             auto_approve: [true; Agent::ALL.len()],
+            #[cfg(windows)]
+            append_windows_system_path: true,
             isolate_extensions: false,
         }
     }

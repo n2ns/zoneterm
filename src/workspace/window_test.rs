@@ -47,27 +47,31 @@ macro_rules! shortcut {
 }
 mod activity;
 mod appearance;
+mod cases;
 mod dragging;
 mod explorer;
 mod files;
 mod fullscreen;
 mod grid;
 mod harness;
+mod launch;
 mod live;
 mod mouse;
 mod navigation;
 mod picker;
 mod recent;
 // Notification clicks are simulated through the Windows tray.
-mod session_alerts;
+pub(crate) mod session_alerts;
 mod settings_page;
 mod splits;
 mod tab_actions;
 mod workspaces;
 
 fn restart_mode() -> Option<(live::restart::Phase, live::Clients)> {
-    use live::{FOUR_CLIENTS, OPENCODE_PAIR, restart::Phase};
+    use live::{CODEX_PAIR, FOUR_CLIENTS, OPENCODE_PAIR, restart::Phase};
     match std::env::var("N2N_TEST_LIVE").as_deref() {
+        Ok("codex-save") => Some((Phase::Save, &CODEX_PAIR)),
+        Ok("codex-load") => Some((Phase::Load, &CODEX_PAIR)),
         Ok("restart-save") => Some((Phase::Save, &FOUR_CLIENTS)),
         Ok("restart-load") => Some((Phase::Load, &FOUR_CLIENTS)),
         Ok("opencode-save") => Some((Phase::Save, &OPENCODE_PAIR)),
@@ -79,7 +83,7 @@ fn restart_mode() -> Option<(live::restart::Phase, live::Clients)> {
 pub(crate) fn live_enabled() -> bool {
     matches!(
         std::env::var("N2N_TEST_LIVE").as_deref(),
-        Ok("1" | "resume-tab" | "file-draft" | "four" | "ime" | "ime-stream")
+        Ok("launch-default" | "1" | "resume-tab" | "file-draft" | "four" | "ime" | "ime-stream")
     ) || restart_mode().is_some()
 }
 
@@ -159,12 +163,30 @@ fn wsl_window_switch_and_render() {
 /// Runs the window test. macOS opens windows only on the main thread, where libtest never
 /// runs a test, so the `window-test` build calls this from `main`.
 pub(crate) fn run() {
+    // A panic cannot unwind through AppKit. Preserve diagnostics and report a
+    // failed child to the suite without opening the macOS crash reporter.
+    #[cfg(all(target_os = "macos", feature = "window-test"))]
+    {
+        let report = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            report(info);
+            std::process::exit(101);
+        }));
+    }
+    cases::check_mode();
+    let case = if live_enabled() {
+        None
+    } else {
+        let Some(case) = cases::select() else { return };
+        clipboard::isolate();
+        Some(case)
+    };
     // Closing the last window ends the run early with success, so the last step marks the end.
     // macOS exits inside the quit itself, so the check runs in the quit callback.
     static FINISHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
-        .run(|cx| {
+        .run(move |cx| {
             cx.on_app_quit(|_| {
                 assert!(
                     restart_mode().is_some()
@@ -197,8 +219,10 @@ pub(crate) fn run() {
                         let app = Workspace::new(
                             Some(HOST.into()),
                             match std::env::var("N2N_TEST_LIVE").as_deref() {
-                                Ok("restart-load" | "opencode-load") => None,
-                                Ok("1" | "resume-tab" | "file-draft") => Some(HOME.as_str().into()),
+                                Ok("restart-load" | "opencode-load" | "codex-load") => None,
+                                Ok("launch-default" | "1" | "resume-tab" | "file-draft") => {
+                                    Some(HOME.as_str().into())
+                                }
                                 _ => Some(PROJECTS.as_str().into()),
                             },
                             Default::default(),
@@ -262,57 +286,15 @@ pub(crate) fn run() {
                     .update(cx, |_, win, cx| win.draw(cx).clear(cx))
                     .unwrap();
                 desktop.assert_logos(false, false, cx);
-                if live_enabled() {
+                if std::env::var("N2N_TEST_LIVE").as_deref() == Ok("launch-default") {
+                    launch::live_agent(desktop, cx).await;
+                } else if live_enabled() {
                     live::run(handle, cx).await;
                     return;
+                } else {
+                    case.unwrap().exercise(desktop, cx).await;
                 }
-                files::drop_image(handle, cx).await;
-                // Opening a terminal in the same directory should change
-                // only the count on the right of the status bar.
-                let single = desktop.footer_count(cx);
-                desktop.press(shortcut!("n"), cx);
-                assert!(single != desktop.footer_count(cx), "终端总数未刷新");
-                handle
-                    .update(cx, |app, _, cx| {
-                        assert_eq!(app.tabs.len(), 2);
-                        assert_eq!(app.tabs.active, Some(2));
-                        assert_eq!(app.tabs[1].agent, None);
-                        app.begin_edit(cx);
-                        app.commit("第二个会话", cx);
-                        app.submit(cx);
-                        assert_eq!(app.current().unwrap().label(), "第二个会话");
-                    })
-                    .unwrap();
-                session_alerts::search_and_navigation(desktop, cx).await;
-                navigation::exercise(desktop, cx).await;
-                settings_page::exercise(desktop, cx).await;
-                dragging::exercise(desktop, cx).await;
-                session_alerts::exercise(desktop, cx).await;
-                splits::exercise(desktop, &single, cx).await;
-                picker::exercise(desktop, cx).await;
-                workspaces::exercise(desktop, cx);
-                tab_actions::exercise(desktop, cx).await;
-                recent::exercise(desktop, cx);
-                grid::exercise(desktop, cx).await;
-                activity::exercise(desktop, cx).await;
-                mouse::unreported_presses(desktop, cx).await;
-                let (previous, shell) = handle
-                    .update(cx, |app, _, cx| {
-                        let previous = app.tabs.active.unwrap();
-                        app.open_at(app.current().unwrap().cwd.clone(), None, cx);
-                        (previous, app.tabs.active.unwrap())
-                    })
-                    .unwrap();
-                assert_ne!(shell, previous);
-                live::until(handle, cx, "shell ready for EOF", |app| {
-                    live::screen(app.current().unwrap()).contains(PROMPT)
-                })
-                .await;
-                desktop.press("ctrl-d", cx);
-                live::until(handle, cx, "EOF removes only its shell", |app| {
-                    !app.tabs.contains(shell) && app.tabs.live(previous).is_some()
-                })
-                .await;
+                cases::completed();
                 FINISHED.store(true, std::sync::atomic::Ordering::Relaxed);
                 handle.update(cx, |_, win, _| win.remove_window()).unwrap();
             })

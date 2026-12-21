@@ -214,7 +214,7 @@ impl Workspace {
                 self.activate(id, cx);
             }
             self.focus.focus(window, cx);
-            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            if let Some(text) = super::clipboard::read(cx) {
                 self.paste_into(id, &text, cx);
             }
             return;
@@ -392,7 +392,7 @@ impl Workspace {
             return;
         }
         if let Some(text) = tab.session.selection_text().filter(|text| !text.is_empty()) {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            super::clipboard::write(cx, text);
         }
     }
 

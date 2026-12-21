@@ -4,7 +4,7 @@ use crate::tabs::activity::summary;
 // Opt-in live mode: a single real Pi turn, then a restart with no additional prompt.
 pub(super) async fn resume_pi(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
-    t.click(24., 130., cx);
+    t.open_activity(cx);
     t.click(120., 130., cx);
     let (thread, shell) = handle
         .update(cx, |app, win, _| {
@@ -163,7 +163,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             }
         })
         .unwrap();
-    t.click(24., 130., cx);
+    t.open_activity(cx);
     for id in [original, second] {
         t.press("f9", cx);
         handle
@@ -192,7 +192,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(second)))
         .unwrap();
-    t.click(24., 130., cx);
+    t.open_activity(cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.sidebar.hidden && app.sidebar.activity_clock.is_none());

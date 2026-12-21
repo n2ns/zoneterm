@@ -46,6 +46,7 @@ pub struct Activity {
     submitted: bool,
     approval_cleared: bool,
     draft_input: bool,
+    draft_enter: bool,
     native: Option<Status>,
     session_id: Option<RuntimeId>,
     // Signed by the adapter for this PTY and foreground group.
@@ -147,6 +148,11 @@ impl Activity {
             if self.signed_id().map(SessionId::as_str) != Some(id) {
                 return;
             }
+            // A signed turn start confirms Enter. Keep drafts typed after that key.
+            if self.draft_enter && event == "running" {
+                self.draft_input = false;
+            }
+            self.draft_enter = false;
         }
         self.native_event(agent.command(), event, id);
         // A late completion from a different conversation cannot change ownership.
@@ -383,7 +389,10 @@ impl Activity {
             && self.native.is_some()
         {
             // Enter may select a menu item or submit an empty prompt. Wait for the TUI.
-            self.draft_input = !matches!(bytes, b"\r" | b"\x03");
+            self.draft_enter = bytes == b"\r" && self.draft_input && old != Status::Waiting;
+            if bytes != b"\r" {
+                self.draft_input = bytes != b"\x03";
+            }
             return false;
         }
         // Answering a dialog neither submits nor discards a pending draft.
@@ -631,6 +640,28 @@ mod tests {
         assert!(a.signed_id().is_none());
         a.signed_event(Agent::Pi, "done", second.as_str());
         assert_eq!(a.signed_id(), Some(&second));
+    }
+
+    #[test]
+    fn signed_turn_requires_confirmation_before_releasing_a_draft() {
+        let mut a = Activity::default();
+        let agent = Agent::OpenCode;
+        let id = SessionId::parse(agent, "ses_012345abcdefABCxyz01234567").unwrap();
+        a.foreground(Some(agent));
+        a.signed_event(agent, "route", id.as_str());
+        a.signed_event(agent, "done", id.as_str());
+        a.input(b"@file");
+        a.input(b"\r");
+        assert!(!a.completed(agent, &id));
+        a.signed_event(agent, "running", id.as_str());
+        a.signed_event(agent, "done", id.as_str());
+        assert!(a.completed(agent, &id));
+        a.input(b"first");
+        a.input(b"\r");
+        a.input(b"next");
+        a.signed_event(agent, "running", id.as_str());
+        a.signed_event(agent, "done", id.as_str());
+        assert!(!a.completed(agent, &id));
     }
 
     #[test]

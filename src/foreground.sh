@@ -20,6 +20,7 @@ N2N_ZSH
 # Bash and zsh load their normal login files, so user aliases/functions still take precedence.
 login_shell() {
     unset N2N_PTY_TOKEN
+@SYSTEM_PATH@
     if [ -n "$n2n_dir" ] && [ -x "$n2n_dir/event" ]; then
         if [ -d "$n2n_dir/zsh" ]; then
             exec /usr/bin/env N2N_DIR="$n2n_dir" N2N_TTY="$(tty)" ZDOTDIR="$n2n_dir/zsh" \

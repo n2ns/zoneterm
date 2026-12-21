@@ -4,6 +4,7 @@
 extern crate n2n_terminal;
 
 mod desktop;
+mod directory_overrides;
 mod glyph;
 mod history;
 mod inbox;

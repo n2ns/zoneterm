@@ -225,6 +225,7 @@ impl Workspace {
         self.projects.items.remove(index);
         match self.projects.current {
             Some(current) if current == index => {
+                self.overlays.preview = None;
                 self.projects.current = None;
                 self.panes = Panes::default();
                 self.tabs.active = None;

@@ -45,6 +45,9 @@ struct Evidence {
 async fn complete_turns(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients, nonce: u32) {
     let count = clients.len();
     prepare_client_turns(handle, cx, clients, |word| {
+        if clients == CODEX_PAIR && word == clients[0].1 {
+            return format!("Spawn one subagent to reply OK without tools. Wait for its reply. Then reply only with {word} followed by a dash then {nonce}. No files or shell commands.");
+        }
         format!("Reply only with {word} followed by a dash then {nonce}. No tools or files.")
     })
     .await;
@@ -290,7 +293,7 @@ impl Phase {
                         tab.agent.unwrap()
                     );
                 }
-                if !app.request_window_close(cx) {
+                if !app.request_window_close(win, cx) {
                     assert!(self == Self::Load);
                     assert!(app.overlays.pending_close == Some(CloseTarget::Window));
                     let protected: Vec<_> = app

@@ -1,86 +1,13 @@
-//! Theme inheritance follows the starting directory in each WSL distribution.
+//! Theme inheritance follows the starting directory on each host.
 use super::Theme;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use crate::directory_overrides::DirectoryOverrides;
 
-// Preserve root and treat backslashes as ordinary Linux filename characters.
-fn key(path: &str) -> &str {
-    let name = path.trim_end_matches('/');
-    if name.is_empty() && !path.is_empty() {
-        "/"
-    } else {
-        name
-    }
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-#[serde(transparent)]
-pub(crate) struct DirectoryThemes(BTreeMap<String, BTreeMap<String, Option<Theme>>>);
+/// A missing key inherits from the parent. An explicit null selects the global theme.
+pub(crate) type DirectoryThemes = DirectoryOverrides<Option<Theme>>;
 
 impl DirectoryThemes {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    // Apply only paths edited by this window, including the first and last
-    // override for a distribution. Changes in other windows stay intact.
-    pub(crate) fn merge(&mut self, previous: &Self, next: &Self) {
-        if previous == next {
-            return;
-        }
-        for (host, paths) in &previous.0 {
-            for path in paths.keys() {
-                if next.get(host, path).is_none() {
-                    self.set(host, path, None);
-                }
-            }
-        }
-        for (host, paths) in &next.0 {
-            for (path, &rule) in paths {
-                if previous.get(host, path) != Some(rule) {
-                    self.set(host, path, Some(rule));
-                }
-            }
-        }
-    }
-
     pub(crate) fn resolve(&self, global: Theme, host: &str, directory: &str) -> Theme {
-        let Some(entries) = self.0.get(host) else {
-            return global;
-        };
-        let mut path = key(directory);
-        loop {
-            if let Some(theme) = entries.get(path) {
-                return theme.unwrap_or(global);
-            }
-            if path == "/" {
-                return global;
-            }
-            let Some((parent, _)) = path.rsplit_once('/') else {
-                return global;
-            };
-            path = if parent.is_empty() { "/" } else { key(parent) };
-        }
-    }
-
-    /// A missing key inherits from the parent. An explicit null selects the global theme.
-    pub(crate) fn get(&self, host: &str, directory: &str) -> Option<Option<Theme>> {
-        self.0.get(host)?.get(key(directory)).copied()
-    }
-
-    pub(crate) fn set(&mut self, host: &str, directory: &str, value: Option<Option<Theme>>) {
-        let path = key(directory);
-        if let Some(theme) = value {
-            self.0
-                .entry(host.into())
-                .or_default()
-                .insert(path.into(), theme);
-        } else if let Some(entries) = self.0.get_mut(host) {
-            entries.remove(path);
-            if entries.is_empty() {
-                self.0.remove(host);
-            }
-        }
+        self.nearest(host, directory).flatten().unwrap_or(global)
     }
 }
 

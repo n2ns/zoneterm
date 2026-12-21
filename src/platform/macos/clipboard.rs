@@ -1,5 +1,4 @@
-//! OSC 52 clipboard reads, answered on the parser thread so the reply keeps its place among the
-//! terminal's other replies.
+//! OSC 52 clipboard reads on the session's reply worker.
 use std::ffi::{CStr, c_char, c_void};
 
 type Id = *mut c_void;
@@ -20,8 +19,12 @@ unsafe extern "C" {
 
 /// The clipboard text, or an empty string when there is none.
 pub(crate) fn text() -> String {
-    // SAFETY: Each message matches its Objective-C signature. NSPasteboard may be read from any
-    // thread. The string is autoreleased, so it is copied before the pool is popped.
+    // All PTYs share AppKit's general pasteboard and its mutable type cache.
+    // Serialize native reads only. No grid or session lock is held here.
+    static READ: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = READ.lock().unwrap_or_else(|err| err.into_inner());
+    // SAFETY: Each message matches its Objective-C signature. Copy the
+    // autoreleased string before popping this worker's pool.
     unsafe {
         let pool = objc_autoreleasePoolPush();
         let send: unsafe extern "C" fn(Id, Id) -> Id =
@@ -52,4 +55,21 @@ pub(crate) fn text() -> String {
         objc_autoreleasePoolPop(pool);
         text
     }
+}
+
+#[test]
+#[ignore = "reads the macOS general pasteboard without modifying it"]
+fn concurrent_native_reads() {
+    const WORKERS: usize = 8;
+    let barrier = std::sync::Barrier::new(WORKERS);
+    std::thread::scope(|scope| {
+        for _ in 0..WORKERS {
+            scope.spawn(|| {
+                barrier.wait();
+                for _ in 0..32 {
+                    drop(text());
+                }
+            });
+        }
+    });
 }

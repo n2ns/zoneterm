@@ -370,6 +370,23 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn choose_launch_default(
+        &mut self,
+        root: Option<&str>,
+        value: Option<settings::LaunchDefault>,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings
+            .set_launch_default(&self.host.name, root, value);
+        self.save_settings(cx);
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn toggle_windows_system_path(&mut self, cx: &mut Context<Self>) {
+        self.settings.append_windows_system_path = !self.settings.append_windows_system_path;
+        self.save_settings(cx);
+    }
+
     pub(crate) fn toggle_hibernate(&mut self, cx: &mut Context<Self>) {
         self.settings.hibernate = !self.settings.hibernate;
         self.save_settings(cx);

@@ -28,7 +28,7 @@ fn screen_of(app: &Workspace, id: usize) -> String {
     text
 }
 
-/// Runs in the main window test: GPUI allows one application per process.
+/// This process owns the reporting PTY until its window closes.
 pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
     let window: AnyWindowHandle = handle.into();
     handle
@@ -216,10 +216,18 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
         })
         .unwrap();
     restart(cx, b" clear; printf '\\e[?1002l\\e[?1004h'; cat -v\r").await;
-    // Focus reporting follows terminal switches.
+    // AppKit makes the window key asynchronously and does not activate its application.
     window
-        .update(cx, |_, win, _| win.activate_window())
+        .update(cx, |_, win, _cx| {
+            #[cfg(target_os = "macos")]
+            _cx.activate(true);
+            win.activate_window();
+        })
         .unwrap();
+    wait(cx, "native window activation", &|app| {
+        app.window_active && app.tabs.active.is_some() && app.focus_reported == app.tabs.active
+    })
+    .await;
     wait(cx, "focus reporting", &|app| {
         let term = app.current().unwrap().session.grid_lock();
         term.mode().contains(TermMode::FOCUS_IN_OUT) && !term.mode().contains(TermMode::MOUSE_DRAG)
@@ -274,9 +282,8 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
 }
 
 /// Copy on select and right-click paste belong to N2N only while no program reports the mouse.
-/// The caller restores the clipboard.
 pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
-    use gpui::{ClipboardItem, Modifiers};
+    use gpui::Modifiers;
     let window: AnyWindowHandle = handle.into();
     let wait = async |cx: &mut gpui::AsyncApp, what: &str, done: &dyn Fn(&Workspace) -> bool| {
         let start = Instant::now();
@@ -306,18 +313,11 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
     };
     let set = |text: &str, cx: &mut gpui::AsyncApp| {
         handle
-            .update(cx, |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.into()))
-            })
+            .update(cx, |_, _, cx| clipboard::write(cx, text.into()))
             .unwrap();
     };
-    let clipboard = |cx: &mut gpui::AsyncApp| {
-        handle
-            .update(cx, |_, _, cx| {
-                cx.read_from_clipboard().and_then(|c| c.text())
-            })
-            .unwrap()
-    };
+    let clipboard =
+        |cx: &mut gpui::AsyncApp| handle.update(cx, |_, _, cx| clipboard::read(cx)).unwrap();
     let event = |input: PlatformInput, cx: &mut gpui::AsyncApp| {
         window
             .update(cx, |_, win, cx| {
@@ -383,16 +383,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
         );
     };
     let none = Modifiers::default();
-    // The previous test leaves `cat -v` running with focus and motion reports on.
-    input("\x03", cx);
-    wait(cx, "prompt after cat", &|app| {
-        screen(app)
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .is_some_and(|l| l.trim_end().ends_with(PROMPT))
-    })
-    .await;
+    wait(cx, "shell prompt", &|app| screen(app).contains(PROMPT)).await;
     input(
         " printf '\\e[?1004l\\e[?1003l\\e[?1006l'; clear; echo COPYME_N2N tail\r",
         cx,
@@ -551,21 +542,32 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
     })
     .await;
 
-    // Cascadia Mono lacks U+23F5, Claude's permission mode marker. Its fallback glyph has an
-    // em-wide advance but ink that fits one cell, so it keeps the text size and its cell.
-    // The Thai cluster U+0E01 U+0E35 shapes to two glyphs and fits by advance.
-    input(
-        " clear; printf 'GLYPH_N2N A\\xe2\\x8f\\xb5 \\xe0\\xb8\\x81\\xe0\\xb8\\xb5\\n'\r",
-        cx,
-    );
+    input(" clear\r", cx);
+}
+
+pub(super) async fn glyphs(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
+    live::until(handle, cx, "shell prompt", |app| {
+        screen(app).contains(PROMPT)
+    })
+    .await;
+    handle
+        .update(cx, |app, _, _| {
+            app.active_session().unwrap().input(
+                b" clear; printf 'GLYPH_N2N A\\xe2\\x8f\\xb5 \\xe0\\xb8\\x81\\xe0\\xb8\\xb5Z\\n'\r"
+                    .to_vec(),
+            );
+        })
+        .unwrap();
     let row = |app: &Workspace| {
         screen(app)
             .lines()
             .position(|line| line.starts_with("GLYPH_N2N A\u{23f5}"))
     };
-    wait(cx, "fallback glyph", &|app| {
+    live::until(handle, cx, "fallback glyph", |app| {
         row(app).is_some_and(|row| {
-            app.current().unwrap().view.frame.painted_char(row, 11) == Some('\u{23f5}')
+            let frame = &app.current().unwrap().view.frame;
+            frame.painted_char(row, 11) == Some('\u{23f5}')
+                && frame.painted_char(row, 14) == Some('Z')
         })
     })
     .await;
@@ -575,7 +577,30 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
             let row = row(app).unwrap();
             let text = frame.painted_font_size(row, 0);
             assert_eq!(frame.painted_font_size(row, 11), text, "U+23F5");
-            assert_eq!(frame.painted_font_size(row, 13), text, "Thai");
+            // The fallback advance may fit Cascadia Mono but exceed a Consolas cell.
+            let cluster = "\u{0e01}\u{0e35}";
+            let size = text.unwrap();
+            let cell = px(app.metrics.cell_w);
+            let natural = win.text_system().shape_line(
+                cluster.into(),
+                size,
+                &[gpui::TextRun {
+                    len: cluster.len(),
+                    font: crate::settings::FontTarget::Terminal.font(app.settings()),
+                    ..Default::default()
+                }],
+                None,
+            );
+            let (offset, thai) = frame.painted_glyphs(row, 13, app.metrics.cell_w).unwrap();
+            assert_eq!(thai.len, cluster.len());
+            assert_eq!(frame.painted_char(row, 14), Some('Z'));
+            let expected = size * (cell / natural.width).min(1.);
+            assert_eq!(thai.font_size, expected, "Thai");
+            assert!(
+                offset >= px(-0.01) && offset + thai.width <= cell + px(0.01),
+                "Thai advance {:?} at {offset:?} outside its {cell:?} cell",
+                thai.width
+            );
             let (x, line) = frame.painted_glyphs(row, 11, app.metrics.cell_w).unwrap();
             let run = &line.runs[0];
             let glyph = run.glyphs.iter().next().unwrap();
@@ -585,15 +610,12 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
                 .unwrap();
             let left = x + glyph.position.x + ink.origin.x;
             let right = left + ink.size.width;
-            let cell = px(app.metrics.cell_w);
             assert!(
                 left >= px(-0.01) && right <= cell + px(0.01),
                 "U+23F5 ink {left:?}..{right:?} outside its {cell:?} cell"
             );
         })
         .unwrap();
-
-    input(" clear\r", cx);
 }
 
 /// Presses that a program reporting the mouse never sees: one beyond X10's columns, which still

@@ -62,7 +62,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     // With two tabs the same button must reuse the selected terminal.
-    t.press(shortcut!("n"), cx);
+    t.new_shell(cx);
     let existing = handle
         .update(cx, |app, _, _| {
             assert_eq!(app.panes.len(), 4);
@@ -213,18 +213,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
-    // Selections copy to the system clipboard: keep the user's.
-    let clipboard = handle
-        .update(cx, |_, _, cx| cx.read_from_clipboard())
-        .unwrap();
-    mouse::pointer_and_focus(handle, cx).await;
-    mouse::copy_and_paste(handle, cx).await;
-    if let Some(item) = clipboard {
-        handle
-            .update(cx, |_, _, cx| cx.write_to_clipboard(item))
-            .unwrap();
-    }
-    t.click(24., 96., cx);
+    t.open_explorer(cx);
     let (count, root, width) = handle
         .update(cx, |app, win, _| {
             (

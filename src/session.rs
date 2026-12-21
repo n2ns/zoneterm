@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,7 +23,8 @@ use alacritty_terminal::tty;
 use async_channel::Sender;
 
 mod access;
-use crate::platform::clipboard;
+mod replies;
+use replies::Replies;
 pub mod find;
 #[cfg(windows)]
 use crate::platform::job;
@@ -79,13 +79,13 @@ pub struct EndedAi {
 struct State {
     pending_eof: bool,
     /// An OSC 52 copy the UI has not yet written to the clipboard. Reads return it.
-    pending_copy: Option<String>,
+    pending_copy: Option<Arc<str>>,
     input_generation: u64,
     launcher: Option<u32>,
     binding: Binding,
     activity: Activity,
     update: Update,
-    colors: VecDeque<Event>,
+    replies: Replies,
     retry_grid: bool,
     hidden_since_wake: Option<Instant>,
 }
@@ -100,10 +100,6 @@ impl State {
             cwd: self.update.cwd.clone(),
         });
     }
-
-    // The parser cannot wait for the UI while holding the grid lock. Bound memory use during
-    // color query floods.
-    const MAX_COLOR_REQUESTS: usize = 4096;
 
     // Process signals in order on the parser thread. Forward only the latest title, directory
     // and status so rapid output cannot build up a UI backlog.
@@ -140,11 +136,9 @@ impl State {
             Event::Wakeup | Event::Bell => self.update.output = true,
             // Status hints can change activity without replacing the visible title.
             Event::Title(_) => {}
-            Event::ColorRequest(..) if self.colors.len() < Self::MAX_COLOR_REQUESTS => {
-                self.colors.push_back(event)
-            }
+            Event::ColorRequest(..) => return self.replies.push(event),
             Event::ClipboardStore(_, text) => {
-                self.pending_copy = Some(text.clone());
+                self.pending_copy = Some(Arc::from(text.as_str()));
                 self.update.copy = Some(text);
             }
             // ChildExit can precede the last PTY bytes. Keep reading until Exit.
@@ -157,15 +151,14 @@ impl State {
         true
     }
 
-    // Answer each color query separately. Drain up to 256 per wakeup and defer the rest.
-    fn color_batch(&mut self) -> Vec<Event> {
-        let count = self.colors.len().min(256);
-        self.colors.drain(..count).collect()
-    }
-
     fn take(&mut self) -> Update {
         let mut update = std::mem::take(&mut self.update);
-        if update.exited && !self.colors.is_empty() {
+        // A later OSC 52 write must not replace the value an earlier read
+        // is still fetching. Subsequent reads already captured pending_copy.
+        if self.replies.reading_system() {
+            self.update.copy = update.copy.take();
+        }
+        if update.exited && !self.replies.is_empty() {
             self.update.exited = true;
             self.update.shell_eof = std::mem::take(&mut update.shell_eof);
             update.exited = false;
@@ -279,8 +272,8 @@ impl EventListener for Proxy {
             Event::PtyWrite(text) => text,
             Event::TextAreaSizeRequest(format) => format(self.endpoint.lock().size),
             Event::ClipboardLoad(_, format) => {
-                let pending = self.state.lock().pending_copy.clone();
-                format(&pending.unwrap_or_else(clipboard::text))
+                self.read_clipboard(format);
+                return;
             }
             other => {
                 if matches!(other, Event::Wakeup) {
@@ -297,9 +290,8 @@ impl EventListener for Proxy {
             }
         };
         let mut state = self.state.lock();
-        if !state.colors.is_empty() {
-            // A color reply waits for the UI's palette. Later replies wait behind it.
-            state.colors.push_back(Event::PtyWrite(response));
+        if !state.replies.is_empty() {
+            state.replies.push(Event::PtyWrite(response));
             return;
         }
         drop(state);
@@ -551,7 +543,7 @@ impl Session {
         let retry = {
             let mut state = self.proxy.state.lock();
             let retry = std::mem::take(&mut state.retry_grid);
-            if state.colors.is_empty() && (state.activity.agent().is_none() || !state.update.output)
+            if !state.replies.ready() && (state.activity.agent().is_none() || !state.update.output)
             {
                 return Some(state.take());
             }
@@ -570,14 +562,11 @@ impl Session {
         };
         let mut state = self.proxy.state.lock();
         state.activity.status(term.grid());
-        if state.colors.is_empty() {
+        if !state.replies.ready() {
             return Some(state.take());
         }
-        let queries = state.color_batch();
+        let queries = state.replies.batch();
         let update = state.take();
-        if !state.colors.is_empty() {
-            let _ = self.proxy.wake.try_send(());
-        }
         drop(state);
         let mut response = String::new();
         for event in queries {
@@ -591,8 +580,16 @@ impl Session {
         }
         // The parser waits for the terminal, so its next reply cannot overtake these.
         self.reply(response.into_bytes());
+        self.proxy.continue_replies();
         drop(term);
         Some(update)
+    }
+
+    /// Install the host application's OSC 52 reader before starting any sessions.
+    pub fn set_clipboard_reader(read: fn() -> String) {
+        replies::CLIPBOARD_READER
+            .set(read)
+            .expect("clipboard reader already installed");
     }
 
     /// The UI wrote an OSC 52 copy to the clipboard.
@@ -1202,6 +1199,15 @@ mod tests {
         assert_eq!(update.copy.as_deref(), Some("copied"));
     }
 
+    fn wait_for_replies(session: &Session) {
+        let start = Instant::now();
+        while !session.proxy.state.lock().replies.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            session.take_update(&crate::colors::DARK);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     #[test]
     fn osc_52_reads_return_a_copy_the_ui_has_not_written_yet() {
         let (session, _rx) = Session::pending(WindowSize {
@@ -1217,6 +1223,7 @@ mod tests {
             &mut *session.term.lock(),
             b"\x1b]52;c;Y29waWVk\x07\x1b]52;c;?\x07",
         );
+        wait_for_replies(&session);
         let Writer::Starting(sent) = &session.proxy.endpoint.lock().writer else {
             panic!("the session started");
         };
@@ -1235,12 +1242,98 @@ mod tests {
             alacritty_terminal::vte::ansi::Processor::new();
         // Programs probe OSC 52 reads with a device attributes request as a sentinel.
         parser.advance(&mut *session.term.lock(), b"\x1b]52;c;?\x07\x1b[c");
+        wait_for_replies(&session);
         let Writer::Starting(sent) = &session.proxy.endpoint.lock().writer else {
             panic!("the session started");
         };
         let sent = String::from_utf8_lossy(sent).into_owned();
         assert!(sent.starts_with("\x1b]52;c;"), "{sent:?}");
         assert!(sent.ends_with("\x1b[?6c"), "{sent:?}");
+    }
+
+    #[test]
+    fn clipboard_store_waits_for_an_earlier_system_read() {
+        use alacritty_terminal::term::ClipboardType;
+        let (session, _rx) = Session::pending(WindowSize {
+            num_cols: 80,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        });
+        let (resume, blocked) = async_channel::bounded(1);
+        session
+            .proxy
+            .send_event(Event::ColorRequest(1, Arc::new(|_| "color".into())));
+        session.proxy.read_clipboard(Arc::new(move |_| {
+            blocked.recv_blocking().unwrap();
+            "before".into()
+        }));
+        session.proxy.send_event(Event::ClipboardStore(
+            ClipboardType::Clipboard,
+            "after".into(),
+        ));
+        session.proxy.read_clipboard(Arc::new(str::to_owned));
+        assert!(
+            session
+                .take_update(&crate::colors::DARK)
+                .unwrap()
+                .copy
+                .is_none()
+        );
+        resume.send_blocking(()).unwrap();
+        let start = Instant::now();
+        while !session.proxy.state.lock().replies.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            session
+                .take_update(&crate::colors::DARK)
+                .unwrap()
+                .copy
+                .as_deref(),
+            Some("after")
+        );
+        let Writer::Starting(sent) = &session.proxy.endpoint.lock().writer else {
+            panic!()
+        };
+        assert_eq!(sent, b"colorbeforeafter");
+    }
+
+    #[test]
+    fn blocked_clipboard_does_not_stall_input_or_reorder_replies() {
+        let (session, _rx) = Session::pending(WindowSize {
+            num_cols: 80,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        });
+        let (started, reading) = std::sync::mpsc::channel();
+        let (resume, blocked) = async_channel::bounded(1);
+        session.proxy.state.lock().pending_copy = Some("first".into());
+        {
+            let _grid = session.term.lock();
+            session.proxy.read_clipboard(Arc::new(move |copy| {
+                started.send(()).unwrap();
+                blocked.recv_blocking().unwrap();
+                copy.into()
+            }));
+            session
+                .proxy
+                .send_event(Event::ColorRequest(1, Arc::new(|_| "color".into())));
+            session.proxy.state.lock().pending_copy = Some("second".into());
+            session.proxy.read_clipboard(Arc::new(str::to_owned));
+            session.proxy.send_event(Event::PtyWrite("end".into()));
+        }
+        reading.recv_timeout(Duration::from_secs(3)).unwrap();
+        session.input(b"key".to_vec());
+        session.take_update(&crate::colors::DARK).unwrap();
+        resume.send_blocking(()).unwrap();
+        wait_for_replies(&session);
+        let Writer::Starting(sent) = &session.proxy.endpoint.lock().writer else {
+            panic!()
+        };
+        assert_eq!(sent, b"keyfirstcolorsecondend");
     }
 
     #[test]
@@ -1286,7 +1379,7 @@ mod tests {
             session.take_update(&crate::colors::DARK);
         }
         program.join().unwrap();
-        while !session.proxy.state.lock().colors.is_empty() {
+        while !session.proxy.state.lock().replies.is_empty() {
             session.take_update(&crate::colors::DARK);
         }
         let Writer::Starting(sent) = &session.proxy.endpoint.lock().writer else {
@@ -1497,7 +1590,7 @@ mod tests {
         assert_eq!(update.cwd.as_deref(), Some("/tmp"));
         assert_eq!(update.agent, Some(Agent::Codex));
         assert_eq!(update.status, Status::Waiting);
-        assert_eq!(proxy.state.lock().color_batch().len(), 1);
+        assert_eq!(proxy.state.lock().replies.batch().len(), 1);
         assert!(rx.is_empty());
         proxy.send_event(Event::Exit);
         proxy.send_event(Event::Wakeup);
@@ -1513,16 +1606,16 @@ mod tests {
     fn excessive_color_queries_cannot_starve_updates() {
         let mut state = State::default();
         let format = Arc::new(|_: Rgb| String::new());
-        for _ in 0..State::MAX_COLOR_REQUESTS * 2 {
+        for _ in 0..Replies::MAX_REQUESTS * 2 {
             state.record(Event::ColorRequest(1, format.clone()));
         }
-        assert_eq!(state.colors.len(), State::MAX_COLOR_REQUESTS);
+        assert_eq!(state.replies.len(), Replies::MAX_REQUESTS);
         state.record(Event::Title("新标题".into()));
         state.record(Event::Wakeup);
         let update = state.take();
         assert!(update.output);
         assert_eq!(update.title.as_deref(), Some("新标题"));
-        state.color_batch();
+        state.replies.batch();
         assert!(state.record(Event::ColorRequest(2, format)));
     }
 
@@ -1538,7 +1631,7 @@ mod tests {
         state.record(Event::Exit);
         let mut index = 0;
         for len in [256, 256, 88] {
-            let queries = state.color_batch();
+            let queries = state.replies.batch();
             assert_eq!(queries.len(), len);
             for event in queries {
                 let Event::ColorRequest(_, format) = event else {

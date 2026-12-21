@@ -3,6 +3,7 @@ use crate::settings::FontTarget;
 use crate::theme::Scope;
 
 pub(crate) mod fonts;
+mod launch;
 pub(crate) mod options;
 pub(crate) mod shortcuts;
 mod themes;

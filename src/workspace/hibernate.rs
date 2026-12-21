@@ -235,12 +235,9 @@ impl Workspace {
         if let Some((agent, thread)) = tab.pending_resume() {
             self.verify_resume(index, agent, thread, cx);
         } else if let Some((agent, thread)) = tab.agent.zip(tab.thread.clone()) {
-            if agent.requires_verified_resume() {
-                self.tabs[index].idle.manual_resume = true;
-                self.verify_resume(index, agent, thread, cx);
-            } else {
-                self.start_sleeping_tab(index, Some(Launch::Resume(agent, thread)), cx);
-            }
+            // Waking an existing terminal is independent of the startup restore preference.
+            self.tabs[index].idle.manual_resume = true;
+            self.verify_resume(index, agent, thread, cx);
         }
     }
 

@@ -1,7 +1,45 @@
 //! Shared input dispatch and checks for one native GPUI window.
 use super::*;
 type Point = gpui::Point<Pixels>;
+
+// GPUI rounds both edges to physical pixels before reporting logical bounds.
+fn aligned(actual: Pixels, expected: Pixels, scale: f32) -> bool {
+    f32::from((actual - expected).abs()) * scale <= 1.001
+}
+
+#[test]
+fn rail_spacing_accepts_pixel_rounding_but_not_a_missing_gap() {
+    for scale in [1.25_f32, 1.5, 2.] {
+        let snap = |y: f32| px((y * scale).round() / scale);
+        assert!(aligned(snap(96.) - snap(86.), px(10.), scale));
+        assert!(!aligned(px(0.), px(10.), scale));
+        assert!(!aligned(px(10. + 2. / scale), px(10.), scale));
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Tool {
+    Workspace,
+    Explorer,
+    Activity,
+    Layout = 4, // The flexible spacer follows Activity.
+    Settings,
+}
+
 impl Desktop {
+    pub(super) fn sidebar_row(self, index: usize, cx: &mut gpui::AsyncApp) -> gpui::Bounds<Pixels> {
+        self.window
+            .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+            .unwrap();
+        self.handle
+            .update(cx, |app, _, _| {
+                let mut bounds = app.scroll.bounds_for_item(index).unwrap();
+                bounds.origin += app.scroll.offset();
+                bounds
+            })
+            .unwrap()
+    }
+
     pub(super) fn assert_logos(self, codex: bool, claude: bool, cx: &mut gpui::AsyncApp) {
         let handle = self.handle;
         let window = self.window;
@@ -241,15 +279,80 @@ impl Desktop {
         (f32::from(size.width), f32::from(size.height))
     }
 
+    fn click_tool(self, tool: Tool, cx: &mut gpui::AsyncApp) -> gpui::Bounds<Pixels> {
+        let rail = self
+            .handle
+            .update(cx, |app, _, _| app.sidebar.rail_bounds.clone())
+            .unwrap();
+        rail.set(None);
+        let scale = self
+            .window
+            .update(cx, |_, win, cx| {
+                win.draw(cx).clear(cx);
+                win.scale_factor()
+            })
+            .unwrap();
+        let buttons = rail.take().expect("activity rail is visible");
+        let check = |actual, expected| {
+            assert!(
+                aligned(actual, expected, scale),
+                "rail geometry: {actual:?}, expected {expected:?} at scale {scale}"
+            )
+        };
+        let [workspace, explorer, activity, _, layout, settings] = buttons;
+        for button in [explorer, activity, layout, settings] {
+            check(button.size.height, workspace.size.height);
+            check(button.size.width, workspace.size.width);
+            check(button.left(), workspace.left());
+        }
+        for (a, b) in [
+            (workspace, explorer),
+            (explorer, activity),
+            (layout, settings),
+        ] {
+            check(b.top() - a.bottom(), px(10.));
+        }
+        let (top, height) = self
+            .handle
+            .update(cx, |app, win, _| {
+                (
+                    if app.fullscreen() && app.overlays.preferences.is_none() {
+                        0.
+                    } else {
+                        ui::TITLE
+                    },
+                    win.viewport_size().height,
+                )
+            })
+            .unwrap();
+        check(workspace.top() - px(top), px(12.));
+        check(height - px(ui::FOOT) - settings.bottom(), px(12.));
+        check(height - layout.top(), px(ui::sidebar::LAYOUT_FROM_BOTTOM));
+        let bounds = buttons[tool as usize];
+        self.gesture(bounds.center(), bounds.center(), cx);
+        bounds
+    }
+
+    pub(super) fn open_workspace_panel(self, cx: &mut gpui::AsyncApp) {
+        self.click_tool(Tool::Workspace, cx);
+    }
+
+    pub(super) fn open_explorer(self, cx: &mut gpui::AsyncApp) {
+        self.click_tool(Tool::Explorer, cx);
+    }
+
+    pub(super) fn open_activity(self, cx: &mut gpui::AsyncApp) {
+        self.click_tool(Tool::Activity, cx);
+    }
+
     pub(super) fn open_settings(self, cx: &mut gpui::AsyncApp) {
-        self.click(24., self.viewport(cx).1 - 44., cx)
+        self.click_tool(Tool::Settings, cx);
     }
 
     pub(super) fn open_layout(self, cx: &mut gpui::AsyncApp) -> f32 {
         let handle = self.handle;
 
-        let y = self.viewport(cx).1 - 80.;
-        self.click(24., y, cx);
+        let y = f32::from(self.click_tool(Tool::Layout, cx).top());
         handle
             .update(cx, |app, _, _| {
                 assert!(app.overlays.menu == Some(ui::Menu::Layout))
@@ -295,7 +398,7 @@ impl Desktop {
             if let Some(key) = key {
                 self.press(key, cx);
             } else {
-                self.click(24., 51., cx);
+                self.open_workspace_panel(cx);
             }
             handle
                 .update(cx, |app, win, _| {
@@ -380,7 +483,7 @@ impl Desktop {
     }
 
     pub(super) fn choose_layout(self, row: usize, cx: &mut gpui::AsyncApp) {
-        let top = self.open_layout(cx) - 22. - 157.;
+        let top = self.open_layout(cx) - 4. - 157.;
         self.click(120., top + 22. + row as f32 * 34., cx);
     }
 

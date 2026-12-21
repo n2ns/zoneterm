@@ -91,7 +91,7 @@ pub(crate) fn register(cx: &mut App) {
                 if let Some(workspace) = window.downcast::<Workspace>() {
                     workspace
                         .update(cx, |this, win, cx| {
-                            if this.request_window_close(cx) {
+                            if this.request_window_close(win, cx) {
                                 win.remove_window();
                             } else {
                                 win.activate_window();

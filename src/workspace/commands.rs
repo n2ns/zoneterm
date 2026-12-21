@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::panes::Arrangement;
-use crate::ui::Menu;
+use crate::ui::{LaunchTarget, Menu};
 use alacritty_terminal::grid::Scroll;
 
 impl Workspace {
@@ -31,7 +31,23 @@ impl Workspace {
             }
         }
         match action {
-            Action::New => self.open_at(self.host.directory.clone(), None, cx),
+            Action::New => {
+                let anchor = self.current().map_or_else(
+                    || {
+                        gpui::point(
+                            win.viewport_size().width / 2.,
+                            win.viewport_size().height / 2.,
+                        )
+                    },
+                    |tab| tab.view.bounds.top_right(),
+                );
+                self.new_terminal(
+                    LaunchTarget::Current(self.host.directory.clone()),
+                    gpui::Bounds::new(anchor, Default::default()),
+                    win,
+                    cx,
+                )
+            }
             Action::Open => self.choose_folder(win, cx),
             Action::Search => self.open_search(win, cx),
             Action::Find => self.open_find(win, cx),

@@ -24,15 +24,74 @@ impl Workspace {
         target: LaunchTarget,
         cx: &Context<Self>,
     ) -> Div {
-        Self::anchored_button(button, cx, move |this, bounds, win, cx| {
-            this.open_launcher(target.clone(), bounds, win, cx)
+        Self::measured_button(|bounds| {
+            let menu = Self::launch_menu_handler(target.clone(), bounds.clone(), cx);
+            button
+                .on_mouse_down(MouseButton::Right, menu)
+                .on_click(cx.listener(move |this, _, win, cx| {
+                    this.new_terminal(target.clone(), bounds.get(), win, cx);
+                }))
         })
     }
 
-    pub(super) fn anchored_button(
-        button: Stateful<Div>,
+    fn launch_menu_handler(
+        target: LaunchTarget,
+        bounds: Rc<Cell<Bounds<gpui::Pixels>>>,
         cx: &Context<Self>,
-        open: impl Fn(&mut Self, Bounds<gpui::Pixels>, &mut Window, &mut Context<Self>) + 'static,
+    ) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut gpui::App) + 'static {
+        cx.listener(move |this, _, win, cx| {
+            cx.stop_propagation();
+            this.open_launcher(target.clone(), bounds.get(), win, cx);
+        })
+    }
+
+    pub(super) fn home_launch_button(&self, cx: &Context<Self>) -> Div {
+        let ink = self.ink();
+        let target = LaunchTarget::Current(self.host().directory.clone());
+        Self::measured_button(|bounds| {
+            let button = |id| {
+                row()
+                    .id(id)
+                    .cursor_pointer()
+                    .py_2()
+                    .hover(move |s| s.bg(ink.rgb(0x2c534a)))
+            };
+            let menu = Self::launch_menu_handler(target.clone(), bounds.clone(), cx);
+            let arrow = Self::launch_menu_handler(target.clone(), bounds.clone(), cx);
+            row()
+                .id("start")
+                .rounded(px(7.))
+                .overflow_hidden()
+                .bg(ink.rgb(0x203e38))
+                .on_mouse_down(MouseButton::Right, menu)
+                .child(
+                    button("start-default")
+                        .pl_3()
+                        .pr_1()
+                        .gap_2()
+                        .on_click(cx.listener(move |this, _, win, cx| {
+                            this.new_terminal(target.clone(), bounds.get(), win, cx);
+                        }))
+                        .child(ink.glyph("plus", 15., MINT))
+                        .child(
+                            div()
+                                .text_color(ink.rgb(MINT))
+                                .child(crate::shortcuts::Action::New.label()),
+                        ),
+                )
+                .child(
+                    button("start-choose")
+                        .pl_1()
+                        .pr_3()
+                        .h_full()
+                        .on_mouse_down(MouseButton::Left, arrow)
+                        .child(ink.glyph("chevron-up", 14., MINT)),
+                )
+        })
+    }
+
+    pub(super) fn measured_button(
+        build: impl FnOnce(Rc<Cell<Bounds<gpui::Pixels>>>) -> Stateful<Div>,
     ) -> Div {
         let bounds = Rc::new(Cell::new(Bounds::default()));
         let target = bounds.clone();
@@ -41,11 +100,7 @@ impl Workspace {
             .on_children_prepainted(move |children, _, _| {
                 target.set(children[0]);
             })
-            .child(
-                button.on_click(
-                    cx.listener(move |this, _, win, cx| open(this, bounds.get(), win, cx)),
-                ),
-            )
+            .child(build(bounds))
     }
 
     pub(super) fn launch_popup(

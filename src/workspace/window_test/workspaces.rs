@@ -49,6 +49,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     let original = explorer::search_pixels(window, cx);
+    check_empty_workspace_clicks(t, cx);
     t.workspace_arrow(false, Some(2), cx);
     handle
         .update(cx, |app, _, _| {
@@ -269,6 +270,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| assert_eq!(&*app.panes, [3]))
         .unwrap();
     t.file_action(56., shortcut!("n"), cx);
+    t.select_shell(cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.menu.is_none());
@@ -278,4 +280,41 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.current().unwrap().label(), "终端 2");
         })
         .unwrap();
+}
+
+fn check_empty_workspace_clicks(t: Desktop, cx: &mut gpui::AsyncApp) {
+    // The first workspace has one terminal, Home has three, and TMP has none.
+    let ids = |app: &Workspace| app.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>();
+    let layout = |app: &Workspace| {
+        app.panes
+            .iter()
+            .map(|&id| (id, app.tabs.get(id).unwrap().view.bounds))
+            .collect::<Vec<_>>()
+    };
+    let (before, panes) = t
+        .handle
+        .update(cx, |app, _, _| {
+            assert_eq!(app.project_root(), Some(HOME.as_str()));
+            assert_eq!(app.tabs.active, Some(3));
+            (ids(app), layout(app))
+        })
+        .unwrap();
+    for (row, root, active) in [(6, TMP, None), (6, TMP, None), (2, HOME.as_str(), Some(3))] {
+        let center = t.sidebar_row(row, cx).center();
+        t.gesture(center, center, cx);
+        t.handle
+            .update(cx, |app, win, _| {
+                assert_eq!(app.project_root(), Some(root));
+                assert_eq!(ids(app), before);
+                assert_eq!(app.tabs.active, active);
+                assert!(app.focus.is_focused(win));
+                assert!(app.overlays.launcher.is_none());
+                if active.is_some() {
+                    assert_eq!(layout(app), panes);
+                } else {
+                    assert!(app.panes.is_empty());
+                }
+            })
+            .unwrap();
+    }
 }

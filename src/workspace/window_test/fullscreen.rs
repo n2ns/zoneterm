@@ -8,8 +8,9 @@ pub(super) async fn round_trip(
     cx: &mut gpui::AsyncApp,
 ) {
     let window: AnyWindowHandle = handle.into();
+    let t = Desktop { handle, window };
     // A collapsed sidebar should still reveal the full workspace temporarily.
-    click(24., 51., cx);
+    t.open_workspace_panel(cx);
     window
         .update(cx, |_, win, cx| win.draw(cx).clear(cx))
         .unwrap();
@@ -123,14 +124,14 @@ pub(super) async fn round_trip(
         };
         // Settings replaces the edge panel. Its categories stay visible away from the edge.
         move_pointer(1., 150., cx);
-        click(24., 58., cx);
+        t.open_explorer(cx);
         handle
             .update(cx, |app, _, _| {
                 assert!(app.sidebar.tree.is_some() && app.fullscreen_sidebar_visible());
             })
             .unwrap();
-        let settings_y = f32::from(full.height) - 44.;
-        click(24., settings_y, cx);
+
+        t.open_settings(cx);
         move_pointer(420., 150., cx);
         click(82., 182., cx);
         handle
@@ -152,10 +153,14 @@ pub(super) async fn round_trip(
             })
             .unwrap();
         // Both reselecting the same panel and switching panels should reveal it only temporarily.
-        for (y, files) in [(58., true), (22., false)] {
+        for files in [true, false] {
             move_pointer(1., 150., cx);
-            click(24., settings_y, cx);
-            click(24., ui::TITLE + y, cx);
+            t.open_settings(cx);
+            if files {
+                t.open_explorer(cx);
+            } else {
+                t.open_workspace_panel(cx);
+            }
             handle
                 .update(cx, |app, win, _| {
                     assert!(app.overlays.preferences.is_none() && app.fullscreen_sidebar_visible());
@@ -200,5 +205,5 @@ pub(super) async fn round_trip(
                 .unwrap();
         }
     }
-    click(24., 51., cx);
+    t.open_workspace_panel(cx);
 }

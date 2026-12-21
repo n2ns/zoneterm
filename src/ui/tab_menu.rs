@@ -156,13 +156,13 @@ impl Workspace {
                         s.when(!tools.launch, |s| {
                             s.child(item(
                                 "plus",
-                                tr!("新建终端…", "New Terminal…"),
+                                Action::New.label(),
                                 true,
                                 |app, id, win, cx| {
                                     app.activate(id, cx);
                                     let anchor =
                                         Bounds::new(win.mouse_position(), Default::default());
-                                    app.open_launcher(
+                                    app.new_terminal(
                                         LaunchTarget::Current(app.host().directory.clone()),
                                         anchor,
                                         win,

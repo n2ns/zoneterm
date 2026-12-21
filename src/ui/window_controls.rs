@@ -69,7 +69,7 @@ pub(super) fn controls(
                     WindowControlArea::Min => win.minimize_window(),
                     WindowControlArea::Max => app.toggle_fullscreen(win, cx),
                     WindowControlArea::Close => {
-                        if app.request_window_close(cx) {
+                        if app.request_window_close(win, cx) {
                             win.remove_window();
                         }
                     }

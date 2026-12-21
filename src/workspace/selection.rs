@@ -3,26 +3,30 @@ use super::*;
 use crate::order::pane_insert_index;
 
 impl Workspace {
+    pub(super) fn focused_terminal(&self) -> Option<usize> {
+        self.tabs.active.filter(|_| {
+            self.window_active
+                && self.overlays.preview.is_none()
+                && self.overlays.preferences.is_none()
+                && !self.overlays.protects_confirmation()
+        })
+    }
+
     pub(super) fn set_window_active(&mut self, active: bool, cx: &mut Context<Self>) {
         self.window_active = active;
-        if active
-            && !self.overlays.protects_confirmation()
-            && let Some(id) = self.tabs.active
-        {
-            self.alerts.inbox.mark_read(id);
-        }
+        self.report_focus();
         cx.notify();
     }
 
     /// Send focus in/out (CSI I / CSI O) when the focused terminal changes, to
     /// terminals whose programs enabled focus reporting.
     pub(super) fn report_focus(&mut self) {
-        let focused = self
-            .tabs
-            .active
-            .filter(|_| self.window_active && self.overlays.preview.is_none());
+        let focused = self.focused_terminal();
         if focused == self.focus_reported {
             return;
+        }
+        if let Some(id) = focused {
+            self.alerts.inbox.mark_read(id);
         }
         for (id, bytes) in [(self.focus_reported, b"\x1b[O"), (focused, b"\x1b[I")] {
             if let Some(tab) = id.and_then(|id| self.tabs.live(id))
@@ -89,7 +93,6 @@ impl Workspace {
             self.text.cancel_composition();
         }
         self.tabs.active = Some(id);
-        self.alerts.inbox.mark_read(id);
         self.host.directory.clone_from(&self.tabs[index].cwd);
         self.text.edit = None;
         self.error = None;

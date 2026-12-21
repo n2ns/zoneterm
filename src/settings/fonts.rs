@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 #[cfg(windows)]
 const UI_FACE: &str = "Segoe UI";
 #[cfg(windows)]
+const TERMINAL_FACE: &str = "Consolas";
+#[cfg(windows)]
 const MONO_FACE: &str = "Cascadia Mono";
 // Chinese text in faces without CJK glyphs.
 #[cfg(windows)]
@@ -12,6 +14,8 @@ const CJK_FACE: &str = "Microsoft YaHei UI";
 // GPUI's name for the platform UI font, San Francisco on macOS.
 #[cfg(target_os = "macos")]
 const UI_FACE: &str = ".SystemUIFont";
+#[cfg(target_os = "macos")]
+const TERMINAL_FACE: &str = "SF Mono Terminal";
 #[cfg(target_os = "macos")]
 const MONO_FACE: &str = "Menlo";
 #[cfg(target_os = "macos")]
@@ -60,7 +64,7 @@ impl FontTarget {
         match self {
             Self::Interface | Self::Sidebar | Self::Markdown => (UI_FACE, 16),
             Self::Tab => (UI_FACE, 15),
-            Self::Terminal => (MONO_FACE, 18),
+            Self::Terminal => (TERMINAL_FACE, 18),
             Self::Preview => (MONO_FACE, 16),
         }
     }
@@ -131,11 +135,19 @@ impl FontTarget {
     }
 
     pub(crate) fn default_face(self, cx: &App) -> SharedString {
-        if cfg!(windows) && self.defaults().0 == MONO_FACE && !available(MONO_FACE, cx) {
-            "Consolas".into()
-        } else {
-            self.defaults().0.into()
+        #[cfg(windows)]
+        if self == Self::Preview && !available(MONO_FACE, cx) {
+            return TERMINAL_FACE.into();
         }
+        #[cfg(target_os = "macos")]
+        if self == Self::Terminal && !available(TERMINAL_FACE, cx) {
+            return if available("SF Mono", cx) {
+                "SF Mono".into()
+            } else {
+                MONO_FACE.into()
+            };
+        }
+        self.defaults().0.into()
     }
 }
 
@@ -196,6 +208,17 @@ impl Settings {
         // Layout dimensions were authored at 14 px, independent of the current default.
         px(base * self.ui_size as f32 / 14.)
     }
+}
+
+#[test]
+fn terminal_defaults_are_platform_specific_and_separate_from_preview() {
+    let settings = Settings::default();
+    #[cfg(windows)]
+    assert_eq!(settings.terminal_font, "Consolas");
+    #[cfg(target_os = "macos")]
+    assert_eq!(settings.terminal_font, "SF Mono Terminal");
+    assert_eq!(FontTarget::Terminal.preview_size(&settings), px(18.));
+    assert_eq!(settings.preview_font, MONO_FACE);
 }
 
 #[test]

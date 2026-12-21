@@ -23,9 +23,17 @@ Click **+** in the **Workspace** header, press **Ctrl+O**, or choose **File → 
 - Press **Enter** to open the selected directory, or the current directory if nothing is selected. N2N switches to the existing workspace for that path or opens a new one with a shell. Other workspaces keep running.
 - Press **Esc** to cancel without creating a terminal.
 
+In **Settings → General → New Terminal**, choose **Ask every time**, a shell, or a detected AI client. Each workspace can follow the global choice or override it. The choice applies to terminal **+** buttons, **File → New Terminal** and Ctrl+N (Cmd+N on macOS). Right-click a terminal **+** to choose once. If the preferred CLI is unavailable, the picker opens without changing your preference. The Workspace header **+** still opens the directory picker.
+
 Click **+** beside a workspace directory to open a shell or start Codex, Claude Code, Pi, Antigravity (`agy`), or OpenCode (`opencode`) in that directory. Canceling the menu leaves the active workspace unchanged. When the AI client exits, you return to the shell. Running `cd` changes the directory inherited by Ctrl+N and new splits. The terminal stays in the same workspace.
 
 You can also run an installed CLI such as `claude` or `codex` in the selected terminal. Each CLI uses its existing WSL login and configuration.
+
+**Settings → General → Windows system command integration** is on by default. With WSL interop enabled, N2N appends missing directories to `PATH` in this order: `/mnt/c/Windows`, `/mnt/c/Windows/System32` and `/mnt/c/Windows/System32/WindowsPowerShell/v1.0`. Paths that resolve to the same directory count as present.
+
+N2N checks once after Bash or zsh loads its startup files, before the first prompt or a direct AI launch or restore. Bash in POSIX mode keeps its own `ENV` file. Interactive zsh uses `sched` so global and user startup files see the user's `ZDOTDIR`. Shells without integration hooks and minimal zsh builds without `sched` get the extra directories before startup files run, so those files can override the change.
+
+N2N leaves prompt commands and hooks untouched. Changing `PATH` at the prompt keeps your changes. N2N's AI wrappers also check their own local `PATH` when invoked. Existing terminals, WSL settings and shell startup files stay unchanged.
 
 ### Keyboard shortcuts
 
@@ -41,7 +49,7 @@ Confirm **Restore All Defaults** to reset every shortcut, including actions hidd
 | --- | --- |
 | Create a terminal in the current working directory | Press Ctrl+N or choose **File → New Terminal**. N2N reuses the lowest available number and inserts the terminal in numerical order within its directory. In a manually reordered group, it appends the terminal to the end. Pinned items stay at the top. |
 | Switch sidebar views | New profiles start with a narrow activity bar. Select **Workspace**, **Explorer** or **AI Activity** to open a panel. Select the active icon again to collapse it. The panels and Settings share one saved width. **Pane Layout** and **Settings** stay at the bottom of the bar. |
-| Browse the workspace | **Explorer** lists WSL folders first, then files. Click a folder to expand or collapse it. Click **+** in the header or beside a folder to choose a shell or an available AI client in that directory. The other header controls go up, refresh or collapse all branches. **Show hidden files and folders** also controls dot files in this view. |
+| Browse the workspace | **Explorer** lists WSL folders first, then files. Click a folder to expand or collapse it. Click **+** in the header or beside a folder to start the selected terminal type in that directory. The other header controls go up, refresh or collapse all branches. **Show hidden files and folders** also controls dot files in this view. |
 | Preview a file | Click a file in **Explorer** to fill the pane area with a read-only preview. Terminals keep running. Press Esc or click **×** to return to the same layout. |
 | Reference a file | Right-click a file and choose **Send to Active Terminal**. This closes the preview and inserts an absolute WSL path into the current draft. Press Enter yourself when ready. |
 | List all terminals | Click the terminal count at the bottom right to see terminals grouped by workspace, even when the sidebar is collapsed. Click a terminal to switch to it. |
@@ -49,8 +57,8 @@ Confirm **Restore All Defaults** to reset every shortcut, including actions hidd
 | Toggle full screen | Press F11 to fill the current display with terminal tabs and panes. The title bar, sidebar and Windows taskbar disappear. The status bar stays visible. Move the pointer to the top edge for the title bar or the left edge for the expanded sidebar. Both appear over the terminals and hide when the pointer leaves. Press F11 again or choose **View → Exit Full Screen** to restore the previous window and sidebar state. |
 | Collapse a directory | Click the arrow next to its name. Each directory keeps its collapsed state when you toggle the sidebar. Its terminals continue running. Switching to a terminal in the group expands it automatically. |
 | Switch workspaces | Click a workspace name, or use Ctrl+1 through Ctrl+9 in sidebar order. Selecting a terminal in another workspace switches layouts and focuses that terminal. Background shells keep processing output without painting hidden panes. |
-| Open a shell at the root | Click **+** on the workspace row in the expanded sidebar. |
-| Reopen a terminal | Closing the last tab leaves an empty workspace. Click its selected folder or press Ctrl+N to reopen a shell at the last working directory. The home screen also lists up to five recent folders with pinned ones first. |
+| Start a terminal at the root | Click **+** on the workspace row in the expanded sidebar. |
+| Reopen a terminal | Closing the last tab leaves an empty workspace. Selecting its name keeps it empty. Use the folder's **+** to launch at its root or press Ctrl+N to open a terminal at the last working directory. The home screen also lists up to five recent folders with pinned ones first. |
 | Close a workspace | Hover over its row and click **×**. Confirm to close all terminals in that workspace, including pinned tabs. Empty workspaces close immediately. |
 | Split a pane | Click the split icon to move the selected tab to the right half of its pane, keeping the other tabs on the left. If the pane has only one tab, a new shell opens on the right in its working directory. Use **… → New Terminal to the Right** or **New Terminal Below** to always start a new shell. Drag the divider to resize just that pair. |
 | Show tab actions | Click **…** at the right of the pane for the selected tab, or right-click a specific tab. Narrow panes move controls into this menu. |
@@ -66,7 +74,7 @@ Confirm **Restore All Defaults** to reset every shortcut, including actions hidd
 | Zoom terminal text | Hold Ctrl and scroll the mouse wheel inside a terminal to change the font size in all terminals. |
 | Browse WSL directories | Press Ctrl+O or choose **File → Open Directory**. |
 | Switch terminals | Ctrl+Tab cycles through terminals in the current workspace. The shell or AI client receives Tab and Shift+Tab. |
-| Add a tab to a pane | Click **+** at the top right of the pane and choose a shell or an AI CLI detected in the current WSL distribution. Each pane remembers its selected tab. |
+| Add a tab to a pane | Click **+** at the top right of the pane to use the selected terminal type. Each pane remembers its selected tab. |
 | Move a tab | Drag a tab to a tab bar to reorder it or merge it into another pane. Drag it onto the terminal content to split it out or move a pane. A green border previews the destination. Press Esc to cancel. |
 | Change focus | Click a terminal in the sidebar to focus its pane. Other panes keep their selected tabs. |
 | Maximize or restore a pane | In a split layout, double-click a tab or the empty space in its tab bar to maximize that pane. Double-click again to restore the original layout. The four corners button also toggles this view. |
@@ -201,7 +209,26 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
+### Windows installer
+
+With the build prerequisites above and Inno Setup 6 installed, run
+`& .\windows\build-installer.ps1` in PowerShell. The script prints the path to
+`target\installer\N2N-Terminal-<version>-x64-Setup.exe` under the default Cargo target directory.
+Run the installer as the intended user. It installs the app and ConPTY helpers in
+`%LOCALAPPDATA%\Programs\N2N Terminal` by default, creates a Start menu shortcut,
+and registers an uninstaller in Windows Settings. WSL and AI clients are installed separately.
+
 ### Integration tests
+
+Run the ordinary window suite with `N2N_TEST_LIVE` unset. On Windows use
+`cargo test --release --locked --bin n2n-terminal wsl_window_switch_and_render -- --ignored --test-threads=1 --nocapture`.
+On macOS use `cargo run --release --locked --features window-test` from the desktop session.
+Each case runs in a fresh process. The parent reports all failures after the last case.
+Set `N2N_WINDOW_CASE` to one of `launch`, `navigation`, `settings`, `drag`, `alerts`, `projects`,
+`grid`, `focus`, `clipboard`, `glyphs`, `activity`, `pointer` or `exit` to run only that case.
+Unset it to restore full coverage. The ordinary suite uses a private text clipboard
+and controlled foreground processes. It does not exercise native clipboard integration
+or send prompts to AI services.
 
 Real terminal and window tests require a Windows desktop, a GPU, and the WSL environment described above. The window test checks terminal isolation, echo, colors, titles, splits, focus, zoom, and exit behavior. The separate Codex test requires a configured CLI and a trusted working directory. It starts Codex, verifies the session ID with `/status`, names a new test session, and resumes it without sending a model prompt. To test ordinary terminals only, append `--skip codex_test` to the command below.
 

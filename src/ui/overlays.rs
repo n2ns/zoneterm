@@ -24,9 +24,14 @@ pub(crate) enum LaunchTarget {
     Workspace(String),
 }
 
+#[cfg(any(test, feature = "window-test"))]
+type RailBounds = std::rc::Rc<std::cell::Cell<Option<[gpui::Bounds<Pixels>; 6]>>>;
+
 /// Sidebar presentation: visibility, width and collapsed directory groups.
 #[derive(Default)]
 pub(crate) struct SidebarState {
+    #[cfg(any(test, feature = "window-test"))]
+    pub rail_bounds: RailBounds,
     pub hidden: bool,
     pub tree: Option<crate::workspace::tree::DirectoryTree>,
     pub activity: bool,

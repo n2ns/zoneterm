@@ -193,11 +193,14 @@ impl Settings {
         }
         let mut themes = std::mem::take(&mut current.directory_themes);
         themes.merge(&previous.directory_themes, &self.directory_themes);
+        let mut launches = std::mem::take(&mut current.launch_overrides);
+        launches.merge(&previous.launch_overrides, &self.launch_overrides);
         let mut merged = serde_json::to_value(current)?;
         apply_edits(&mut merged, &serde_json::to_value(previous)?, &edits);
         // Revalidate after merging, including conflicting shortcut assignments.
         let mut value: Self = serde_json::from_value(merged)?;
         value.directory_themes = themes;
+        value.launch_overrides = launches;
         value.muted_dirs = muted;
         write_file(path, &serde_json::to_vec_pretty(&value)?)?;
         Ok(corrected)
@@ -336,6 +339,7 @@ mod tests {
 
     #[test]
     fn directory_edits_merge_even_when_a_distribution_appears_or_disappears() {
+        use crate::settings::LaunchDefault;
         use crate::theme::Theme;
         with_settings(|path| {
             let start = Settings::default();
@@ -343,10 +347,20 @@ mod tests {
             let mut b = start.clone();
             a.directory_themes
                 .set("Ubuntu", "/one", Some(Some(Theme::DarkPlus)));
+            let codex = LaunchDefault::Agent(Agent::Codex);
+            a.set_launch_default("Ubuntu", Some("/one"), Some(codex));
             a.save_to(path, &start).unwrap();
             b.directory_themes.set("Ubuntu", "/two", Some(None));
+            b.set_launch_default("Ubuntu", None, Some(LaunchDefault::Shell));
+            b.set_launch_default("Ubuntu", Some("/two"), Some(LaunchDefault::Ask));
             b.save_to(path, &start).unwrap();
             let both = Settings::load_from(path);
+            assert_eq!(both.launch_default("Ubuntu", Some("/one")), codex);
+            assert_eq!(
+                both.launch_default("Ubuntu", Some("/two")),
+                LaunchDefault::Ask
+            );
+            assert_eq!(both.launch_default("Ubuntu", None), LaunchDefault::Shell);
             assert_eq!(
                 both.directory_themes.resolve(both.theme, "Ubuntu", "/one"),
                 Theme::DarkPlus

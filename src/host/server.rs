@@ -79,9 +79,34 @@ static SERVERS: LazyLock<Mutex<HashMap<String, Slot>>> = LazyLock::new(Default::
 /// Launch shells run the installed binary themselves.
 const IDLE: Duration = Duration::from_secs(60);
 
+struct Frame {
+    id: u32,
+    operation: u8,
+    payload: Vec<u8>,
+    done: mpsc::Sender<io::Result<()>>,
+}
+
+// Only this thread owns the pipe, so a peer that stops reading cannot
+// block the caller beyond its deadline.
+fn writer(mut input: ChildStdin) -> io::Result<mpsc::Sender<Frame>> {
+    let (send, frames) = mpsc::channel::<Frame>();
+    std::thread::Builder::new()
+        .name("n2n-server writer".into())
+        .spawn(move || {
+            for frame in frames {
+                let result = write_frame(&mut input, frame.id, frame.operation, &frame.payload);
+                let failed = result.is_err();
+                if frame.done.send(result).is_err() || failed {
+                    break;
+                }
+            }
+        })?;
+    Ok(send)
+}
+
 struct Server {
     /// Closing the input stops the server.
-    input: Mutex<Option<ChildStdin>>,
+    input: Mutex<Option<mpsc::Sender<Frame>>>,
     pending: Pending,
     next: AtomicU32,
     child: Mutex<Child>,
@@ -91,7 +116,7 @@ struct Server {
 impl Server {
     fn get(host: &str, query: &Query, deadline: Instant) -> io::Result<Arc<Self>> {
         let slot = slot_of(host);
-        let mut slot = slot.lock().unwrap();
+        let mut slot = lock_before(&slot, query, deadline)?;
         if let Some(server) = slot.as_ref()
             && server.pending.lock().unwrap().is_some()
         {
@@ -145,8 +170,7 @@ impl Server {
     /// The running server, or `None` if this build is not installed.
     fn launch(host: &str, query: &Query, deadline: Instant) -> io::Result<Option<Self>> {
         query.check(deadline)?;
-        let mut child = super::command(host, "/")
-            .ok_or(io::ErrorKind::InvalidInput)?
+        let mut child = server_command(host)?
             .args(["/bin/sh", "-c", LAUNCH, "sh", ID])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -175,17 +199,41 @@ impl Server {
             })
             .and_then(|_| wait(query, deadline, &ready));
         match started {
-            Ok(Some(())) => Ok(Some(Self {
-                input: Mutex::new(Some(input)),
-                pending,
-                next: AtomicU32::new(1),
-                child: Mutex::new(child),
-                used: Mutex::new(Instant::now()),
-            })),
-            Ok(None) => match child.wait()?.code() {
-                Some(NOT_INSTALLED) => Ok(None),
-                _ => Err(io::Error::other("n2n-server failed to start")),
-            },
+            Ok(Some(())) => {
+                let input = match writer(input) {
+                    Ok(input) => input,
+                    Err(error) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(error);
+                    }
+                };
+                Ok(Some(Self {
+                    input: Mutex::new(Some(input)),
+                    pending,
+                    next: AtomicU32::new(1),
+                    child: Mutex::new(child),
+                    used: Mutex::new(Instant::now()),
+                }))
+            }
+            Ok(None) => {
+                // A malformed greeting can leave the peer waiting for input.
+                drop(input);
+                loop {
+                    if let Some(status) = child.try_wait()? {
+                        return match status.code() {
+                            Some(NOT_INSTALLED) => Ok(None),
+                            _ => Err(io::Error::other("n2n-server failed to start")),
+                        };
+                    }
+                    if let Err(error) = query.check(deadline) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(error);
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -201,6 +249,10 @@ impl Server {
         operation: u8,
         payload: &[u8],
     ) -> io::Result<Reply> {
+        // Serialize only the frame. A queued request can expire or be cancelled
+        // without sending anything or retiring a healthy server.
+        let input = lock_before(&self.input, query, deadline)?;
+        let writer = input.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
         *self.used.lock().unwrap() = Instant::now();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = mpsc::channel();
@@ -210,32 +262,41 @@ impl Server {
             .as_mut()
             .ok_or(io::ErrorKind::BrokenPipe)?
             .insert(id, sender);
-        let result = self
-            .input
-            .lock()
-            .unwrap()
-            .as_mut()
-            .ok_or_else(|| io::ErrorKind::BrokenPipe.into())
-            .and_then(|input| write_frame(input, id, operation, payload))
-            .and_then(|()| wait(query, deadline, &receiver))
+        // Keep at most one write outstanding. Once a write starts it must
+        // finish even on cancellation, or the next frame could be corrupted.
+        let (done, written) = mpsc::channel();
+        let write = writer
+            .send(Frame {
+                id,
+                operation,
+                payload: payload.to_vec(),
+                done,
+            })
+            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
+            .and_then(|()| wait(&Query::default(), deadline, &written))
+            .and_then(|result| result.unwrap_or_else(|| Err(io::ErrorKind::BrokenPipe.into())));
+        if let Err(error) = write {
+            // A partial frame makes this stream unusable for all callers.
+            self.pending.lock().unwrap().take();
+            let _ = self.child.lock().unwrap().kill();
+            return Err(error);
+        }
+        drop(input);
+        let result = wait(query, deadline, &receiver)
             .and_then(|reply| reply.ok_or_else(|| io::ErrorKind::BrokenPipe.into()));
-        match &result {
-            // A server that misses the deadline is stuck. The next request starts another.
-            Err(error) if error.kind() == io::ErrorKind::TimedOut => self.stop(),
-            Err(_) => {
-                if let Some(pending) = self.pending.lock().unwrap().as_mut() {
-                    pending.remove(&id);
+        if let Err(error) = &result {
+            let mut pending = self.pending.lock().unwrap();
+            if let Some(waiters) = pending.as_mut() {
+                waiters.remove(&id);
+                // Never interrupt another in-flight request on a shorter timeout.
+                if error.kind() == io::ErrorKind::TimedOut && waiters.is_empty() {
+                    pending.take();
+                    let _ = self.child.lock().unwrap().kill();
                 }
             }
-            Ok(_) => {}
         }
         *self.used.lock().unwrap() = Instant::now();
         result
-    }
-
-    fn stop(&self) {
-        self.pending.lock().unwrap().take();
-        let _ = self.child.lock().unwrap().kill();
     }
 }
 
@@ -249,8 +310,38 @@ impl Drop for Server {
     }
 }
 
+fn server_command(host: &str) -> io::Result<std::process::Command> {
+    let command = super::command(host, "/").ok_or(io::ErrorKind::InvalidInput)?;
+    #[cfg(test)]
+    let command = tests::isolate(command);
+    Ok(command)
+}
+
+fn lock_before<'a, T>(
+    lock: &'a Mutex<T>,
+    query: &Query,
+    deadline: Instant,
+) -> io::Result<std::sync::MutexGuard<'a, T>> {
+    loop {
+        query.check(deadline)?;
+        match lock.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                std::thread::sleep(Duration::from_millis(5))
+            }
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(io::Error::other("server lock poisoned"));
+            }
+        }
+    }
+}
+
 /// The slot of the server of one distribution.
 fn slot_of(host: &str) -> Slot {
+    #[cfg(test)]
+    if let Some(slot) = tests::isolated_slot() {
+        return slot;
+    }
     SERVERS
         .lock()
         .unwrap()
@@ -278,8 +369,7 @@ fn wait<T>(
 
 fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
     query.check(deadline)?;
-    let mut child = super::command(host, "/")
-        .ok_or(io::ErrorKind::InvalidInput)?
+    let mut child = server_command(host)?
         .args(["/bin/sh", "-c", &[RUNNING, INSTALL].concat(), "sh", ID])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -393,294 +483,5 @@ pub fn check_session(
     )
 }
 
-#[cfg(all(test, windows))]
-mod tests {
-    use super::*;
-
-    const HOST: &str = crate::host::TEST_HOST;
-
-    fn shell(script: &str) -> Vec<u8> {
-        let output = crate::host::command(HOST, "/")
-            .unwrap()
-            .args(["/bin/sh", "-c", script, "sh", ID])
-            .stderr(Stdio::inherit())
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{script}");
-        output.stdout
-    }
-
-    fn read(path: &str) -> FileRead {
-        read_file(&Query::default(), HOST, path, 8)
-    }
-
-    fn hostname() -> FileRead {
-        read_file(&Query::default(), HOST, "/etc/hostname", 64)
-    }
-
-    #[test]
-    #[ignore = "requires WSL and Ubuntu_26"]
-    fn installs_the_server_and_reads_through_it() {
-        SERVERS.lock().unwrap().remove(HOST);
-        shell(
-            r#"rm -rf "$HOME/.n2n-server" /tmp/n2n-server-test && mkdir /tmp/n2n-server-test &&
-            cd /tmp/n2n-server-test && printf 'hello\n' > 示例.txt && mkfifo fifo &&
-            head -c 9 /dev/zero > large"#,
-        );
-        assert!(
-            matches!(read("/tmp/n2n-server-test/示例.txt"), FileRead::Data(d) if d == b"hello\n")
-        );
-        shell(r#"[ -x "$HOME/.n2n-server/$1/n2n-server" ]"#);
-        assert!(matches!(read("/tmp/n2n-server-test"), FileRead::NotFile));
-        assert!(matches!(
-            read("/tmp/n2n-server-test/fifo"),
-            FileRead::NotFile
-        ));
-        assert!(matches!(read("/dev/zero"), FileRead::NotFile));
-        assert!(matches!(
-            read("/tmp/n2n-server-test/large"),
-            FileRead::TooLarge
-        ));
-        assert!(matches!(
-            read("/tmp/n2n-server-test/missing"),
-            FileRead::Unavailable
-        ));
-        // A server that exits is started again by the next request.
-        shell(r#"kill $(pgrep -x -f "$HOME/.n2n-server/$1/n2n-server")"#);
-        let start = Instant::now();
-        while !matches!(read("/tmp/n2n-server-test/示例.txt"), FileRead::Data(_)) {
-            assert!(
-                start.elapsed() < Duration::from_secs(10),
-                "server not restarted"
-            );
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        shell("rm -rf /tmp/n2n-server-test");
-    }
-
-    #[test]
-    #[ignore = "requires WSL and Ubuntu_26"]
-    fn an_install_keeps_the_running_server_of_another_build() {
-        assert!(matches!(hostname(), FileRead::Data(_)));
-        // Run a copy as another build's server, then install this build again. The server
-        // stops with its wsl.exe, which this test holds.
-        shell(
-            r#"mkdir -p "$HOME/.n2n-server/other-build" &&
-            cp "$HOME/.n2n-server/$1/n2n-server" "$HOME/.n2n-server/other-build/""#,
-        );
-        let mut other = crate::host::command(HOST, "/")
-            .unwrap()
-            .args([
-                "/bin/sh",
-                "-c",
-                r#"exec "$HOME/.n2n-server/other-build/n2n-server""#,
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut output = other.stdout.take().unwrap();
-        assert!(matches!(read_frame(&mut output), Ok(Some((0, DATA, _)))));
-        SERVERS.lock().unwrap().remove(HOST);
-        shell(r#"rm -rf "$HOME/.n2n-server/$1""#);
-        assert!(matches!(hostname(), FileRead::Data(_)));
-        let kept = crate::host::command(HOST, "/")
-            .unwrap()
-            .args([
-                "/bin/sh",
-                "-c",
-                r#"[ -x "$HOME/.n2n-server/other-build/n2n-server" ]"#,
-            ])
-            .status()
-            .unwrap()
-            .success();
-        let _ = other.kill();
-        let _ = other.wait();
-        shell(r#"rm -rf "$HOME/.n2n-server/other-build""#);
-        assert!(
-            kept,
-            "the install removed a running server of another build"
-        );
-    }
-
-    #[test]
-    #[ignore = "requires WSL and Ubuntu_26"]
-    fn a_cancelled_request_starts_nothing() {
-        SERVERS.lock().unwrap().remove(HOST);
-        shell(r#"rm -rf "$HOME/.n2n-server""#);
-        let (owner, query) = Query::cancellable();
-        drop(owner);
-        let start = Instant::now();
-        let read = read_file(&query, HOST, "/etc/hostname", 64);
-        assert!(matches!(read, FileRead::Unavailable));
-        assert!(
-            start.elapsed() < Duration::from_millis(100),
-            "{:?}",
-            start.elapsed()
-        );
-        shell(r#"[ ! -e "$HOME/.n2n-server" ]"#);
-    }
-
-    #[test]
-    #[ignore = "requires WSL and Ubuntu_26; waits for the 30 s deadline"]
-    fn a_stuck_server_is_replaced() {
-        assert!(matches!(hostname(), FileRead::Data(_)));
-        let pid = shell(r#"pgrep -x -f "$HOME/.n2n-server/$1/n2n-server""#);
-        let pid = String::from_utf8(pid).unwrap().trim().to_owned();
-        shell(&format!("kill -STOP {pid}"));
-        assert!(matches!(hostname(), FileRead::Unavailable));
-        let start = Instant::now();
-        let read = hostname();
-        shell(&format!("kill -KILL {pid} 2>/dev/null || true"));
-        assert!(matches!(read, FileRead::Data(_)));
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "{:?}",
-            start.elapsed()
-        );
-    }
-
-    #[test]
-    #[ignore = "requires WSL and Ubuntu_26; waits for the server to go idle"]
-    fn an_idle_server_stops() {
-        assert!(matches!(hostname(), FileRead::Data(_)));
-        let running = || {
-            let pids = shell(r#"pgrep -x -f "$HOME/.n2n-server/$1/n2n-server" || true"#);
-            !pids.is_empty()
-        };
-        assert!(running());
-        std::thread::sleep(Duration::from_secs(60 + 10));
-        assert!(!running(), "an idle server keeps running");
-        assert!(matches!(hostname(), FileRead::Data(_)));
-        assert!(running());
-    }
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod local_tests {
-    use super::*;
-    use crate::host::LOCAL;
-
-    fn shell(script: &str) -> Vec<u8> {
-        let output = crate::host::command(LOCAL, "/")
-            .unwrap()
-            .args(["/bin/sh", "-c", script, "sh", ID])
-            .stderr(Stdio::inherit())
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{script}");
-        output.stdout
-    }
-
-    fn check() -> bool {
-        check_session(
-            &Query::default(),
-            LOCAL,
-            "claude",
-            "00000000-0000-0000-0000-000000000000",
-            "/tmp",
-            &[],
-            None,
-        )
-    }
-
-    fn pid() -> String {
-        let pid = shell(r#"pgrep -x -f "$HOME/.n2n-server/$1/n2n-server" || true"#);
-        String::from_utf8(pid).unwrap().trim().to_owned()
-    }
-
-    #[test]
-    #[ignore = "replaces ~/.n2n-server"]
-    fn helper_commands_run_the_installed_server() {
-        SERVERS.lock().unwrap().remove(LOCAL);
-        shell(r#"rm -rf "$HOME/.n2n-server""#);
-        let mut command = crate::host::command(LOCAL, "/").unwrap();
-        let output = crate::host::time_limit(&mut command, &["5"])
-            .args(["/bin/echo", "limited"])
-            .output()
-            .unwrap();
-        assert_eq!(output.stdout, b"limited\n");
-        shell(r#"[ -x "$HOME/.n2n-server/$1/n2n-server" ]"#);
-        // A hook signs its report with the PTY's key.
-        let report = shell(&format!(
-            "N2N_PTY_TOKEN=key {} report 7506 x",
-            helper_path()
-        ));
-        assert!(report.starts_with(b"\x1b]7506;"), "{report:?}");
-    }
-
-    #[test]
-    #[ignore = "replaces ~/.n2n-server"]
-    fn a_check_with_a_launcher_fails_without_the_server() {
-        SERVERS.lock().unwrap().remove(LOCAL);
-        shell(r#"rm -rf "$HOME/.n2n-server""#);
-        assert!(!check_session(
-            &Query::default(),
-            LOCAL,
-            "claude",
-            "00000000-0000-0000-0000-000000000000",
-            "/tmp",
-            &[],
-            Some(1),
-        ));
-        assert!(!SERVERS.lock().unwrap().contains_key(LOCAL));
-        shell(r#"[ ! -e "$HOME/.n2n-server" ]"#);
-    }
-
-    #[test]
-    #[ignore = "replaces ~/.n2n-server; waits for the 6 s limit"]
-    fn a_stuck_check_returns_within_its_limit() {
-        assert!(!check());
-        let stuck = pid();
-        assert!(!stuck.is_empty() && !stuck.contains('\n'), "{stuck:?}");
-        shell(&format!("kill -STOP {stuck}"));
-        let start = Instant::now();
-        let checked = check();
-        let elapsed = start.elapsed();
-        shell(&format!("kill -KILL {stuck} 2>/dev/null || true"));
-        assert!(!checked);
-        assert!(
-            elapsed >= Duration::from_secs(5) && elapsed < Duration::from_secs(8),
-            "{elapsed:?}"
-        );
-        // The next check starts another server.
-        let start = Instant::now();
-        assert!(!check());
-        assert!(start.elapsed() < Duration::from_secs(3));
-        let next = pid();
-        assert!(!next.is_empty() && next != stuck, "{next:?}");
-    }
-
-    #[test]
-    #[ignore = "replaces ~/.n2n-server"]
-    fn an_install_removes_only_the_copies_no_process_runs() {
-        assert!(!check());
-        shell(
-            r#"for build in running idle; do
-                mkdir -p "$HOME/.n2n-server/$build" &&
-                cp "$HOME/.n2n-server/$1/n2n-server" "$HOME/.n2n-server/$build/"
-            done"#,
-        );
-        let mut other = crate::host::command(LOCAL, "/")
-            .unwrap()
-            .args([
-                "/bin/sh",
-                "-c",
-                r#"exec "$HOME/.n2n-server/running/n2n-server""#,
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut output = other.stdout.take().unwrap();
-        assert!(matches!(read_frame(&mut output), Ok(Some((0, DATA, _)))));
-        SERVERS.lock().unwrap().remove(LOCAL);
-        shell(r#"rm -rf "$HOME/.n2n-server/$1""#);
-        assert!(!check());
-        let left = shell(r#"ls "$HOME/.n2n-server""#);
-        drop(other.stdin.take());
-        let _ = other.wait();
-        shell(r#"rm -rf "$HOME/.n2n-server/running""#);
-        assert_eq!(String::from_utf8(left).unwrap(), format!("{ID}\nrunning\n"));
-    }
-}
+#[cfg(test)]
+mod tests;

@@ -50,7 +50,7 @@ pub fn saved(
 type Checked = Result<bool, Box<dyn std::error::Error>>;
 type Row = serde_json::Map<String, serde_json::Value>;
 
-fn claude(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
+fn claude(home: &Path, id: &str, cwd: &str, _: bool) -> Checked {
     let project: String = cwd
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
@@ -59,7 +59,7 @@ fn claude(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
         .join(".claude/projects")
         .join(project)
         .join(format!("{id}.jsonl"));
-    saved_jsonl(&path, hibernate, |row| {
+    saved_jsonl(&path, |row| {
         if row.get("sessionId").is_some_and(|v| v != id) {
             return Some(false);
         }
@@ -69,6 +69,38 @@ fn claude(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
         }
         Some(text(row, "sessionId") == Some(id) && text(row, "cwd") == Some(cwd))
     })
+}
+
+/// Resolve multiple writer locks held by one foreground process. Every lock must
+/// belong to the same CLI tree. Missing records and side chats are ambiguous.
+#[cfg(any(unix, test))]
+pub(crate) fn codex_root(store: &Path, owned: &[String]) -> Option<String> {
+    if owned.len() < 2 {
+        return None;
+    }
+    let ids = serde_json::to_string(owned).ok()?;
+    let row = lookup(
+        &store.join("state_5.sqlite"),
+        "WITH RECURSIVE held AS MATERIALIZED (
+            SELECT id, source, thread_source, archived, attached_thread_parent_id, agent_role, agent_path
+            FROM threads WHERE id IN (SELECT value FROM json_each(?1))
+        ), tree(root, id) AS (
+            SELECT id, id FROM held WHERE source='cli' AND thread_source='user'
+                AND archived=0 AND attached_thread_parent_id IS NULL
+                AND agent_role IS NULL AND agent_path IS NULL
+            UNION
+            SELECT tree.root, child.id FROM tree JOIN held AS child
+                ON child.thread_source='subagent'
+                AND CASE WHEN json_valid(child.source)
+                    THEN json_extract(child.source,'$.subagent.thread_spawn.parent_thread_id') END = tree.id
+        )
+        SELECT root FROM tree GROUP BY root HAVING count(*)=json_array_length(?1)",
+        &[&ids],
+    ).ok()??;
+    match row.as_slice() {
+        [Value::Text(id)] => Some(id.clone()),
+        _ => None,
+    }
 }
 
 fn codex(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
@@ -147,7 +179,7 @@ fn pi(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
     let Some(found) = found else {
         return Ok(false);
     };
-    saved_jsonl(&found, hibernate, |row| {
+    saved_jsonl(&found, |row| {
         Some(
             text(row, "type") == Some("session")
                 && text(row, "id") == Some(id)
@@ -172,28 +204,22 @@ fn agy(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
         return Ok(false);
     }
     let summaries = root.join("conversation_summaries.db");
-    if !hibernate {
-        let row = lookup(
-            &summaries,
-            "SELECT workspace_uris FROM conversation_summaries
-            WHERE conversation_id=? AND nesting_depth=0",
-            &[&id],
-        )?;
-        let Some([Value::Text(workspaces)]) = row.as_deref() else {
-            return Ok(false);
-        };
-        let workspaces: serde_json::Value = serde_json::from_str(workspaces)?;
-        let uri = serde_json::Value::String(file_uri(cwd));
-        return Ok(workspaces.as_array().is_some_and(|w| w.contains(&uri)));
+    let mut sql = String::from(
+        "SELECT workspace_uris FROM conversation_summaries WHERE conversation_id=? AND nesting_depth=0",
+    );
+    if hibernate {
+        sql.push_str(
+            " AND status='CASCADE_RUN_STATUS_IDLE' AND not_fully_idle=0 AND killed=0
+            AND last_user_input_step_index>=0 AND step_count>0",
+        );
     }
-    Ok(lookup(
-        &summaries,
-        "SELECT 1 FROM conversation_summaries WHERE conversation_id=?
-        AND status='CASCADE_RUN_STATUS_IDLE' AND not_fully_idle=0 AND killed=0
-        AND nesting_depth=0 AND last_user_input_step_index>=0 AND step_count>0",
-        &[&id],
-    )?
-    .is_some())
+    let row = lookup(&summaries, &sql, &[&id])?;
+    let Some([Value::Text(workspaces)]) = row.as_deref() else {
+        return Ok(false);
+    };
+    let workspaces: serde_json::Value = serde_json::from_str(workspaces)?;
+    let uri = serde_json::Value::String(file_uri(cwd));
+    Ok(workspaces.as_array().is_some_and(|w| w.contains(&uri)))
 }
 
 fn opencode(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
@@ -223,12 +249,9 @@ fn file(path: &Path) -> bool {
 /// Check a transcript's first records. Directory encodings are lossy, so the original
 /// identity is checked in a bounded prefix, without full transcript validation. `verify`
 /// decides on a record, or returns `None` to read the next one.
-fn saved_jsonl(path: &Path, hibernate: bool, verify: impl Fn(&Row) -> Option<bool>) -> Checked {
+fn saved_jsonl(path: &Path, verify: impl Fn(&Row) -> Option<bool>) -> Checked {
     if !file(path) {
         return Ok(false);
-    }
-    if hibernate {
-        return Ok(true);
     }
     let mut remaining = 256 * 1024;
     let mut stream = BufReader::new(File::open(path)?);
@@ -440,6 +463,35 @@ mod tests {
     }
 
     #[test]
+    fn codex_requires_one_complete_owned_tree() {
+        let home = Home::new("codex-tree");
+        sql_records(&home);
+        let store = home.root.join(".codex");
+        let ids = [OTHER.to_owned(), ID.to_owned()];
+        assert_eq!(codex_root(&store, &ids), None);
+        let db = Connection::open(store.join("state_5.sqlite")).unwrap();
+        db.execute(
+            "INSERT INTO threads (id,source,thread_source,archived) VALUES (?1,'cli','user',0)",
+            [OTHER],
+        )
+        .unwrap();
+        assert_eq!(codex_root(&store, &ids), None);
+        let child = |parent: &str| {
+            let source =
+                serde_json::json!({"subagent":{"thread_spawn":{"parent_thread_id":parent}}});
+            db.execute(
+                "UPDATE threads SET source=?1,thread_source='subagent' WHERE id=?2",
+                (source.to_string(), OTHER),
+            )
+            .unwrap();
+        };
+        child("unrelated");
+        assert_eq!(codex_root(&store, &ids), None);
+        child(ID);
+        assert_eq!(codex_root(&store, &ids).as_deref(), Some(ID));
+    }
+
+    #[test]
     fn opencode_checks_the_shared_database() {
         let mut home = Home::new("opencode");
         let id = "ses_012345abcdefABCxyz01234567";
@@ -498,6 +550,18 @@ mod tests {
             // Interrupted sessions are eligible for restart, not hibernation.
             assert!(!home.saved(client, ID, true), "{client}");
         }
+        Connection::open(
+            home.root
+                .join(".gemini/antigravity-cli/conversation_summaries.db"),
+        )
+        .unwrap()
+        .execute(
+            "UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE'",
+            [],
+        )
+        .unwrap();
+        assert!(home.saved("agy", ID, true));
+        assert!(!home.saved_in("agy", ID, "/other", true));
         for (client, relative, key, kind) in [
             (
                 "claude",
@@ -533,10 +597,11 @@ mod tests {
             ] {
                 home.write(&relative, &format!("{prefix}{invalid}\n"));
                 assert!(!home.saved(client, ID, false), "{client}");
-                assert!(home.saved(client, ID, true), "{client}");
+                assert!(!home.saved(client, ID, true), "{client}");
             }
             home.write(&relative, &format!("{prefix}{record}\n"));
             assert!(home.saved(client, ID, false), "{client}");
+            assert!(home.saved(client, ID, true), "{client}");
         }
         for client in ["codex", "claude", "pi", "agy"] {
             for invalid in ["", "../escape", "-f", "a b", "*", &"a".repeat(129)] {

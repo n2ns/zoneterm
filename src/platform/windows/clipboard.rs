@@ -1,5 +1,4 @@
-//! OSC 52 clipboard reads, answered on the parser thread so the reply keeps its place among the
-//! terminal's other replies.
+//! OSC 52 clipboard reads on the session's reply worker.
 
 use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};

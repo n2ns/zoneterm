@@ -178,6 +178,29 @@ impl Workspace {
         self.pointer.drag = Some(drag);
     }
 
+    /// Resolve the destination before changing the active workspace.
+    pub(crate) fn new_terminal(
+        &mut self,
+        target: LaunchTarget,
+        bounds: gpui::Bounds<Pixels>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::settings::LaunchDefault;
+        let root = match &target {
+            LaunchTarget::Current(cwd) => self.project_root().unwrap_or(cwd),
+            LaunchTarget::Workspace(path) => path,
+        };
+        let agent = match self.settings.launch_default(&self.host.name, Some(root)) {
+            LaunchDefault::Shell => None,
+            LaunchDefault::Agent(agent) if self.host.agents.contains(&agent) => Some(agent),
+            LaunchDefault::Ask | LaunchDefault::Agent(_) => {
+                return self.open_launcher(target, bounds, win, cx);
+            }
+        };
+        self.launch_target(target, agent, win, cx);
+    }
+
     /// Open the new-terminal launcher anchored at `bounds`.
     pub(crate) fn open_launcher(
         &mut self,
@@ -204,10 +227,21 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((target, _)) = self.overlays.launcher.take() else {
-            return;
-        };
-        self.focus.focus(win, cx);
+        if let Some((target, _)) = self.overlays.launcher.take() {
+            self.launch_target(target, agent, win, cx);
+        }
+    }
+
+    fn launch_target(
+        &mut self,
+        target: LaunchTarget,
+        agent: Option<Agent>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.overlays.menu = None;
+        self.overlays.launcher = None;
+        self.focus_workspace(win, cx);
         cx.notify();
         match target {
             LaunchTarget::Current(cwd) => self.launch_at(cwd, None, agent, cx),
