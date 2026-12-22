@@ -20,8 +20,34 @@ impl Desktop {
     }
 }
 
+fn ssh_host_key_prompt(t: Desktop, cx: &mut gpui::AsyncApp) {
+    use crate::workspace::ssh::Prompt;
+    use n2n_terminal::host::ssh::{Kind, Question};
+    for (key, trusted) in [("enter", true), ("escape", false)] {
+        let kind = Kind::HostKey {
+            server: "host".into(),
+            algorithm: "ssh-ed25519".into(),
+            fingerprint: "SHA256:x".into(),
+        };
+        let (question, answer) = Question::new(kind, None);
+        let text = String::new();
+        t.handle
+            .update(cx, |app, _, cx| {
+                app.overlays.prompt = Some(Prompt { question, text });
+                cx.notify();
+            })
+            .unwrap();
+        t.press(key, cx);
+        assert_eq!(answer.try_recv().is_ok(), trusted, "{key}");
+        t.handle
+            .update(cx, |app, _, _| assert!(app.overlays.prompt.is_none()))
+            .unwrap();
+    }
+}
+
 pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
+    ssh_host_key_prompt(t, cx);
     t.press(shortcut!("n"), cx);
     let root = handle
         .update(cx, |app, _, cx| {

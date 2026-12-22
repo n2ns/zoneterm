@@ -150,13 +150,11 @@ impl Workspace {
             return;
         }
         let secret = matches!(prompt.question.kind, Kind::Secret { .. });
-        // Only a click trusts a key.
-        let confirms = !matches!(prompt.question.kind, Kind::HostKey { .. });
         let m = event.keystroke.modifiers;
         match event.keystroke.key.as_str() {
             // A held key must not answer the question that follows.
             "escape" if !event.is_held => self.cancel_prompt(cx),
-            "enter" if confirms && !event.is_held => self.answer_prompt(cx),
+            "enter" if !event.is_held => self.answer_prompt(cx),
             "escape" | "enter" => {}
             "backspace" => {
                 prompt.text.pop();
