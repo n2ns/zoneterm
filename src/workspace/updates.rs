@@ -164,7 +164,9 @@ impl Workspace {
             tab.idle.touch();
         }
         tab.update_identity(&update);
-        tab.update_restart(&update);
+        if tab.update_restart(&update) {
+            self.error = Some(super::restart::state_changed());
+        }
         if update.exited && tab.shell.is_some() {
             self.return_to_shell(index, cx);
             return false;

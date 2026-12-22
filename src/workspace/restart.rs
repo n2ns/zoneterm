@@ -49,9 +49,10 @@ impl Tab {
         })
     }
 
-    pub(super) fn update_restart(&mut self, update: &crate::session::Update) {
+    /// Whether a new client ended a check that Resume still waits for.
+    pub(super) fn update_restart(&mut self, update: &crate::session::Update) -> bool {
         if update.agent.is_some() {
-            self.restart = None;
+            return self.restart.take().is_some_and(|offer| offer.checking());
         } else if let Some(ended) = &update.ended {
             self.note_exit(ended);
         } else if (update.exited || update.command_exited)
@@ -59,6 +60,7 @@ impl Tab {
         {
             offer.starting = false;
         }
+        false
     }
 
     fn note_exit(&mut self, ended: &EndedAi) {
@@ -96,6 +98,14 @@ impl Tab {
             previews,
         }
     }
+}
+
+pub(super) fn state_changed() -> String {
+    tr!(
+        "终端状态已变化，请重试",
+        "The terminal state changed. Try again."
+    )
+    .into()
 }
 
 impl Workspace {
@@ -196,15 +206,17 @@ impl Workspace {
     }
 
     fn start_restart(&mut self, id: usize, launch: Launch, cx: &mut Context<Self>) {
-        #[cfg(any(test, feature = "window-test"))]
-        assert!(super::window_test::live_enabled());
         let Some(tab) = self.tabs.get(id) else { return };
         let Some(offer) = tab.restart_offer() else {
             return;
         };
         if !tab.exited && !tab.session.can_restart() {
+            self.error = Some(state_changed());
+            cx.notify();
             return;
         }
+        #[cfg(any(test, feature = "window-test"))]
+        assert!(super::window_test::live_enabled());
         let mut policy = tab.launch_policy;
         policy.restrict_approval(
             offer.agent,

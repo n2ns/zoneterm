@@ -15,6 +15,7 @@ type Appearance = (Ink, SharedString, u32, SharedString, u32);
 
 pub(crate) struct Layout {
     document: Arc<Document>,
+    highlighted: bool,
     appearance: Appearance,
     list: gpui::ListState,
     context: Rc<RenderContext>,
@@ -75,6 +76,7 @@ impl Workspace {
         {
             *cached = Some(Layout {
                 document: document.clone(),
+                highlighted: document.code.get().is_some(),
                 appearance: appearance.clone(),
                 list: gpui::ListState::new(
                     document.blocks.len(),
@@ -88,6 +90,11 @@ impl Workspace {
         if layout.appearance != appearance {
             layout.appearance = appearance;
             layout.list.remeasure();
+            layout.context = Rc::new(self.markdown_context(document));
+        }
+        // Code blocks cache their colors until the context changes.
+        if layout.highlighted != document.code.get().is_some() {
+            layout.highlighted = true;
             layout.context = Rc::new(self.markdown_context(document));
         }
         let context = layout.context.clone();
@@ -207,16 +214,21 @@ impl Workspace {
             .with_table_row_hover(ink.rgb(HOVER).into());
 
         // Keep preview local. Returning an error renders alt text without fetching the image.
-        let highlight = highlight::highlighter(ink.light, ink.color(PANEL));
+        let palette = preview::Palette::on(ink.light, ink.color(PANEL));
         let mut context = RenderContext::new(style)
             .with_body_font_size(body)
             .on_link_click(|_, _, _, _| {})
-            .with_code_block_highlighter(move |block| highlight(block))
             .with_image_source(|_| {
                 ImageSource::Custom(Arc::new(|_, _| {
                     Some(Err(ImageCacheError::Asset("Images disabled".into())))
                 }))
             });
+        // Code blocks keep this callback, so it must not own the document.
+        if let Some(code) = document.code.get().cloned() {
+            context = context.with_code_block_highlighter(move |block| {
+                highlight::highlight(palette, &code, block)
+            });
+        }
         for (key, link) in &document.links {
             context = context.with_link_reference(key.clone(), link.clone());
         }

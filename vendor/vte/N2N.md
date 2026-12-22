@@ -23,4 +23,4 @@ replacement, including sync_buffer_is_lazy_and_reused.
 The optional private OSC callbacks preserve raw ASCII separators and stream
 order with titles, even during synchronized updates. The handler selects
 codes and byte limits. Only BEL and complete ST terminate valid records.
-Run the application tests in src/integrations.rs when replacing this parser.
+Run the application tests in src/ai/protocol.rs when replacing this parser.

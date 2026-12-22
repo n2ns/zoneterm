@@ -1,14 +1,24 @@
 //! Prepare virtual rows with the same Markdown parser used by TextView.
+use super::{Token, syntax};
 use gpui::SharedString;
 use gpui_base::text::{
     MarkdownExtensions,
     editor_host::{BlockNode, LinkMark, parse_markdown},
 };
-use std::sync::Arc;
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{Arc, OnceLock, Weak},
+};
+
+/// Syntax tokens by language and code.
+pub(crate) type Code = HashMap<(SharedString, SharedString), Vec<(Range<usize>, Token)>>;
 
 pub(crate) struct Document {
     pub blocks: Vec<BlockNode>,
     pub links: Vec<(SharedString, LinkMark)>,
+    /// Set once `highlight` has finished.
+    pub code: OnceLock<Arc<Code>>,
 }
 
 impl Document {
@@ -37,8 +47,65 @@ impl Document {
             _ => true,
         });
         split_items(&mut blocks);
-        Ok(Arc::new(Self { blocks, links }))
+        Ok(Arc::new(Self {
+            blocks,
+            links,
+            code: OnceLock::new(),
+        }))
     }
+
+    /// Highlight the fenced code while the document is still open. One block can take longer than
+    /// several frames, so run this on a background thread.
+    pub fn highlight(document: &Weak<Self>) {
+        let mut code = Code::new();
+        for index in 0.. {
+            let Some(document) = document.upgrade() else {
+                return;
+            };
+            let Some(block) = document.blocks.get(index) else {
+                let _ = document.code.set(Arc::new(code));
+                return;
+            };
+            highlight_code(block, &mut code);
+        }
+    }
+}
+
+fn highlight_code(node: &BlockNode, tokens: &mut Code) {
+    let block = match node {
+        BlockNode::CodeBlock(block) => block,
+        BlockNode::Root { children, .. }
+        | BlockNode::Blockquote { children, .. }
+        | BlockNode::Surface { children, .. }
+        | BlockNode::List { children, .. }
+        | BlockNode::ListItem { children, .. } => {
+            for child in children {
+                highlight_code(child, tokens);
+            }
+            return;
+        }
+        _ => return,
+    };
+    let Some(lang) = block.lang() else { return };
+    let code = block.code();
+    if code.len() > 16 * 1024 || code.lines().any(|s| s.len() > 2048) {
+        return;
+    }
+    let Some(lines) = syntax::fenced(&lang, &code) else {
+        return;
+    };
+    let mut spans = Vec::new();
+    let mut offset = 0;
+    for (line, raw) in lines.into_iter().zip(code.split_inclusive('\n')) {
+        let at = |range: Range<usize>| offset + range.start..offset + range.end;
+        spans.extend(
+            line.spans
+                .into_iter()
+                .map(|(range, token)| (at(range), token)),
+        );
+        offset += raw.len();
+    }
+    tokens.insert((lang, code), spans);
 }
 
 // The renderer adds a 0.25em inset to every item after the first.

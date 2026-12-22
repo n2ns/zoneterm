@@ -292,4 +292,87 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| assert!(app.next_pending().is_none()))
         .unwrap();
+    refused_restart(t, original, cx).await;
+}
+
+// A new client can start before its update reaches the window. A click on the old offer must then
+// say why nothing starts.
+async fn refused_restart(t: Desktop, id: usize, cx: &mut gpui::AsyncApp) {
+    let handle = t.handle;
+    live::until(handle, cx, "restart offer", |app| {
+        app.tabs.get(id).unwrap().restart_offer().is_some()
+    })
+    .await;
+    handle
+        .update(cx, |app, win, cx| {
+            assert!(app.error.is_none(), "{:?}", app.error);
+            app.host.agents = vec![Agent::Claude];
+            let session = &app.tabs.get(id).unwrap().session;
+            session.input(b" /bin/bash -c 'exec -a claude /bin/sleep 300'\r".to_vec());
+            // Updates cannot reach the window during this call.
+            let start = Instant::now();
+            while session.can_restart() {
+                assert!(
+                    start.elapsed() < Duration::from_secs(5),
+                    "client did not start"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            app.restart_ai(id, false, win, cx);
+            assert!(app.tabs.get(id).unwrap().shell.is_none());
+            assert!(app.error.take().is_some(), "the refusal was silent");
+        })
+        .unwrap();
+    let index = handle
+        .update(cx, |app, _, _| app.tabs.index_of(id).unwrap())
+        .unwrap();
+    live::until(handle, cx, "client in front", |app| {
+        app.tabs[index].agent == Some(Agent::Claude)
+    })
+    .await;
+    t.foreground(index, None, cx).await;
+    // The same client can also appear while Resume still verifies the session.
+    live::until(handle, cx, "second restart offer", |app| {
+        app.tabs[index].restart_offer().is_some()
+    })
+    .await;
+    handle
+        .update(cx, |app, win, cx| {
+            let tab = app.tabs.get_mut(id).unwrap();
+            let thread = uuid::Uuid::from_u128(42).to_string();
+            tab.restart.as_mut().unwrap().thread = crate::SessionId::parse(Agent::Claude, &thread);
+            let tab = app.tabs.get(id).unwrap();
+            tab.session
+                .input(b" /bin/bash -c 'exec -a claude /bin/sleep 300'\r".to_vec());
+            let start = Instant::now();
+            while tab.session.can_restart() {
+                assert!(
+                    start.elapsed() < Duration::from_secs(5),
+                    "client did not start"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            app.restart_ai(id, true, win, cx);
+            assert!(
+                app.tabs
+                    .get(id)
+                    .unwrap()
+                    .restart_offer()
+                    .unwrap()
+                    .checking()
+            );
+            assert!(app.error.is_none(), "{:?}", app.error);
+        })
+        .unwrap();
+    live::until(handle, cx, "client in front again", |app| {
+        app.tabs[index].agent == Some(Agent::Claude)
+    })
+    .await;
+    handle
+        .update(cx, |app, _, _| {
+            let error = app.error.take();
+            assert!(error.is_some(), "the lost check was silent");
+        })
+        .unwrap();
+    t.foreground(index, None, cx).await;
 }

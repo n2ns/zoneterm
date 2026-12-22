@@ -2,11 +2,12 @@
 //! foreground client that owned the terminal when the context menu opened.
 use super::{
     ContextMenu, Workspace, paste_bytes,
-    preview_content::{self, Content},
+    preview_content::{self, Content, markdown::Document},
 };
 use crate::{session::InputTarget, ui::drop_files::paths};
 use alacritty_terminal::term::TermMode;
 use gpui::{AppContext, Context, Pixels, Point, SharedString, Task, Window};
+use std::sync::Arc;
 use unicode_width::UnicodeWidthStr;
 
 fn widest_line<'a>(lines: impl Iterator<Item = &'a str>) -> Option<usize> {
@@ -61,6 +62,10 @@ impl Workspace {
         let load = cx.spawn(async move |view, cx| {
             let (content, widest) = read.await;
             drop(owner);
+            let document = match &content {
+                Content::Markdown(document) => Some(Arc::downgrade(document)),
+                _ => None,
+            };
             let _ = view.update(cx, |app, cx| {
                 if let Some(preview) = &mut app.overlays.preview {
                     preview.content = Some(cx.new(|cx: &mut Context<Content>| {
@@ -78,6 +83,11 @@ impl Workspace {
                     cx.notify();
                 }
             });
+            if let Some(document) = document {
+                cx.background_spawn(async move { Document::highlight(&document) })
+                    .await;
+                let _ = view.update(cx, |_, cx| cx.notify());
+            }
         });
         self.overlays.preview = Some(FilePreview {
             path,

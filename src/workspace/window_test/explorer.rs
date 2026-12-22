@@ -165,6 +165,7 @@ async fn preview_and_send(t: Desktop, cx: &mut AsyncApp) {
     }
     check_markdown_reflow(t, cx).await;
     t.press("escape", cx);
+    check_code_colors(t, cx).await;
     check_line_numbers(t, cx).await;
     send_draft(t, false, cx).await;
 }
@@ -193,6 +194,64 @@ async fn check_line_numbers(t: Desktop, cx: &mut AsyncApp) {
             .unwrap();
     }
     t.press("escape", cx);
+}
+
+// The document opens at once. Its code gets colors when the background highlighter finishes.
+async fn check_code_colors(t: Desktop, cx: &mut AsyncApp) {
+    let file = std::env::temp_dir().join(format!("n2n-code-{}.md", std::process::id()));
+    std::fs::write(&file, "```ts\nconst text = \"████████\";\n```\n").unwrap();
+    let path = files::wsl_path(&file);
+    t.handle
+        .update(cx, |app, win, cx| app.preview_file(path, win, cx))
+        .unwrap();
+    let document = files::wait_for_preview(t.handle, cx, |content| match content {
+        Content::Markdown(document) => std::sync::Arc::downgrade(document),
+        _ => panic!("expected Markdown"),
+    })
+    .await;
+    std::fs::remove_file(&file).unwrap();
+    let left = t
+        .handle
+        .update(cx, |app, win, _| app.pane_area(win).left)
+        .unwrap();
+    let start = Instant::now();
+    loop {
+        let colored = t
+            .window
+            .update(cx, |_, win, cx| {
+                win.draw(cx).clear(cx);
+                let image = win.render_to_image().unwrap();
+                let scale = image.width() as f32 / f32::from(win.viewport_size().width);
+                let left = (left * scale) as u32;
+                let top = ((ui::TITLE + ui::HEAD + 8.) * scale) as u32;
+                // Subpixel antialiasing tints the edges of plain glyphs, but not a solid run.
+                (top..image.height() / 2).any(|y| {
+                    let mut run = 0;
+                    (left..image.width()).any(|x| {
+                        let [r, g, b, _] = image.get_pixel(x, y).0;
+                        let tinted = r.max(g).max(b) - r.min(g).min(b) > 30;
+                        run = if tinted { run + 1 } else { 0 };
+                        run >= 24
+                    })
+                })
+            })
+            .unwrap();
+        if colored {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "code has no colors"
+        );
+        cx.background_executor()
+            .timer(Duration::from_millis(50))
+            .await;
+    }
+    t.press("escape", cx);
+    live::until(t.handle, cx, "Markdown preview released", |app| {
+        app.overlays.preview.is_none() && document.upgrade().is_none()
+    })
+    .await;
 }
 
 async fn check_markdown_reflow(t: Desktop, cx: &mut AsyncApp) {
