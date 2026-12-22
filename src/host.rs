@@ -1,5 +1,5 @@
-//! Where shells run. On Windows every shell runs in a WSL distribution. On macOS it runs on
-//! this machine.
+//! Where shells run. On Windows a local shell runs in a WSL distribution. On macOS it runs on
+//! this machine. On both, a window can connect to an SSH server instead.
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -9,11 +9,12 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 mod local;
 mod server;
+pub mod ssh;
 #[cfg(windows)]
 mod wsl;
 
 #[cfg(target_os = "macos")]
-pub use local::{LOCAL, command, default_host, read_file, shell};
+pub use local::{LOCAL, default_host, read_file, shell};
 #[cfg(target_os = "macos")]
 pub(crate) use local::{check_command_size, list_directory, time_limit};
 pub use server::check_session;
@@ -23,7 +24,7 @@ pub(crate) use server::{helper_path, start_helper};
 #[cfg(windows)]
 pub(crate) use wsl::{check_command_size, list_directory, time_limit};
 #[cfg(windows)]
-pub use wsl::{command, default_distro as default_host, shell};
+pub use wsl::{default_distro as default_host, shell};
 
 /// One regular file read from the host, at most the given number of bytes.
 pub enum FileRead {
@@ -48,9 +49,24 @@ pub struct Shell {
     pub directory: Option<PathBuf>,
 }
 
+/// A background command on the host. `None` when the host cannot run one, as over SSH, where
+/// N2N only opens terminals.
+pub fn command(host: &str, directory: &str) -> Option<Command> {
+    if ssh::alias(host).is_some() {
+        return None;
+    }
+    #[cfg(windows)]
+    return wsl::command(host, directory);
+    #[cfg(target_os = "macos")]
+    return local::command(host, directory);
+}
+
 /// The absolute path to start in: `remembered` if that directory still exists,
 /// else the user's home. `None` when the host cannot run a shell.
 pub fn start_directory(host: &str, remembered: Option<&str>) -> Option<String> {
+    if ssh::alias(host).is_some() {
+        return ssh::start_directory(host, remembered);
+    }
     let output = query(
         command(host, "~")?
             .args(["sh", "-c", "cd -- \"$1\" 2>/dev/null; pwd", "sh"])

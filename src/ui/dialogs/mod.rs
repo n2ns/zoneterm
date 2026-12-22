@@ -3,6 +3,7 @@
 mod about;
 mod close;
 mod handoff;
+mod ssh;
 
 use super::*;
 

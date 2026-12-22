@@ -1,6 +1,11 @@
 //! Overlay priority, modal keyboard handling and navigation from notifications.
 
-use super::{Workspace, folder::FolderPicker, handoff::Handoff};
+use super::{
+    Workspace,
+    folder::FolderPicker,
+    handoff::Handoff,
+    ssh::{HostPicker, Prompt},
+};
 use crate::{
     CloseTarget,
     ui::{LaunchTarget, Menu, Preferences, Search, overlays::FullscreenPanel},
@@ -31,6 +36,10 @@ pub(crate) struct Overlays {
     pub launcher: Option<(LaunchTarget, Bounds<Pixels>)>,
     pub menu: Option<Menu>,
     pub picker: Option<FolderPicker>,
+    /// The SSH hosts to choose from.
+    pub hosts: Option<HostPicker>,
+    /// What the SSH login asks. It covers everything else.
+    pub prompt: Option<Prompt>,
 }
 
 impl Overlays {
@@ -42,7 +51,7 @@ impl Overlays {
     }
 
     pub(super) fn protects_confirmation(&self) -> bool {
-        self.pending_close.is_some() || self.handoff.is_some()
+        self.pending_close.is_some() || self.handoff.is_some() || self.prompt.is_some()
     }
 
     /// Notifications can dismiss temporary navigation surfaces, but must never
@@ -66,6 +75,7 @@ impl Overlays {
         self.about
             || self.protects_confirmation()
             || self.picker.is_some()
+            || self.hosts.is_some()
             || self.launcher.is_some()
             || self.context_menu.is_some()
     }
@@ -119,6 +129,8 @@ impl Workspace {
             if name == "escape" {
                 self.cancel_handoff(window, cx);
             }
+        } else if self.overlays.hosts.is_some() {
+            self.host_key(name, cx);
         } else {
             return false;
         }

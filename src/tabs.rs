@@ -40,6 +40,8 @@ pub(crate) struct Tab {
     pub launch_policy: LaunchPolicy,
     pub idle: hibernate::Idle,
     pub exited: bool,
+    /// The connection to the SSH server was lost or never opened.
+    pub disconnected: bool,
     /// Presentation state owned by the pane that shows this terminal.
     pub view: TabView,
 }
@@ -83,6 +85,7 @@ impl Tab {
             launch_policy,
             idle: Default::default(),
             exited: false,
+            disconnected: false,
             view: Default::default(),
         }
     }

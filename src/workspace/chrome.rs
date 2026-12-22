@@ -224,6 +224,8 @@ impl Workspace {
         };
         let agent = match self.settings.launch_default(&self.host.name, Some(root)) {
             LaunchDefault::Shell => None,
+            // AI clients are not detected on SSH hosts, so there is nothing to choose.
+            _ if self.ssh_alias().is_some() => None,
             LaunchDefault::Agent(agent) if self.host.agents.contains(&agent) => Some(agent),
             LaunchDefault::Ask | LaunchDefault::Agent(_) => {
                 return self.open_launcher(target, bounds, win, cx);

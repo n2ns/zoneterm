@@ -38,6 +38,7 @@ macro_rules! actions {
 actions! {
     New => ("新建终端", "New Terminal", "Ctrl+N"),
     Open => ("打开目录", "Open Folder", ""),
+    Connect => ("连接 SSH 主机", "Connect to SSH Host", ""),
     Search => ("搜索终端和目录", "Search Terminals and Folders", ""),
     Next => ("下一个终端", "Next Terminal", "Ctrl+Tab"),
     Previous => ("上一个终端", "Previous Terminal", ""),

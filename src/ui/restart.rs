@@ -74,4 +74,45 @@ impl Workspace {
                     .on_click(cx.listener(move |app, _, _, cx| app.dismiss_restart(id, cx))),
             )
     }
+    /// Offer to log in again. It covers every terminal of the window that lost its connection.
+    pub(super) fn reconnect_bar(&self, id: usize, ink: Ink, width: f32, cx: &Context<Self>) -> Div {
+        let busy = self.reconnecting();
+        row()
+            .absolute()
+            .top(px(HEAD + 8.))
+            .right(px(8.))
+            .max_w(px((width - 16.).max(1.)))
+            .h(px(36.))
+            .px(px(10.))
+            .gap(px(10.))
+            .rounded(px(6.))
+            .bg(ink.rgb(POPUP_BG))
+            .border_1()
+            .border_color(ink.rgb(BORDER))
+            .shadow_md()
+            .occlude()
+            .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+            .text_size(self.settings().ui_px(13.))
+            .text_color(ink.rgb(TEXT))
+            .child(div().min_w_0().truncate().child(if busy {
+                tr!("正在重新连接…", "Reconnecting…")
+            } else {
+                tr!("未连接", "Disconnected")
+            }))
+            .when(!busy, |s| {
+                s.child(
+                    row()
+                        .id(("reconnect", id))
+                        .flex_none()
+                        .px(px(8.))
+                        .h(px(26.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .text_color(ink.rgb(MINT))
+                        .hover(move |s| s.bg(ink.rgb(HOVER)))
+                        .child(tr!("重新连接", "Reconnect"))
+                        .on_click(cx.listener(|app, _, _, cx| app.reconnect(cx))),
+                )
+            })
+    }
 }

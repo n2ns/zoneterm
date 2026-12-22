@@ -13,18 +13,23 @@ members = ["server"]
 alacritty_terminal = "0.26.0"
 async-channel = "2.5.0"
 base64 = "0.23.1"
+bytes = "1.12.2"
 getrandom = "0.4.4"
 gpui = "0.3.0"
 gpui-base = "1.0.0"
 gpui_platform = "0.3.0"
+hmac = "0.13.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 jsonxf = "1.1.1"
 regex = "1.13.2"
+russh = { version = "0.66.2", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-encryption", "key-rsa"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha1 = "0.11.0"
 sha2 = "0.11.3"
 subtle = "2.6.1"
 syntect = { version = "5.3.0", default-features = false, features = ["default-themes", "regex-fancy"] }
+tokio = { version = "1.54.2", default-features = false, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 unicode-width = "0.2.3"
 url = "2.5.9"

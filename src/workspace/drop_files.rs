@@ -21,6 +21,17 @@ impl Workspace {
         {
             return;
         }
+        if self.ssh_alias().is_some() {
+            self.error = Some(
+                tr!(
+                    "SSH 窗口暂不支持拖入文件",
+                    "Dropping files is not supported in SSH windows yet."
+                )
+                .into(),
+            );
+            cx.notify();
+            return;
+        }
         let Some(tab) = self.tabs.live_mut(id) else {
             return;
         };

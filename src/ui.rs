@@ -340,14 +340,20 @@ impl Workspace {
                     .bg(ink.rgb(if live { MINT } else { QUIET })),
             )
             // On macOS the host name alone says where the shell runs.
-            .when(cfg!(windows), |s| s.child("WSL"))
+            .when(cfg!(windows) || self.ssh_alias().is_some(), |s| {
+                s.child(if self.ssh_alias().is_some() {
+                    "SSH"
+                } else {
+                    "WSL"
+                })
+            })
             .child(
                 div()
                     .max_w(px(160.))
                     .truncate()
                     .mr(px(10.))
                     .text_color(ink.rgb(0xb8bac3))
-                    .child(self.host().name.clone()),
+                    .child(self.host_label().to_owned()),
             );
         bar.when(path.is_some(), |s| s.child(ink.glyph("folder", 14., QUIET)))
             .child(div().min_w_0().flex_1().truncate().children(path))
@@ -411,7 +417,7 @@ impl Workspace {
                             .child(if value.is_empty() && self.text().marked.is_empty() {
                                 tr!("终端名称", "Terminal name").to_owned()
                             } else {
-                                format!("{}{}▏", value, self.text().marked)
+                                format!("{}{}▏", value, self.composed())
                             }),
                     ),
             )
@@ -423,6 +429,53 @@ impl Workspace {
                 ink.tool(0, "close", tr!("取消", "Cancel"))
                     .on_click(cx.listener(|this, _, _, cx| this.cancel_rename(cx))),
             )
+    }
+}
+
+impl Workspace {
+    fn host_label(&self) -> &str {
+        self.ssh_alias().unwrap_or(&self.host().name)
+    }
+
+    /// The window before its host is known.
+    fn startup_message(&self, cx: &Context<Self>) -> Div {
+        let ink = self.ink();
+        let message = self.error().clone().unwrap_or_else(|| {
+            if let Some(alias) = self.ssh_alias() {
+                tr_fmt!("正在连接 {alias}…", "Connecting to {alias}…")
+            } else if cfg!(windows) {
+                tr!("正在连接 WSL…", "Connecting to WSL…").into()
+            } else {
+                tr!("正在启动 shell…", "Starting the shell…").into()
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .gap(px(14.))
+            .px(px(24.))
+            .child(message)
+            .when(self.login_failed(), |s| {
+                s.child(
+                    row()
+                        .id("retry-login")
+                        .cursor_pointer()
+                        .px(px(16.))
+                        .h(px(34.).max(self.settings().ui_px(26.)))
+                        .rounded(px(6.))
+                        .bg(ink.rgb(HOVER))
+                        .hover(move |s| s.bg(ink.rgb(0x36373d)))
+                        .text_color(ink.rgb(TEXT))
+                        .child(tr!("重试", "Retry"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.start_host(cx);
+                            cx.notify();
+                        })),
+                )
+            })
     }
 }
 
@@ -440,7 +493,8 @@ impl Render for Workspace {
             .text_color(ink.rgb(colors::FOREGROUND))
             .font(crate::settings::FontTarget::Interface.font(self.settings()))
             .text_size(px(self.settings().ui_size as f32))
-            .track_focus(self.focus());
+            .track_focus(self.focus())
+            .on_key_down(cx.listener(Self::key_down));
         if self.host().name.is_empty() {
             return root
                 .child(
@@ -448,18 +502,9 @@ impl Render for Workspace {
                         .child(window_controls::drag_region())
                         .child(window_controls::controls(window, ink, cx)),
                 )
-                .child(row().flex_1().justify_center().child(
-                    self.error().clone().unwrap_or_else(|| {
-                        if cfg!(windows) {
-                            tr!("正在连接 WSL…", "Connecting to WSL…")
-                        } else {
-                            tr!("正在启动 shell…", "Starting the shell…")
-                        }
-                        .into()
-                    }),
-                ));
+                .child(self.startup_message(cx))
+                .children(self.prompt_dialog(cx));
         }
-        let root = root.on_key_down(cx.listener(Self::key_down));
         #[cfg(target_os = "macos")]
         let root = self.menu_bar_actions(root, cx);
         #[cfg(windows)]
@@ -490,7 +535,8 @@ impl Render for Workspace {
                 .child(self.sidebar_divider(sidebar, cx))
                 .when_some(self.overlays().pending_close, |s, target| {
                     s.child(self.close_dialog(target, cx))
-                });
+                })
+                .children(self.prompt_dialog(cx));
         }
         let area = self.pane_area(window);
         let sidebar = area.left;
@@ -675,6 +721,9 @@ impl Render for Workspace {
             .when_some(self.overlays().picker.as_ref(), |s, picker| {
                 s.child(self.folder_dialog(picker, window, cx))
             })
+            .when_some(self.overlays().hosts.as_ref(), |s, picker| {
+                s.child(self.host_dialog(picker, cx))
+            })
             .when_some(self.overlays().context_menu.as_ref(), |s, (menu, pos)| {
                 s.child(self.context_popup(menu, *pos, area, window, cx))
             })
@@ -688,5 +737,6 @@ impl Render for Workspace {
             .when_some(self.overlays().pending_close, |s, target| {
                 s.child(self.close_dialog(target, cx))
             })
+            .children(self.prompt_dialog(cx))
     }
 }

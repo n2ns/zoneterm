@@ -1,0 +1,53 @@
+//! Questions that logging in asks the user.
+use std::sync::LazyLock;
+
+pub enum Kind {
+    /// The server is not known yet. Any answer trusts its key.
+    HostKey {
+        server: String,
+        algorithm: String,
+        fingerprint: String,
+    },
+    /// A password, passphrase or other answer. `echo` tells whether it may be shown.
+    Secret { label: String, echo: bool },
+    /// Something the server asks the user to do elsewhere. Any answer goes on.
+    Notice(String),
+}
+
+/// Dropping a question without an answer cancels the login.
+pub struct Question {
+    pub kind: Kind,
+    /// Why the previous answer to the same question did not work.
+    pub note: Option<&'static str>,
+    reply: async_channel::Sender<String>,
+}
+
+type Queue = (
+    async_channel::Sender<Question>,
+    async_channel::Receiver<Question>,
+);
+static QUESTIONS: LazyLock<Queue> = LazyLock::new(async_channel::unbounded);
+
+/// The questions of every login in this process. The window answers them.
+pub fn questions() -> async_channel::Receiver<Question> {
+    QUESTIONS.1.clone()
+}
+
+impl Question {
+    /// A question and where its answer arrives.
+    pub fn new(kind: Kind, note: Option<&'static str>) -> (Self, async_channel::Receiver<String>) {
+        let (reply, answer) = async_channel::bounded(1);
+        (Self { kind, note, reply }, answer)
+    }
+
+    pub fn answer(self, text: String) {
+        let _ = self.reply.try_send(text);
+    }
+}
+
+/// The user's answer, or `None` when they cancel.
+pub(super) async fn ask(kind: Kind, note: Option<&'static str>) -> Option<String> {
+    let (question, answer) = Question::new(kind, note);
+    QUESTIONS.0.send(question).await.ok()?;
+    answer.recv().await.ok()
+}

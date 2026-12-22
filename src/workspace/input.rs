@@ -14,6 +14,7 @@ enum Target {
     Search(bool),
     Find(usize),
     Preferences(Option<crate::settings::FontTarget>),
+    Prompt,
     Blocked,
 }
 
@@ -56,7 +57,9 @@ impl Workspace {
     }
 
     fn input_target(&self) -> Target {
-        if self.overlays.blocks_text() {
+        if self.overlays.prompt.is_some() {
+            Target::Prompt
+        } else if self.overlays.blocks_text() {
             Target::Blocked
         } else if let Some(search) = &self.overlays.search {
             Target::Search(search.history)

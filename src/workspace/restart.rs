@@ -75,7 +75,12 @@ impl Tab {
         }));
     }
 
-    fn replace_pty(&mut self, session: Session, policy: LaunchPolicy, cwd: String) -> ParkedShell {
+    pub(super) fn replace_pty(
+        &mut self,
+        session: Session,
+        policy: LaunchPolicy,
+        cwd: String,
+    ) -> ParkedShell {
         self.idle.touch();
         self.idle.sleeping = false;
         self.agent = None;
@@ -85,6 +90,7 @@ impl Tab {
         self.conversation_title = None;
         self.reply_preview = None;
         self.exited = false;
+        self.disconnected = false;
         let previews = std::mem::take(&mut self.view.previews);
         self.view = crate::tabs::TabView {
             bounds: self.view.bounds,
@@ -273,7 +279,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn pty_changed(&mut self, id: usize) {
+    pub(super) fn pty_changed(&mut self, id: usize) {
         if self.tabs.active == Some(id) {
             self.text.cancel_composition();
             self.pointer.pressed.clear();

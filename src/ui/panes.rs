@@ -304,6 +304,9 @@ impl Workspace {
                 }),
                 |s, offer| s.child(self.restart_bar(id, offer, ink, width, cx)),
             )
+            .when(tab.disconnected && self.text().edit.is_none(), |s| {
+                s.child(self.reconnect_bar(id, ink, width, cx))
+            })
             .when_some(
                 self.overlays().find.as_ref().filter(|f| f.id == id),
                 |s, find| s.child(self.find_bar(find, ink, width, cx)),
@@ -605,6 +608,8 @@ impl Workspace {
                         && app.overlays().picker.is_none()
                         && app.overlays().preferences.is_none()
                         && app.overlays().launcher.is_none()
+                        && app.overlays().hosts.is_none()
+                        && app.overlays().prompt.is_none()
                         && app.overlays().pending_close.is_none();
                     let drag = view.clone();
                     window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {

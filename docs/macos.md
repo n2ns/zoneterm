@@ -26,6 +26,11 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
 - `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution. On macOS it inserts the local paths unchanged (tested).
 - `src/tabs.rs` treats a title ending in `wsl.exe` as a default title, not a session title.
 
+### SSH hosts
+
+- `src/host/ssh.rs` connects with russh on both systems. `src/platform/*/paths.rs` names the `ssh` program that reads the configuration and the agent: the `openssh-ssh-agent` pipe on Windows, or `SSH_AUTH_SOCK` on macOS.
+- Each window is a process of its own. `platform::start_independent` starts it. On Windows it leaves the job object of the window that opened it.
+
 ### Desktop integration
 
 | File | Windows dependency |
@@ -69,6 +74,7 @@ src/
     wsl.rs       Windows: WSL commands, later also wslpath and \\wsl$ handling
     local.rs     macOS: local commands through /usr/bin/env in the requested directory
     server.rs    both: n2n-server install, requests and helper path
+    ssh.rs       both: terminals on SSH servers
   platform.rs    engine crate: operating system services without GPUI
   platform/
     windows/     job, clipboard, locale, memory, file watch

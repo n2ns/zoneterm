@@ -24,15 +24,20 @@ pub(crate) struct Change {
     pub ended: Option<(Agent, Option<crate::SessionId>)>,
 }
 
+/// A key that only the owner of a PTY knows.
+pub(crate) fn token() -> io::Result<String> {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    let mut random = [0u8; 32];
+    getrandom::fill(&mut random).map_err(io::Error::other)?;
+    Ok(URL_SAFE_NO_PAD.encode(random))
+}
+
 // Give each PTY a separate key. Keep it off the command line and leave the parent's WSLENV intact.
 pub(crate) fn configure(
     options: &mut tty::Options,
     policy: super::LaunchPolicy,
 ) -> io::Result<String> {
-    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-    let mut random = [0u8; 32];
-    getrandom::fill(&mut random).map_err(io::Error::other)?;
-    let token = URL_SAFE_NO_PAD.encode(random);
+    let token = token()?;
     let mut pass = std::env::var("WSLENV").unwrap_or_default();
     if !pass.is_empty() {
         pass.push(':');

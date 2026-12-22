@@ -62,6 +62,7 @@ macro_rules! commands {
 commands!(
     New,
     Open,
+    Connect,
     History,
     Close,
     Settings,
@@ -197,6 +198,7 @@ pub(crate) fn install(shortcuts: &Shortcuts, cx: &mut App) {
         Menu::new(tr!("文件", "File")).items([
             command(Action::New),
             command(Action::Open),
+            command(Action::Connect),
             command(Action::History),
             MenuItem::separator(),
             command(Action::Close),

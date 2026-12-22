@@ -249,7 +249,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Recording must suppress existing commands and
     // preserve the original binding on conflict.
     use crate::shortcuts::Action;
-    let next_key = |cx: &mut gpui::AsyncApp| click(754., 396., cx);
+    let next_key = |cx: &mut gpui::AsyncApp| click(754., 440., cx);
     let filter_keys = |query: &str, cx: &mut gpui::AsyncApp| {
         click(500., 139., cx);
         handle
@@ -270,13 +270,13 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.press("escape", cx);
     next_key(cx);
     t.press("f6", cx);
-    click(1011., 396., cx);
+    click(1011., 440., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.settings.shortcuts.key(Action::Next), "")
         })
         .unwrap();
-    click(1088., 396., cx);
+    click(1088., 440., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.settings.shortcuts.key(Action::Next), "Ctrl+Tab")

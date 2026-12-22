@@ -24,6 +24,7 @@ pub(crate) mod restart;
 mod restore;
 mod search;
 mod selection;
+pub(crate) mod ssh;
 mod startup;
 #[cfg(windows)]
 mod sync;
@@ -50,6 +51,8 @@ pub(crate) struct Workspace {
     panes: crate::panes::Panes,
     /// The WSL distribution, current directory and directory history.
     host: HostContext,
+    /// The host and directory of the command line.
+    target: startup::Target,
     settings: crate::settings::Settings,
     settings_writer: settings::Writer,
     pub(crate) storage: std::rc::Rc<settings::Storage>,
@@ -69,6 +72,8 @@ pub(crate) struct Workspace {
     focus: gpui::FocusHandle,
     scroll: gpui::ScrollHandle,
     error: Option<String>,
+    /// The window is logging in to the SSH server again.
+    reconnecting: bool,
     fullscreen: bool,
     window_active: bool,
     /// The terminal last told it has focus, for focus reporting (DECSET 1004).
@@ -197,6 +202,8 @@ impl Workspace {
             focus_reported: None,
             frame: Default::default(),
             host: HostContext::default(),
+            target: startup::Target { host, directory },
+            reconnecting: false,
             sidebar: crate::ui::SidebarState {
                 hidden: settings.sidebar_hidden,
                 ..Default::default()
@@ -241,7 +248,8 @@ impl Workspace {
             }
         })
         .detach();
-        this.start_host(host, directory, cx);
+        this.watch_prompts(window, cx);
+        this.start_host(cx);
         this
     }
 
@@ -281,6 +289,11 @@ impl Workspace {
     }
 
     pub(super) fn commit(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(prompt) = &mut self.overlays.prompt {
+            prompt.insert(text);
+            cx.notify();
+            return;
+        }
         if self.overlays.blocks_text() {
             return;
         }
@@ -305,10 +318,11 @@ impl Workspace {
     }
 
     pub(super) fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        if self.overlays.blocks_text() {
+        if self.overlays.prompt.is_none() && self.overlays.blocks_text() {
             return;
         }
-        if self.overlays.search.is_some()
+        if self.overlays.prompt.is_some()
+            || self.overlays.search.is_some()
             || self.overlays.find.is_some()
             || self.overlays.preferences.is_some()
             || self.text.edit.is_some()
@@ -361,6 +375,14 @@ impl Workspace {
         // Leave Quit, Hide and Minimize to the application menu in every state.
         #[cfg(target_os = "macos")]
         if crate::ui::app_menu::system_key(key) {
+            return;
+        }
+        if self.overlays.prompt.is_some() {
+            self.prompt_key(event, cx);
+            return;
+        }
+        // Nothing else applies before the window has a host.
+        if self.host.name.is_empty() {
             return;
         }
         if self.handle_modal_key(name, window, cx) {

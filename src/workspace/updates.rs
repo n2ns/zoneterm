@@ -137,11 +137,18 @@ impl Workspace {
             tab.session.copied(text);
         }
         if let Some(message) = &update.start_error {
-            self.error = Some(tr_fmt!(
-                "{} · WSL 启动失败 · {message}",
-                "{} · Could not start WSL · {message}",
-                tab.display_name()
-            ));
+            let name = tab.display_name();
+            self.error = Some(if update.disconnected {
+                tr_fmt!(
+                    "{name} · 无法打开终端 · {message}",
+                    "{name} · Could not open the terminal · {message}"
+                )
+            } else {
+                tr_fmt!(
+                    "{name} · WSL 启动失败 · {message}",
+                    "{name} · Could not start WSL · {message}"
+                )
+            });
         }
         let searchable_change = tab.agent != update.agent
             || update.cwd.as_ref().is_some_and(|cwd| *cwd != tab.cwd)
@@ -163,6 +170,7 @@ impl Workspace {
         if update.output || history_change {
             tab.idle.touch();
         }
+        tab.disconnected |= update.disconnected;
         tab.update_identity(&update);
         if tab.update_restart(&update) {
             self.error = Some(super::restart::state_changed());

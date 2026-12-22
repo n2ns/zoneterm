@@ -222,6 +222,10 @@ impl Workspace {
                 Some(tr!("安装失败", "Installation failed")),
                 Some(tr!("重试", "Retry")),
             ),
+            CliState::Unavailable if self.ssh_alias().is_some() => (
+                Some(tr!("SSH 窗口暂不支持", "Not supported in SSH windows yet")),
+                None,
+            ),
             CliState::Unavailable => (
                 Some(tr!("检测失败", "Detection failed")),
                 Some(tr!("重新检测", "Recheck")),

@@ -1,16 +1,30 @@
-//! Resolve WSL before creating tabs, without blocking the first frame.
+//! Find the host before creating tabs, without blocking the first frame.
 use super::{HostContext, Workspace, settings};
 use crate::{Session, history::History};
 use gpui::{AppContext, Context};
 use n2n_terminal::host;
 
+/// What the command line asks the window to open.
+#[derive(Clone, Default)]
+pub(super) struct Target {
+    pub host: Option<String>,
+    pub directory: Option<String>,
+}
+
 impl Workspace {
-    pub(super) fn start_host(
-        &mut self,
-        host: Option<String>,
-        directory: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
+    /// The SSH configuration entry this window connects to.
+    pub fn ssh_alias(&self) -> Option<&str> {
+        host::ssh::alias(self.target.host.as_deref()?)
+    }
+
+    /// Whether connecting to the SSH server failed, so the user can try again.
+    pub fn login_failed(&self) -> bool {
+        self.error.is_some() && self.ssh_alias().is_some()
+    }
+
+    pub(crate) fn start_host(&mut self, cx: &mut Context<Self>) {
+        let Target { host, directory } = self.target.clone();
+        self.error = None;
         let restore = directory.is_none();
         let startup = cx.background_spawn(async move {
             Session::prepare_processes().map_err(|e| e.to_string())?;
@@ -24,6 +38,10 @@ impl Workspace {
                     )
                     .to_owned()
                 })?;
+            let ssh = host::ssh::alias(&host).is_some();
+            if ssh {
+                host::ssh::connect(&host)?;
+            }
             let recent = settings::recent_dirs(&host);
             let directory = match directory.as_deref() {
                 Some("~") => host::start_directory(&host, None),
@@ -31,10 +49,17 @@ impl Workspace {
                 None => host::start_directory(&host, recent.first().map(String::as_str)),
             }
             .ok_or_else(|| {
-                tr!(
-                    "无法获取 WSL 启动目录",
-                    "Could not resolve the WSL startup directory."
-                )
+                if ssh {
+                    tr!(
+                        "无法获取 SSH 主机的启动目录",
+                        "Could not resolve the startup directory of the SSH host."
+                    )
+                } else {
+                    tr!(
+                        "无法获取 WSL 启动目录",
+                        "Could not resolve the WSL startup directory."
+                    )
+                }
                 .to_owned()
             })?;
             let history = History::load(&host);

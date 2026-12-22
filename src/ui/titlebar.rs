@@ -366,6 +366,7 @@ impl Workspace {
             | Action::Rows
             | Action::Grid => active,
             Action::ToggleSidebar => !self.fullscreen(),
+            Action::Open => self.ssh_alias().is_none(),
             Action::Collapse => self.panes().len() > 1,
             Action::Next => self.project_tab_count() > 1,
             Action::NextCompleted => self.next_completed().is_some(),
@@ -445,6 +446,7 @@ impl Workspace {
             Menu::File => popup()
                 .child(item(Action::New))
                 .child(item(Action::Open))
+                .child(item(Action::Connect))
                 .child(item(Action::Settings))
                 .child(item(Action::History))
                 .child(item(Action::Close)),

@@ -1,4 +1,4 @@
-use crate::host::Query;
+use crate::host::{Query, ssh};
 use std::cmp::Ordering;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -29,6 +29,14 @@ impl Query {
     }
 }
 
+/// Folders of SSH hosts cannot be listed yet.
+pub fn no_ssh() -> &'static str {
+    tr!(
+        "SSH 窗口暂不支持浏览目录",
+        "Browsing folders is not supported in SSH windows yet."
+    )
+}
+
 fn read_level(
     query: &Query,
     host: &str,
@@ -45,7 +53,9 @@ fn read_level(
     }
 
     let directory = format!("{}/", path.trim_end_matches('/'));
-    let mut command = crate::host::command(host, "/").ok_or(if cfg!(windows) {
+    let mut command = crate::host::command(host, "/").ok_or(if ssh::alias(host).is_some() {
+        no_ssh()
+    } else if cfg!(windows) {
         tr!("WSL 发行版名称无效", "Invalid WSL distribution name")
     } else {
         tr!("主机名称无效", "Invalid host name")

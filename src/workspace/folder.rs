@@ -116,6 +116,11 @@ impl Workspace {
 
     pub(crate) fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlays.menu = None;
+        if self.ssh_alias().is_some() {
+            self.error = Some(n2n_terminal::dirs::no_ssh().into());
+            cx.notify();
+            return;
+        }
         self.focus.focus(window, cx);
         self.pointer.pressed.clear();
         self.text.cancel_composition();

@@ -1,12 +1,13 @@
 # N2N Terminal
 
-N2N is a native Windows terminal for independent WSL shells and AI CLIs. Build on Windows with stable Rust (MSVC), Visual Studio C++ Build Tools and the Windows SDK. WSL hosts the shells. macOS support with local shells is planned in [docs/macos.md](docs/macos.md). See [README.md](README.md) for user-facing behavior and build prerequisites.
+N2N is a native Windows terminal for independent WSL shells, SSH hosts and AI CLIs. Build on Windows with stable Rust (MSVC), Visual Studio C++ Build Tools and the Windows SDK. WSL hosts the shells. macOS support with local shells is planned in [docs/macos.md](docs/macos.md). See [README.md](README.md) for user-facing behavior and build prerequisites.
 
 ## Where changes belong
 
 | Area | Entry points | Constraint |
 | --- | --- | --- |
 | Terminal engine | `src/lib.rs`, `src/session.rs`, `src/host.rs` | Keep the engine independent of GPUI. Isolate Windows process ownership in `src/platform/windows/job.rs`. |
+| SSH hosts | `src/host/ssh.rs`, `src/host/ssh/`, `src/session/remote.rs`, `src/workspace/ssh.rs` | A host named `ssh:<alias>` runs no command through `host::command`. Never bypass a host key check or save a secret. |
 | Tabs and panes | `src/tabs.rs`, `src/panes.rs`, `src/order.rs` | Use the tab ID for identity. Display numbers are reusable. Update pane membership, split ratios and zoom through `Panes`. |
 | Window and controls | `src/workspace.rs`, `src/workspace/`, `src/ui/` | Share workspace actions across menus, shortcuts and pointer handlers. Keep view construction in the UI layer. |
 | Rendering | `src/screen.rs`, `src/screen/`, `src/workspace/paint.rs` | Keep PTY dimensions, text metrics and the IME caret in sync. Preserve per-tab frame caching and coalesced updates. |

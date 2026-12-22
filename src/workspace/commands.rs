@@ -54,6 +54,7 @@ impl Workspace {
                 )
             }
             Action::Open => self.choose_folder(win, cx),
+            Action::Connect => self.choose_host(win, cx),
             Action::Search => self.open_search(win, cx),
             Action::Find => self.open_find(win, cx),
             Action::Next | Action::Previous => self.cycle_terminal(action == Action::Next, win, cx),

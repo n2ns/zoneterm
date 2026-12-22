@@ -94,10 +94,9 @@ impl Workspace {
     ) -> Div {
         let ink = self.ink();
         let view = cx.entity();
-        let (marked, caret) = crate::workspace::input::marked_text(
-            &self.text().marked,
-            self.text().marked_selection.end,
-        );
+        let composed = self.composed();
+        let (marked, caret) =
+            crate::workspace::input::marked_text(&composed, self.text().marked_selection.end);
         let (before, after) = marked.split_at(caret);
         row()
             .h(px(34.))

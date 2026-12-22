@@ -1,6 +1,6 @@
 # N2N Terminal
 
-N2N Terminal is a Windows terminal for running multiple WSL sessions. It uses Rust, GPUI, and `alacritty_terminal`. Each session starts its own `wsl.exe` process through the ConPTY bundled in `vendor/conpty`, which passes OSC replies such as clipboard and color reports to applications. Each workspace has a root directory and its own tabs, selected terminal and pane layout. The main area supports side-by-side panes, stacked panes, and a 2×2 grid.
+N2N Terminal is a Windows terminal for running multiple WSL sessions and terminals on SSH hosts. It uses Rust, GPUI, and `alacritty_terminal`. Each WSL session starts its own `wsl.exe` process through the ConPTY bundled in `vendor/conpty`, which passes OSC replies such as clipboard and color reports to applications. Each workspace has a root directory and its own tabs, selected terminal and pane layout. The main area supports side-by-side panes, stacked panes, and a 2×2 grid.
 
 ## Getting started
 
@@ -34,6 +34,22 @@ You can also run an installed CLI such as `claude` or `codex` in the selected te
 N2N checks once after Bash or zsh loads its startup files, before the first prompt or a direct AI launch or restore. Bash in POSIX mode keeps its own `ENV` file. Interactive zsh uses `sched` so global and user startup files see the user's `ZDOTDIR`. Shells without integration hooks and minimal zsh builds without `sched` get the extra directories before startup files run, so those files can override the change.
 
 N2N leaves prompt commands and hooks untouched. Changing `PATH` at the prompt keeps your changes. N2N's AI wrappers also check their own local `PATH` when invoked. Existing terminals, WSL settings and shell startup files stay unchanged.
+
+### Connect to an SSH host
+
+Choose **File → Connect to SSH Host** to list the hosts in `~/.ssh/config`, including files it includes. Pick one to open it in a new window. Each window connects to one host. You can also pass `ssh:` and the host name to the program:
+
+```powershell
+& '.\target\release\n2n-terminal.exe' 'ssh:my-server'
+```
+
+N2N connects by itself and runs the installed `ssh -G` only to read the configuration for the host. It uses the host name, port, user, identity files, agent, `known_hosts` and `StrictHostKeyChecking` settings. `ProxyJump` and `ProxyCommand` are not supported yet.
+
+- **First connection.** N2N shows the fingerprint of the server's key. Compare it with the one from the host's administrator before you trust it. N2N then records the key in `known_hosts`. It refuses a server whose recorded key has changed.
+- **Login.** N2N tries the SSH agent and your identity files, then asks for a password or a verification code when the server wants one. It keeps passwords in memory until the window closes and never saves them. Questions that the server asks itself, such as a verification code, come again with every login.
+- **Lost connection.** The last output stays readable. Click **Reconnect** in any disconnected terminal to log in once and start a new shell in each of them. N2N does not run earlier commands again.
+
+SSH windows open terminals, panes and workspaces. Browsing folders, file previews, dropped files, and AI client detection, status and session restore work only with local shells for now. N2N also does not follow `cd` over SSH, so new terminals start in the directory where the workspace started.
 
 ### Keyboard shortcuts
 

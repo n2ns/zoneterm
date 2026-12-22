@@ -29,6 +29,7 @@ pub mod find;
 #[cfg(windows)]
 use crate::platform::job;
 pub use access::{InputTarget, SessionIdentity};
+mod remote;
 mod viewport;
 
 #[cfg(all(windows, test))]
@@ -54,6 +55,8 @@ pub struct Update {
     /// The requested CLI finished, even when the PTY stays open as a shell.
     pub command_exited: bool,
     pub start_error: Option<String>,
+    /// The connection to the SSH server was lost or never opened.
+    pub disconnected: bool,
     pub title: Option<String>,
     pub conversation_title: Option<Arc<str>>,
     pub reply_preview: Option<Arc<str>>,
@@ -181,6 +184,7 @@ enum Writer {
         #[cfg(windows)]
         _job: job::Job,
     },
+    Remote(host::ssh::Input),
     Closed,
 }
 
@@ -195,6 +199,7 @@ impl Endpoint {
             Writer::Starting(pending) if pending.is_empty() => *pending = bytes,
             Writer::Starting(pending) => pending.extend(bytes),
             Writer::Ready { writer, .. } => writer.notify(bytes),
+            Writer::Remote(input) => input.send(bytes),
             Writer::Closed => {}
         }
     }
@@ -226,6 +231,16 @@ impl Proxy {
             },
             rx,
         )
+    }
+
+    /// The session could not start.
+    fn fail(&self, message: String) {
+        self.endpoint.lock().writer = Writer::Closed;
+        let mut state = self.state.lock();
+        state.update.start_error = Some(message);
+        state.update.exited = true;
+        drop(state);
+        let _ = self.wake.try_send(());
     }
 }
 
@@ -336,6 +351,9 @@ impl Session {
         policy: &LaunchPolicy,
         overlay: bool,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
+        if host::ssh::alias(host).is_some() {
+            return Self::start_remote(host.to_owned(), directory.to_owned(), size);
+        }
         let mut shell = monitored(host::shell(host, directory), &[]);
         if let Some(launch) = launch {
             if overlay {
@@ -401,12 +419,7 @@ impl Session {
                     host::start_helper(&host);
                 }
                 if let Err(error) = Self::connect(term, &proxy, options, policy) {
-                    proxy.endpoint.lock().writer = Writer::Closed;
-                    let mut state = proxy.state.lock();
-                    state.update.start_error = Some(error.to_string());
-                    state.update.exited = true;
-                    drop(state);
-                    let _ = proxy.wake.try_send(());
+                    proxy.fail(error.to_string());
                 }
             })?;
         Ok((session, rx))
@@ -626,11 +639,14 @@ impl Session {
         let changed =
             endpoint.size.num_lines != size.num_lines || endpoint.size.num_cols != size.num_cols;
         endpoint.size = size;
-        if changed
-            && notify_pty
-            && let Writer::Ready { writer, .. } = &endpoint.writer
-        {
-            let _ = writer.0.send(Msg::Resize(size));
+        if changed && notify_pty {
+            match &endpoint.writer {
+                Writer::Ready { writer, .. } => {
+                    let _ = writer.0.send(Msg::Resize(size));
+                }
+                Writer::Remote(input) => input.resize(size),
+                Writer::Starting(_) | Writer::Closed => {}
+            }
         }
         drop(endpoint);
         if changed {

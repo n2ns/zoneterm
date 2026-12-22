@@ -144,6 +144,14 @@ impl Search {
 }
 
 impl Workspace {
+    /// The input method's composition as text fields show it. It may be part of a password.
+    pub(super) fn composed(&self) -> String {
+        match &self.overlays().prompt {
+            Some(prompt) => prompt.shown(&self.text().marked),
+            None => self.text().marked.clone(),
+        }
+    }
+
     pub(super) fn query_field(
         &self,
         query: &str,
@@ -152,10 +160,9 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Div {
         let view = cx.entity();
-        let (marked, caret) = crate::workspace::input::marked_text(
-            &self.text().marked,
-            self.text().marked_selection.end,
-        );
+        let composed = self.composed();
+        let (marked, caret) =
+            crate::workspace::input::marked_text(&composed, self.text().marked_selection.end);
         let (before, after) = marked.split_at(caret);
         row()
             .flex_1()
@@ -174,7 +181,8 @@ impl Workspace {
                     |_, _, _| (),
                     move |bounds, _, win, cx| {
                         let app = view.read(cx);
-                        if app.overlays().pending_close.is_some() {
+                        let overlays = app.overlays();
+                        if overlays.pending_close.is_some() && overlays.prompt.is_none() {
                             return;
                         }
                         win.handle_input(
