@@ -1,5 +1,7 @@
 use super::*;
 
+const REPOSITORY: &str = "https://github.com/n2ns/n2n-terminal";
+
 impl Workspace {
     pub(in crate::ui) fn about_dialog(&self, cx: &Context<Self>) -> Div {
         let ink = self.ink();
@@ -34,6 +36,15 @@ impl Workspace {
                         "Version {}",
                         env!("CARGO_PKG_VERSION")
                     )))
+                    .child(
+                        div()
+                            .id("about-repository")
+                            .cursor_pointer()
+                            .text_color(ink.rgb(MINT))
+                            .hover(|s| s.underline())
+                            .on_click(|_, _, cx| cx.open_url(REPOSITORY))
+                            .child("GitHub"),
+                    )
                     .child(
                         ink.tool(0, "close", tr!("关闭", "Close"))
                             .absolute()

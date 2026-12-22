@@ -8,7 +8,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Close the centered About dialog using its top-right button.
     t.click(244., 18., cx);
     t.click(280., 260., cx);
-    t.click(735., 294., cx);
+    t.click(735., 276., cx);
     handle
         .update(cx, |app, win, _| {
             assert!(!app.overlays.about && app.overlays.menu.is_none());
