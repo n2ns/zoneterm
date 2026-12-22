@@ -134,16 +134,21 @@ impl PaintLine {
     }
 }
 
+type ShapedLines = HashMap<(Style, bool, SharedString), Rc<PaintLine>>;
+
 // All panes in a window share this cache. Rebuild it with Metrics when the font or size changes.
 #[derive(Default)]
 struct ShapeCache {
     scale: f32,
-    lines: HashMap<(Style, bool, SharedString), Rc<PaintLine>>,
+    lines: ShapedLines,
+    /// The full cache that `lines` replaced. Text still in use moves back from it.
+    older: ShapedLines,
     contrast: ink::Cache,
 }
 
 impl ShapeCache {
-    const LIMIT: usize = 512;
+    // A screen of Chinese holds over a thousand different characters, each its own entry.
+    const LIMIT: usize = 4096;
 
     fn line(
         &mut self,
@@ -154,15 +159,20 @@ impl ShapeCache {
         shape: impl FnOnce(SharedString) -> (ShapedLine, Outline),
     ) -> Rc<PaintLine> {
         let key = (style, ascii, text);
-        if self.scale != scale
-            || (self.lines.len() >= Self::LIMIT && !self.lines.contains_key(&key))
-        {
+        if self.scale != scale {
             self.lines.clear();
+            self.older.clear();
             self.scale = scale;
+        }
+        if self.lines.len() >= Self::LIMIT && !self.lines.contains_key(&key) {
+            self.older = std::mem::take(&mut self.lines);
         }
         self.lines
             .entry(key)
             .or_insert_with_key(|key| {
+                if let Some(line) = self.older.remove(key) {
+                    return line;
+                }
                 if !ascii
                     && !style
                         .flags
@@ -1426,8 +1436,18 @@ mod tests {
         }
         assert_eq!(cache.lines.len(), ShapeCache::LIMIT);
         cache.line(style, true, "A".into(), 1.5, |_| panic!("evicted on hit"));
-        cache.line(style, true, "new".into(), 1.5, shape);
-        assert!(cache.lines.len() <= ShapeCache::LIMIT);
+        // Filling the cache keeps text still in use, and drops the rest one cache later.
+        for n in 0..ShapeCache::LIMIT * 3 {
+            cache.line(style, true, format!("new {n}").into(), 1.5, shape);
+            cache.line(style, true, "A".into(), 1.5, |_| panic!("evicted in use"));
+            assert!(cache.lines.len() <= ShapeCache::LIMIT);
+        }
+        let mut dropped = false;
+        cache.line(style, true, "1".into(), 1.5, |text| {
+            dropped = true;
+            shape(text)
+        });
+        assert!(dropped);
     }
 
     #[test]
