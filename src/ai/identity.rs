@@ -13,6 +13,7 @@ use crate::Agent;
 
 enum Monitor<'a> {
     Foreground(Option<Agent>, Option<u32>),
+    Stopped,
     Source(Agent, u32, Option<(&'a str, &'a str)>),
     Cwd(String),
     Exit(u8),
@@ -84,7 +85,10 @@ impl Binding {
             if let Monitor::Source(
                 Agent::Claude,
                 group,
-                Some((event @ ("end" | "pre_tool" | "approval" | "post_tool" | "batch"), id)),
+                Some((
+                    event @ ("end" | "pre_tool" | "approval" | "subagent" | "post_tool" | "batch"),
+                    id,
+                )),
             ) = signal
             {
                 if activity.claude_update(group, event, id) {
@@ -121,6 +125,12 @@ impl Binding {
                     activity.native_event(agent.command(), event, &id);
                 }
                 Monitor::Cwd(path) => effect = Effect::Cwd(path),
+                // The client still runs, so it has no exit target.
+                Monitor::Stopped => {
+                    self.early = None;
+                    replaced = activity.bind_foreground(None, None);
+                    effect = Effect::ClearTitle;
+                }
                 Monitor::Foreground(agent, group) => {
                     replaced = activity.bind_foreground(agent, group);
                     if replaced || agent.is_none() {
@@ -189,6 +199,7 @@ impl Binding {
         let (kind, value) = verified(body, token, ":")?.split_once(':')?;
         match kind {
             "fg" if value.is_empty() => Some(Monitor::Foreground(None, None)),
+            "stopped" if value.is_empty() => Some(Monitor::Stopped),
             "fg" | "source" => {
                 let mut parts = value.splitn(3, ':');
                 let name = parts.next()?;

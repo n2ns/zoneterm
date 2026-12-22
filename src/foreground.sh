@@ -23,10 +23,10 @@ login_shell() {
 @SYSTEM_PATH@
     if [ -n "$n2n_dir" ] && [ -x "$n2n_dir/event" ]; then
         if [ -d "$n2n_dir/zsh" ]; then
-            exec /usr/bin/env N2N_DIR="$n2n_dir" N2N_TTY="$(tty)" ZDOTDIR="$n2n_dir/zsh" \
+            exec /usr/bin/env N2N_DIR="$n2n_dir" N2N_TTY="$n2n_tty" ZDOTDIR="$n2n_dir/zsh" \
                 ${ZDOTDIR+"N2N_ZDOTDIR=$ZDOTDIR"} "$SHELL" "$@"
         fi
-        exec /usr/bin/env N2N_DIR="$n2n_dir" N2N_TTY="$(tty)" \
+        exec /usr/bin/env N2N_DIR="$n2n_dir" N2N_TTY="$n2n_tty" \
 @WRAPPERS@ "$SHELL" "$@"
     fi
     exec "${SHELL:-/bin/sh}" "$@"
@@ -47,10 +47,25 @@ fi
 if [ -x @HELPER@ ] && [ -t 1 ]; then
     if { [ "${SHELL##*/}" = bash ] || [ "${SHELL##*/}" = zsh ]; } &&
         { [ "$#" = 0 ] || [ "$n2n_mode" = --agent ]; }; then
-        n2n_dir=$(mktemp -d /tmp/n2n-ai.XXXXXXXXXX) && prepare_integrations
+        # The monitor removes this directory. Until it runs, closing the terminal removes it here.
+        # Bash can run the trap before an assignment, so set the name before creating anything.
+        trap 'rm -rf "$n2n_dir"; exit' HUP
+        n2n_dir=$(mktemp -u /tmp/n2n-ai.XXXXXXXXXX)
+        if mkdir -m 700 "$n2n_dir"; then prepare_integrations; else n2n_dir=; fi
     fi
     # Both launch and monitor reports are signed with the PTY key, never a command-line argument.
-    @HELPER@ monitor "$$" "$n2n_dir" "$n2n_mode" "@FILES@" "@DIRS@" @CLIENTS@ </dev/null 2>/dev/null &
+    # It ignores HUP until it handles the signal itself. Never ignore HUP in this shell: macOS
+    # sends it only once.
+    (
+        trap '' HUP
+        exec @HELPER@ monitor "$$" "$n2n_dir" "$n2n_mode" "@FILES@" "@DIRS@" @CLIENTS@
+    ) </dev/null 2>/dev/null &
+    # Running tty gives the monitor time to ignore HUP before the trap ends. End the trap before
+    # login_shell: its exec drops a signal caught while expanding the arguments.
+    n2n_tty=$(tty)
+    trap - HUP
+    # Dash can drop a signal that arrives as the trap ends.
+    [ -t 1 ] || exit
 fi
 if [ "$n2n_mode" = "--agent" ]; then
     # The command is a fixed CLI name supplied by Session::launch. Load the

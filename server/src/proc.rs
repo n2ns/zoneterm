@@ -1,7 +1,7 @@
 //! Process details: Linux `/proc` in WSL, and the `proc_info` and `sysctl` system calls on
 //! macOS, so no helper process runs on each check.
 
-/// Name, parent, process group, controlling terminal device and its foreground group.
+/// Name, parent, process group, controlling terminal device, its foreground group and state.
 #[derive(Debug, PartialEq)]
 pub struct Stat {
     pub name: Vec<u8>,
@@ -9,6 +9,8 @@ pub struct Stat {
     pub group: i64,
     pub tty: i64,
     pub active: i64,
+    /// Suspended by job control, such as Ctrl+Z.
+    pub stopped: bool,
 }
 
 #[cfg(target_os = "linux")]
@@ -24,17 +26,18 @@ mod system {
 
     pub fn cwd(pid: i64) -> Option<Vec<u8>> {
         use std::os::unix::ffi::OsStringExt;
-        Some(
-            std::fs::read_link(format!("/proc/{pid}/cwd"))
-                .ok()?
-                .into_os_string()
-                .into_vec(),
-        )
+        let path = std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?;
+        let mut name = path.clone().into_os_string().into_vec();
+        // The kernel marks a removed directory. Another one may already have its path.
+        if name.ends_with(b" (deleted)") && !path.exists() {
+            name.truncate(name.len() - b" (deleted)".len());
+        }
+        Some(name)
     }
 
     pub fn stat(pid: i64) -> Option<Stat> {
         static STAT: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"(?-u)^\d+ \((.*)\) \S (\d+) (\d+) \d+ (-?\d+) (-?\d+) ").unwrap()
+            Regex::new(r"(?-u)^\d+ \((.*)\) (\S) (\d+) (\d+) \d+ (-?\d+) (-?\d+) ").unwrap()
         });
         let line = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
         let line = line.split(|b| *b == b'\n').next()?;
@@ -42,10 +45,11 @@ mod system {
         let number = |i| std::str::from_utf8(&found[i]).ok()?.parse().ok();
         Some(Stat {
             name: found[1].to_vec(),
-            parent: number(2)?,
-            group: number(3)?,
-            tty: number(4)?,
-            active: number(5)?,
+            stopped: &found[2] == b"T",
+            parent: number(3)?,
+            group: number(4)?,
+            tty: number(5)?,
+            active: number(6)?,
         })
     }
 
@@ -167,6 +171,8 @@ mod system {
             group: u32_at(&info, 100).into(),
             tty: u32_at(&info, 108).into(),
             active: (u32_at(&info, 112) as i32).into(),
+            // SSTOP in <sys/proc.h>
+            stopped: u32_at(&info, 4) == 4,
         })
     }
 
@@ -264,6 +270,32 @@ mod tests {
                 .as_os_str()
                 .as_encoded_bytes()
         );
+    }
+
+    #[test]
+    fn cwd_names_a_replaced_directory_by_its_path() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = std::env::temp_dir().join(format!("n2n-cwd-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        for (name, replaced) in [("replaced", true), ("kept (deleted)", false)] {
+            let dir = root.join(name);
+            std::fs::create_dir(&dir).unwrap();
+            let mut child = std::process::Command::new("/bin/sleep")
+                .arg("5")
+                .current_dir(&dir)
+                .spawn()
+                .unwrap();
+            if replaced {
+                std::fs::remove_dir(&dir).unwrap();
+                std::fs::create_dir(&dir).unwrap();
+            }
+            let found = cwd(child.id() as i64);
+            child.kill().unwrap();
+            child.wait().unwrap();
+            assert_eq!(found.unwrap(), dir.as_os_str().as_bytes());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

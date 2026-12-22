@@ -102,7 +102,8 @@ struct Style {
 enum PaintLine {
     Plain(Arc<gpui::LineLayout>, gpui::Hsla, Outline),
     Graphic(Graphic, gpui::Hsla),
-    Rich(Box<ShapedLine>, Outline),
+    /// Emoji or decorated text. The decorations follow the cells, not the glyph advances.
+    Rich(Box<ShapedLine>, Outline, Style),
 }
 
 /// The left and right edges of a lone glyph's ink, which can lie outside its advance.
@@ -113,17 +114,20 @@ fn fit_ink(inset: Pixels, extent: Pixels, outline: Outline) -> Pixels {
     outline.map_or(inset, |(left, right)| inset.min(extent - right).max(-left))
 }
 
+fn has_emoji(line: &gpui::LineLayout) -> bool {
+    line.runs
+        .iter()
+        .any(|run| run.glyphs.iter().any(|g| g.is_emoji))
+}
+
 impl PaintLine {
     fn new(style: Style, (line, outline): (ShapedLine, Outline)) -> Self {
         if style
             .flags
             .intersects(Flags::ALL_UNDERLINES | Flags::STRIKEOUT)
-            || line
-                .runs
-                .iter()
-                .any(|run| run.glyphs.iter().any(|g| g.is_emoji))
+            || has_emoji(&line)
         {
-            Self::Rich(Box::new(line), outline)
+            Self::Rich(Box::new(line), outline, style)
         } else {
             Self::Plain(Arc::clone(&line), rgb(style.fg).into(), outline)
         }
@@ -174,6 +178,40 @@ impl ShapeCache {
 }
 
 impl Style {
+    fn underline_style(&self) -> Option<UnderlineStyle> {
+        self.flags
+            .intersects(Flags::ALL_UNDERLINES)
+            .then(|| UnderlineStyle {
+                thickness: px(1.),
+                color: Some(rgb(self.underline.unwrap_or(self.fg)).into()),
+                wavy: self.flags.contains(Flags::UNDERCURL),
+            })
+    }
+
+    /// Draw the decorations over `width`, at the heights GPUI gives them.
+    fn decorate(
+        &self,
+        base: gpui::Point<Pixels>,
+        width: Pixels,
+        cell_h: Pixels,
+        line: &gpui::LineLayout,
+        window: &mut Window,
+    ) {
+        let baseline = (cell_h - line.ascent - line.descent) / 2. + line.ascent;
+        if let Some(style) = self.underline_style() {
+            let y = gpui::underline_y_offset(cell_h, line.ascent, line.descent);
+            window.paint_underline(base + point(px(0.), y), width, &style);
+        }
+        if self.flags.contains(Flags::STRIKEOUT) {
+            let y = (line.ascent * 0.5 + baseline) * 0.5;
+            let style = StrikethroughStyle {
+                thickness: px(1.),
+                color: Some(rgb(self.fg).into()),
+            };
+            window.paint_strikethrough(base + point(px(0.), y), width, &style);
+        }
+    }
+
     fn shape(
         &self,
         text: SharedString,
@@ -193,21 +231,9 @@ impl Style {
             font: face,
             color: rgb(self.fg).into(),
             background_color: None,
-            underline: self
-                .flags
-                .intersects(Flags::ALL_UNDERLINES)
-                .then(|| UnderlineStyle {
-                    thickness: px(1.),
-                    color: self.underline.map(|color| rgb(color).into()),
-                    wavy: self.flags.contains(Flags::UNDERCURL),
-                }),
-            strikethrough: self
-                .flags
-                .contains(Flags::STRIKEOUT)
-                .then_some(StrikethroughStyle {
-                    thickness: px(1.),
-                    color: None,
-                }),
+            // Only IME text, which has no cells, takes its underline from the glyphs.
+            underline: span.is_none().then(|| self.underline_style()).flatten(),
+            strikethrough: None,
         };
         let ascii = span.is_some_and(|span| span.ascii);
         let shape = |text, size| {
@@ -315,6 +341,20 @@ impl PaintSpan {
             _ => return,
         };
         let (line, outline) = line;
+        self.paint_glyphs(base, line, outline, color, metrics, window);
+    }
+
+    fn paint_glyphs(
+        &self,
+        base: gpui::Point<Pixels>,
+        line: &gpui::LineLayout,
+        outline: Outline,
+        color: gpui::Hsla,
+        metrics: &Metrics,
+        window: &mut Window,
+    ) {
+        let cell_h = px(metrics.cell_h);
+        let cell_w = metrics.cell_w;
         let inset = self.inset(line, outline, cell_w);
         let y = base.y + ((cell_h - line.ascent - line.descent) / 2. + line.ascent);
         for run in &line.runs {
@@ -464,8 +504,10 @@ impl FrameCache {
             .get(row)?
             .iter()
             .find(|span| span.column == column)?;
-        let PaintLine::Plain(line, _, outline) = span.line.as_deref()? else {
-            return None;
+        let (line, outline): (&Arc<gpui::LineLayout>, _) = match span.line.as_deref()? {
+            PaintLine::Plain(line, _, outline) => (line, outline),
+            PaintLine::Rich(line, outline, _) if !has_emoji(line) => (line, outline),
+            _ => return None,
         };
         Some((span.inset(line, *outline, cell_w), Arc::clone(line)))
     }
@@ -479,7 +521,7 @@ impl FrameCache {
             .find(|span| span.column == column)?;
         match span.line.as_deref()? {
             PaintLine::Plain(line, ..) => Some(line.font_size),
-            PaintLine::Rich(line, _) => Some(line.font_size),
+            PaintLine::Rich(line, ..) => Some(line.font_size),
             PaintLine::Graphic(..) => None,
         }
     }
@@ -938,17 +980,24 @@ pub fn paint(
                     });
                 } else {
                     for span in group {
-                        if let Some(PaintLine::Rich(line, outline)) = span.line.as_deref() {
+                        if let Some(PaintLine::Rich(line, outline, style)) = span.line.as_deref() {
+                            let base = origin(span.column, row);
                             let extent = px(span.width as f32 * cell_w);
-                            let inset = fit_ink(px(0.), extent, *outline);
-                            let _ = line.paint(
-                                origin(span.column, row) + point(inset, px(0.)),
-                                cell_h,
-                                TextAlign::Left,
-                                None,
-                                window,
-                                cx,
-                            );
+                            if has_emoji(line) {
+                                let inset = fit_ink(px(0.), extent, *outline);
+                                let _ = line.paint(
+                                    base + point(inset, px(0.)),
+                                    cell_h,
+                                    TextAlign::Left,
+                                    None,
+                                    window,
+                                    cx,
+                                );
+                            } else {
+                                let color = rgb(style.fg).into();
+                                span.paint_glyphs(base, line, *outline, color, metrics, window);
+                            }
+                            style.decorate(base, extent, cell_h, line, window);
                         }
                     }
                 }

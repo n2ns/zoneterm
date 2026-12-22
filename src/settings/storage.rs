@@ -33,11 +33,12 @@ impl Storage {
         }
     }
 
-    #[cfg(any(test, feature = "window-test"))]
+    /// Wait for the submitted writes.
     pub fn flush(&self) {
-        let (tx, rx) = mpsc::channel();
-        self.submit(move || tx.send(()).unwrap());
-        rx.recv().unwrap();
+        let (tx, rx) = mpsc::channel::<()>();
+        // The sender goes away with the job, also when no worker can run it.
+        self.submit(move || drop(tx));
+        let _ = rx.recv();
     }
 }
 

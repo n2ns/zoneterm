@@ -7,4 +7,4 @@ super::registry::register! {
     OpenCode => opencode,
 }
 
-pub(super) use claude::status::claude_continuing;
+pub(super) use claude::status::{claude_continuing, claude_dialog};

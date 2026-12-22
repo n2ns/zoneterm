@@ -93,10 +93,11 @@ fn correlation(data: &serde_json::Map<String, Value>, id: &str, status: &str) ->
 }
 
 fn claude(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
-    if truthy(data.get("agent_id")) {
-        return None;
-    }
+    let subagent = truthy(data.get("agent_id"));
     let status = match data.get("hook_event_name").and_then(Value::as_str)? {
+        // The dialog blocks the terminal. Other subagent events say nothing about this turn.
+        "PermissionRequest" if subagent && !id.is_empty() => "subagent",
+        _ if subagent => return None,
         "SessionStart" if data.get("source").and_then(Value::as_str) == Some("compact") => {
             "compact"
         }
@@ -428,6 +429,15 @@ mod tests {
         assert!(claude(&end, "").is_none());
         let child = map(json!({"hook_event_name": "SessionEnd", "agent_id": "sub"}));
         assert!(claude(&child, "abc").is_none());
+        let child = map(json!({
+            "hook_event_name": "PermissionRequest", "agent_id": "sub", "tool_name": "Bash",
+        }));
+        let event = claude(&child, "abc").unwrap();
+        assert_eq!(
+            (event.status.as_str(), event.correlation.as_str()),
+            ("subagent", "")
+        );
+        assert!(claude(&child, "").is_none());
         for (hook, status) in [("PreToolUse", "pre_tool"), ("PostToolUse", "post_tool")] {
             let tool = map(json!({"hook_event_name": hook}));
             assert_eq!(claude(&tool, "abc").unwrap().status, status);

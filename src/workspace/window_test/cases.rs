@@ -139,12 +139,16 @@ impl Case {
             }
             Focus => mouse::pointer_and_focus(handle, cx).await,
             Clipboard => mouse::copy_and_paste(handle, cx).await,
-            Glyphs => mouse::glyphs(handle, cx).await,
+            Glyphs => {
+                mouse::glyphs(handle, cx).await;
+                mouse::decorations(handle, cx).await;
+            }
             Activity => activity::exercise(desktop, cx).await,
             Pointer => {
                 handle
                     .update(cx, |app, win, cx| app.toggle_sidebar(win, cx))
                     .unwrap();
+                mouse::scrolled_back(desktop, cx).await;
                 mouse::unreported_presses(desktop, cx).await;
             }
             Exit => exit(desktop, cx).await,

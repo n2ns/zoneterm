@@ -72,14 +72,15 @@ impl Workspace {
             Action::Settings => self.open_settings(win, cx),
             Action::Fullscreen => self.toggle_fullscreen(win, cx),
             Action::Paste => self.paste_clipboard(cx),
+            // The output stays readable after the shell exits.
             Action::PageUp | Action::PageDown => {
-                if let Some(session) = self.active_session() {
+                if let Some(tab) = self.current() {
                     let page = if action == Action::PageUp {
                         Scroll::PageUp
                     } else {
                         Scroll::PageDown
                     };
-                    session.scroll_display(page);
+                    tab.session.scroll_display(page);
                     cx.notify();
                 }
             }

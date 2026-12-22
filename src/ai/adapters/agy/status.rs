@@ -16,7 +16,6 @@ pub(crate) const STATUS: StatusSpec = StatusSpec {
     clear: Clear::DismissApproval,
     // Its status line carries the open conversation, also after /resume.
     ids: crate::ai::status::Ids::Current,
-    submit: crate::ai::status::Submit::Enter,
 };
 
 pub(crate) fn native_status(payload: &[u8]) -> Option<&'static str> {

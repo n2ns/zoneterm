@@ -215,6 +215,8 @@ impl Workspace {
             ..Default::default()
         });
         self.overlays.menu = None;
+        self.overlays.search = None;
+        self.overlays.find = None;
         self.text.cancel_composition();
         self.pointer.pressed.clear();
         self.focus.focus(win, cx);

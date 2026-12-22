@@ -5,6 +5,7 @@ use gpui::{
 };
 
 use crate::Workspace;
+use alacritty_terminal::grid::Scroll;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Target {
@@ -225,6 +226,12 @@ impl EntityInputHandler for Workspace {
             self.text.composition = native::Composition::begin(window);
         }
         self.text.owner = Some(target);
+        // The composition is drawn at the cursor, so bring it back into view like typed input.
+        if let Target::Terminal(id) = target
+            && let Some(tab) = self.tabs.live(id)
+        {
+            tab.session.scroll_display(Scroll::Bottom);
+        }
         text.clone_into(&mut self.text.marked);
         self.text.marked_selection = selection(text, new_selected_range);
         window.notify_text_input_changed(&self.focus);

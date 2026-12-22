@@ -17,7 +17,8 @@ export default {
                 const id = route.type === "session" ? route.sessionID : "";
                 const info = id && api.data.session.get(id);
                 const current = info && !info.parentID && /^ses_[a-zA-Z0-9]+$/.test(id) ? id : "";
-                if (current !== previous) {
+                const opened = current !== previous;
+                if (opened) {
                     if (!send("route", current)) return;
                     previous = current;
                     state = title = "";
@@ -29,6 +30,8 @@ export default {
                     : tab?.busy || status === "running" ? "running"
                     : info.outcome === "failed" ? "failed"
                     : info.outcome === "succeeded" ? "done" : "clear";
+                // Opening a conversation does not complete its last turn again.
+                if (opened && (next === "done" || next === "failed")) state = next;
                 if (next !== state && send(next, id)) state = next;
                 const label = Array.from(info.title || "").slice(0, 128).join("");
                 if (label !== title && send("title", id + ";" + Buffer.from(label).toString("base64"))) title = label;

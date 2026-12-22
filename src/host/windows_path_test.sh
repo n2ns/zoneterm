@@ -88,6 +88,18 @@ printf '%s\n' 'export PATH=/usr/bin:/bin' 'PROMPT_COMMAND=:' > "$home/.bashrc"
 export EXPECTED="/usr/bin:/bin:$win:$win/System32:$ps"
 printf '%s\n' "$check" 'exit 0' | (login_shell -il)
 
+# Starting in POSIX mode must not leave its history file or other defaults behind.
+echo 'old command' > "$home/.bash_history"
+defaults='[[ $HISTFILE == "$HOME/.bash_history" && $MAILCHECK == 60 ]] || exit 1
+shopt -q inherit_errexit && exit 1
+[[ $(history 1) == *"old command" ]] || exit 1'
+printf '%s\n' "PROMPT_COMMAND='$(printf %s "$defaults" | tr '\n' ';')'" >> "$home/.bashrc"
+printf '%s\n' 'exit 0' | (unset HISTFILE MAILCHECK; login_shell -il)
+printf '%s\n' 'export PATH=/usr/bin:/bin' 'PROMPT_COMMAND=:' > "$home/.bashrc"
+# Values from the environment stay.
+printf '%s\n' '[[ $HISTFILE == "$HOME/.sh_history" && $MAILCHECK == 600 ]] || exit 1' 'exit 0' |
+    (export HISTFILE="$home/.sh_history" MAILCHECK=600; login_shell -il)
+
 # Explicit POSIX logins read the expanded ENV path once, not the normal profile.
 printf '%s\n' 'exit 1' > "$home/.profile"
 export ORIGINAL_ENV='$HOME/posix env'

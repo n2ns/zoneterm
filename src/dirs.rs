@@ -251,4 +251,44 @@ mod tests {
         );
         assert!(list("Ubuntu_26", "/etc/passwd").is_err());
     }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires the Ubuntu_26 WSL distribution"]
+    fn an_unreadable_entry_does_not_hide_the_others() {
+        let host = crate::host::TEST_HOST;
+        let list = |path: &str| {
+            entries(host, path).map(|found| {
+                found
+                    .into_iter()
+                    .map(|e| (e.name, e.is_dir))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let run = |script: &str| {
+            let mut command = crate::host::command(host, "/").unwrap();
+            let output = command.args(["/bin/sh", "-c", script]).output().unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let root = run(
+            "d=$(mktemp -d) && cd $d && mkdir -p 'a dir' closed/inner && touch file && \
+             ln -s closed/inner link && chmod 000 closed && printf %s $d",
+        );
+        let found = list(&root);
+        let closed = list(&format!("{root}/closed"));
+        run(&format!("chmod 700 {root}/closed && rm -r {root}"));
+        let names = [
+            ("a dir", true),
+            ("closed", true),
+            ("file", false),
+            ("link", false),
+        ];
+        assert_eq!(
+            found.unwrap(),
+            names.map(|(name, dir)| (name.to_owned(), dir))
+        );
+        assert!(closed.is_err());
+        assert!(list(&root).is_err());
+    }
 }

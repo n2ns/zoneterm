@@ -43,14 +43,27 @@ enum CloseTarget {
 fn main() {
     #[cfg(feature = "window-test")]
     return workspace::window_test::run();
-    // Drain the storage queue after GPUI stops dispatching window events.
     let storage = std::rc::Rc::new(settings::Storage::default());
-    let window_storage = storage.clone();
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             #[cfg(target_os = "macos")]
             ui::app_menu::register(cx);
+            // The process can end without closing the window or returning from `run`: when the
+            // system ends the session, and always on macOS.
+            let quit_storage = storage.clone();
+            cx.on_app_quit(move |cx| {
+                for window in cx.windows() {
+                    if let Some(workspace) = window.downcast::<Workspace>() {
+                        workspace
+                            .update(cx, |this, win, cx| this.save_window_state(win, cx))
+                            .ok();
+                    }
+                }
+                quit_storage.flush();
+                async {}
+            })
+            .detach();
             let (bounds, display_id) = placement::restore(cx);
             #[cfg(windows)]
             let initial = placement::initial_bounds(bounds);
@@ -83,9 +96,8 @@ fn main() {
                 let mut args = std::env::args().skip(1);
                 let host = args.next();
                 let directory = args.next();
-                cx.new(|cx| Workspace::new(host, directory, window_storage, window, cx))
+                cx.new(|cx| Workspace::new(host, directory, storage, window, cx))
             })
             .detach_and_log_err(cx);
         });
-    drop(storage);
 }

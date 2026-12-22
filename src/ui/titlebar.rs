@@ -338,7 +338,8 @@ impl Workspace {
                             return;
                         }
                     }
-                    if sidebar::over_layout_button(p, size.height) {
+                    let rail = !this.fullscreen() || this.fullscreen_sidebar_visible();
+                    if rail && sidebar::over_layout_button(p, size.height) {
                         return;
                     }
                     let over_menu =

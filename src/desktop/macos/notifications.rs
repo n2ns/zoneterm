@@ -7,15 +7,22 @@ use gpui::{App, Context, SystemNotification, Window};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
+    sync::LazyLock,
 };
 
-// The response callback is shared by every window. Each tag names its window and session.
+// The response callback is shared by every window. Each tag names its run, window and session:
+// a notification left by a run that ended abnormally must not open a terminal of this one.
 // Shown notifications go away with their window or on quit, as tray balloons do on Windows.
 thread_local! {
     static CLICKS: RefCell<HashMap<u64, async_channel::Sender<usize>>> = RefCell::new(HashMap::new());
     static POSTED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static QUIT_HOOK: Cell<bool> = const { Cell::new(false) };
 }
+
+static RUN: LazyLock<String> = LazyLock::new(|| {
+    let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    format!("{:x}", start.unwrap_or_default().as_nanos())
+});
 
 enum Command {
     Show(SystemNotification),
@@ -70,7 +77,7 @@ pub(crate) fn attach(
         }
         // The window closed.
         CLICKS.with_borrow_mut(|windows| windows.remove(&id));
-        let prefix = format!("{id}:");
+        let prefix = format!("{}:{id}:", *RUN);
         let tags: Vec<_> = POSTED.with_borrow_mut(|posted| {
             let tags: Vec<_> = posted
                 .iter()
@@ -114,11 +121,14 @@ pub(crate) fn simulate_click(handle: &Handle, id: usize) {
 }
 
 fn tag(window: u64, session: usize) -> String {
-    format!("{window}:{session}")
+    format!("{}:{window}:{session}", *RUN)
 }
 
 fn parse(tag: &str) -> Option<(u64, usize)> {
-    let (window, session) = tag.split_once(':')?;
+    let (window, session) = tag
+        .strip_prefix(RUN.as_str())?
+        .strip_prefix(':')?
+        .split_once(':')?;
     Some((window.parse().ok()?, session.parse().ok()?))
 }
 
@@ -149,6 +159,8 @@ pub(crate) fn dismiss(handle: &Handle, id: usize) {
 #[test]
 fn tags_name_the_window_and_the_session() {
     assert_eq!(parse(&tag(7, 42)), Some((7, 42)));
-    assert_eq!(parse("7"), None);
-    assert_eq!(parse("x:1"), None);
+    // An earlier run used the same numbers.
+    assert_eq!(parse("7:42"), None);
+    assert_eq!(parse("1a2b:7:42"), None);
+    assert_eq!(parse(&format!("{}:7", *RUN)), None);
 }

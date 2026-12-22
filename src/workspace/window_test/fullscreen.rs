@@ -122,6 +122,20 @@ pub(super) async fn round_trip(
                 })
                 .unwrap();
         };
+        // The layout button is hidden, so a click where it would be closes the menu.
+        click(
+            f32::from(full.width) - 82.,
+            f32::from(full.height) - 11.,
+            cx,
+        );
+        click(
+            24.,
+            f32::from(full.height) - ui::sidebar::LAYOUT_FROM_BOTTOM + 10.,
+            cx,
+        );
+        handle
+            .update(cx, |app, _, _| assert!(app.overlays.menu.is_none()))
+            .unwrap();
         // Settings replaces the edge panel. Its categories stay visible away from the edge.
         move_pointer(1., 150., cx);
         t.open_explorer(cx);

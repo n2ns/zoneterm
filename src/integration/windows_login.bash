@@ -1,5 +1,13 @@
 # Restore the original mode and ENV before reading the user's startup files.
-if [[ -n ${N2N_NORMAL_BASH-} ]]; then set +o posix; fi
+if [[ -n ${N2N_NORMAL_BASH-} ]]; then
+    set +o posix
+    # Bash keeps the defaults it picked for POSIX mode. Exported values are the user's own.
+    shopt -u inherit_errexit
+    if [[ ${HISTFILE-} == "${HOME-}/.sh_history" && ${HISTFILE@a} != *x* ]]; then
+        HISTFILE=$HOME/.bash_history
+    fi
+    if [[ ${MAILCHECK-} == 600 && ${MAILCHECK@a} != *x* ]]; then MAILCHECK=60; fi
+fi
 unset N2N_NORMAL_BASH
 if [[ -n ${N2N_SAVED_ENV+x} ]]; then
     export ENV=$N2N_SAVED_ENV

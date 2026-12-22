@@ -249,12 +249,16 @@ impl Workspace {
         self.tabs.current()
     }
 
+    #[cfg(any(test, feature = "window-test"))]
     pub(super) fn active_session(&self) -> Option<&Session> {
         self.tabs.live(self.tabs.active?).map(|t| &t.session)
     }
 
     pub(super) fn begin_edit(&mut self, cx: &mut Context<Self>) {
         self.text.cancel_composition();
+        // The macOS menu bar can start this while another field has the text input.
+        self.overlays.search = None;
+        self.overlays.find = None;
         self.error = None;
         self.text.edit = self.current().map(|_| String::new());
         cx.notify();

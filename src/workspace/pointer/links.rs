@@ -83,19 +83,53 @@ fn visible_url(rows: &[Vec<Cell>], cols: usize, mut hit: usize) -> Option<String
             }
         }
     }
-    let raw = word.trim_start_matches(['(', '[', '{']);
-    let offset = offset.checked_sub(word.len() - raw.len())?;
-    let raw = raw.trim_end_matches(['.', ',', ';', ':', '!', '?', '}', '…']);
-    let mut text = raw;
-    for (open, close) in [('(', ')'), ('[', ']')] {
-        if text.ends_with(close) && text.matches(close).count() > text.matches(open).count() {
-            text = text.strip_suffix(close)?;
+    // Other text can touch a URL, as in `[docs](https://x.org)` or `url=https://x.org`.
+    word.match_indices("://").find_map(|(colon, _)| {
+        let scheme = |c: char| c.is_ascii_alphanumeric() || "+-.".contains(c);
+        let start = word[..colon].trim_end_matches(scheme).len();
+        // Markdown emphasis or a table cell can wrap the URL.
+        let before = &word[..start];
+        let mut text = closed(&word[start..]);
+        for wrap in ['*', '~', '|'] {
+            if before.contains(wrap) {
+                text = text.split(wrap).next()?;
+            }
         }
-    }
-    if offset >= text.len() {
-        return None;
-    }
-    web_url(text)
+        let underlined = before.trim_start_matches(['*', '~', '|']).starts_with('_');
+        let text = before_next(text)
+            .trim_end_matches(|c| ".,;:!?}…".contains(c) || (c == '_' && underlined));
+        (start..start + text.len())
+            .contains(&offset)
+            .then(|| web_url(text))?
+    })
+}
+
+/// The text before a separator that starts another URL, as in `a=https://x.org,b=https://y.org`.
+fn before_next(text: &str) -> &str {
+    let name = |c: char| c.is_ascii_alphanumeric() || "_-.+=:".contains(c);
+    let next = text.match_indices([',', ';']).find(|(i, _)| {
+        let next = text[i + 1..].split_once("://");
+        next.is_some_and(|(before, _)| before.chars().all(name))
+    });
+    &text[..next.map_or(text.len(), |(i, _)| i)]
+}
+
+/// The text before the first bracket that closes one opened outside it.
+fn closed(text: &str) -> &str {
+    let mut open = [0; 2];
+    let end = text.find(|c| match c {
+        '(' | '[' => {
+            open[usize::from(c == '[')] += 1;
+            false
+        }
+        ')' | ']' => {
+            let open = &mut open[usize::from(c == ']')];
+            *open -= 1;
+            *open < 0
+        }
+        _ => false,
+    });
+    &text[..end.unwrap_or(text.len())]
 }
 
 /// Accept only http(s) URLs with a host and no credentials.
@@ -180,6 +214,49 @@ mod tests {
         ] {
             assert!(read(bad, 32, 1, 0).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn opens_urls_that_touch_other_text() {
+        for (text, url) in [
+            ("[docs](https://x.org/a)", "https://x.org/a"),
+            ("[docs](https://x.org/a_(b)).", "https://x.org/a_(b)"),
+            ("url=https://x.org/a", "https://x.org/a"),
+            ("url:HTTPS://x.org/a,", "https://x.org/a"),
+            ("\u{8bbf}\u{95ee}https://x.org/a", "https://x.org/a"),
+            ("https://x.org/https://y.org", "https://x.org/https://y.org"),
+            (
+                "https://x.org/a,b?u=https://y.org",
+                "https://x.org/a,b?u=https://y.org",
+            ),
+            ("**https://x.org/a**", "https://x.org/a"),
+            ("__https://x.org/a_b__", "https://x.org/a_b"),
+            ("|https://x.org/a|", "https://x.org/a"),
+            ("**_https://x.org/a_**", "https://x.org/a"),
+            ("**Docs:https://x.org/a**", "https://x.org/a"),
+            ("|url=https://x.org/a|", "https://x.org/a"),
+            ("__Docs:https://x.org/a__", "https://x.org/a"),
+            ("c|https://x.org/a|d|", "https://x.org/a"),
+        ] {
+            let term = |hit| read(text, 60, hit, 0);
+            // Wide characters shift the columns, so search from the end of the URL.
+            let last = (0..60).rev().find(|&hit| term(hit).is_some());
+            let last = last.unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(term(last).as_deref(), Some(url), "{text}");
+            assert_eq!(term(last - 12).as_deref(), Some(url), "{text}");
+            if !text.starts_with("https") {
+                assert!(term(0).is_none(), "{text}");
+            }
+        }
+        // Each part of a link whose text is a URL opens its own target.
+        let link = "[https://x.org](https://y.org)";
+        assert_eq!(read(link, 60, 3, 0).as_deref(), Some("https://x.org/"));
+        assert_eq!(read(link, 60, 18, 0).as_deref(), Some("https://y.org/"));
+        let pair = "src=https://x.org/1,dst=https://y.org/2";
+        assert_eq!(read(pair, 60, 6, 0).as_deref(), Some("https://x.org/1"));
+        assert_eq!(read(pair, 60, 28, 0).as_deref(), Some("https://y.org/2"));
+        // Another scheme that ends in https is not a web link.
+        assert!(read("git+https://x.org/a", 60, 8, 0).is_none());
     }
 
     #[test]

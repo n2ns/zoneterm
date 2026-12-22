@@ -95,7 +95,7 @@ pub(crate) fn decode(payload: &[u8]) -> Option<(&str, &str, &str)> {
                 data
             };
             let tool_result = agent == "claude"
-                && matches!(event, "post_tool" | "approval" | "batch")
+                && matches!(event, "post_tool" | "approval" | "subagent" | "batch")
                 && !id.is_empty();
             let standard = matches!(
                 event,

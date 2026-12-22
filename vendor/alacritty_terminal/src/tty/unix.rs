@@ -13,6 +13,7 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use std::{env, ptr};
 
 use libc::{F_GETFL, F_SETFL, O_NONBLOCK, TIOCSCTTY, c_int, fcntl};
@@ -315,6 +316,20 @@ impl Drop for Pty {
 
         // Clear signal-hook handler.
         unregister_signal(self.sig_id);
+
+        // A shell passes the signal to its jobs and exits. One that missed the signal during its
+        // startup only exits at the end of its input, so then close the master. Closing it at
+        // once would let a shell exit without signalling its jobs.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while let Ok(None) = self.child.try_wait() {
+            if Instant::now() >= deadline {
+                if let Ok(null) = File::open("/dev/null") {
+                    self.file = null;
+                }
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
 
         let _ = self.child.wait();
     }

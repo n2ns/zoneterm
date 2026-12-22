@@ -1,6 +1,7 @@
 //! macOS implementations.
 pub(crate) mod notifications;
 
+use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 
 type Id = *mut c_void;
@@ -26,7 +27,32 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn objc_getClass(name: *const c_char) -> Id;
     fn sel_registerName(name: *const c_char) -> Id;
+    fn class_addMethod(class: Id, name: Id, method: *const c_void, types: *const c_char) -> bool;
     fn objc_msgSend();
+}
+
+thread_local! {
+    static SHOULD_QUIT: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+}
+
+/// Ask `check` before AppKit ends the application, which GPUI does not offer. Returning false
+/// cancels the quit or the logout.
+pub(crate) fn on_should_quit(check: impl Fn() -> bool + 'static) {
+    extern "C-unwind" fn should_terminate(_: Id, _: Id, _: Id) -> usize {
+        // NSTerminateCancel is 0 and NSTerminateNow is 1.
+        SHOULD_QUIT.with_borrow(|check| check.as_ref().is_none_or(|check| check()).into())
+    }
+    SHOULD_QUIT.set(Some(Box::new(check)));
+    // SAFETY: GPUI registered its delegate class at load. The method matches its type encoding:
+    // an unsigned long result, the receiver, the selector and the application.
+    unsafe {
+        class_addMethod(
+            objc_getClass(c"GPUIApplicationDelegate".as_ptr()),
+            sel_registerName(c"applicationShouldTerminate:".as_ptr()),
+            should_terminate as *const c_void,
+            c"Q@:@".as_ptr(),
+        );
+    }
 }
 
 /// Press the window's close button, as the window test does on Windows with WM_CLOSE.

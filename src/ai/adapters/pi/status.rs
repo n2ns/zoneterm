@@ -16,7 +16,6 @@ pub(crate) const STATUS: StatusSpec = StatusSpec {
     turn: Turn::IdleCompletes,
     clear: Clear::Reset,
     ids: crate::ai::status::Ids::Turn,
-    submit: crate::ai::status::Submit::Enter,
 };
 
 pub(crate) fn footer(grid: &Grid<Cell>) -> Option<Status> {

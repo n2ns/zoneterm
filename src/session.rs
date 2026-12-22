@@ -679,6 +679,7 @@ mod tests {
     use super::*;
     use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
     use async_channel::Receiver;
+    use std::collections::HashSet;
     use std::time::{Duration, Instant};
 
     // ConPTY limits the command line. A Unix PTY passes arguments unchanged.
@@ -2115,6 +2116,40 @@ mod tests {
         );
     }
 
+    #[test]
+    #[ignore = "requires the shell host"]
+    fn closing_during_startup_leaves_no_private_directory() {
+        // Without the helper, the launch script creates no directory.
+        crate::host::start_helper(host::TEST_HOST);
+        let directories = || {
+            let output = crate::host::command(host::TEST_HOST, "/tmp")
+                .unwrap()
+                .args(["/usr/bin/find", ".", "-maxdepth", "1", "-name", "n2n-ai.*"])
+                .output()
+                .unwrap();
+            let names = String::from_utf8(output.stdout).unwrap();
+            names.lines().map(str::to_owned).collect::<HashSet<_>>()
+        };
+        let size = WindowSize {
+            num_cols: 80,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let before = directories();
+        // Cover the whole launch script on a fast and a slow host.
+        for delay in (0..160).step_by(5).cycle().take(96) {
+            let (session, _rx) =
+                Session::launch(host::TEST_HOST, "/", size, None, &Default::default()).unwrap();
+            std::thread::sleep(Duration::from_millis(delay));
+            drop(session);
+        }
+        // The monitor removes a directory within one poll of its shell's exit.
+        std::thread::sleep(Duration::from_secs(2));
+        let left: Vec<_> = directories().difference(&before).cloned().collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
     /// The active process count once it has stayed the same for two seconds.
     #[cfg(windows)]
     fn settled_processes() -> u32 {
@@ -2142,6 +2177,37 @@ mod tests {
                 "PTY teardown timed out, {} Windows processes still active, expected {limit}",
                 job::Job::active_processes()
             );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    // A login shell can miss the only HUP while it starts, so closing must also end its input.
+    #[test]
+    #[cfg(unix)]
+    #[ignore = "starts local shells"]
+    fn closing_ends_a_shell_that_missed_the_hangup_signal() {
+        let size = WindowSize {
+            num_cols: 80,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let shell = monitored(
+            host::shell(host::TEST_HOST, "/"),
+            &[
+                "/bin/sh",
+                "-c",
+                "trap '' HUP; printf '@ready'; while read -r line; do :; done",
+            ],
+        );
+        let (session, rx) = Session::start(shell, size, LaunchPolicy::default(), None).unwrap();
+        wait_for(&session, "@ready");
+        // A later terminal must not keep the earlier one open.
+        let _later = test_session(size);
+        drop(session);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !rx.is_closed() {
+            assert!(Instant::now() < deadline, "PTY teardown timed out");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -2296,6 +2362,36 @@ mod tests {
                 "term-xterm-256color-truecolor"
             },
         );
+    }
+
+    #[test]
+    #[ignore = "requires the shell host"]
+    fn a_suspended_client_has_not_exited() {
+        // The monitor runs from the installed server.
+        crate::host::start_helper(host::TEST_HOST);
+        let size = WindowSize {
+            num_cols: 96,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let (session, rx) = test_session(size);
+        session.input(b"bash -c 'exec -a claude sleep 60'\r".to_vec());
+        wait_for_update(&session, &rx, |u| u.agent == Some(Agent::Claude));
+        session.input(b"\x1a".to_vec());
+        wait_for_update(&session, &rx, |u| {
+            assert!(u.ended.is_none(), "suspending is not an exit");
+            u.agent.is_none()
+        });
+        std::thread::sleep(Duration::from_secs(1));
+        while let Ok(()) = rx.try_recv() {
+            let update = session.take_update(&crate::colors::DARK);
+            assert!(update.is_none_or(|u| u.ended.is_none()));
+        }
+        session.input(b"fg\r".to_vec());
+        wait_for_update(&session, &rx, |u| u.agent == Some(Agent::Claude));
+        session.input(b"\x03".to_vec());
+        wait_for_update(&session, &rx, |u| u.ended.is_some());
     }
 
     #[test]

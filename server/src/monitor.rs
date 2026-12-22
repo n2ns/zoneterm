@@ -140,7 +140,9 @@ impl Monitor {
             // ever sampling the shell in between.
             if agent != last || (!agent.is_empty() && pid != last_pid) {
                 let body = if agent.is_empty() {
-                    "fg:".to_owned()
+                    // Ctrl+Z returns to the shell without ending the client.
+                    let stopped = proc::stat(last_pid).is_some_and(|stat| stat.stopped);
+                    if stopped { "stopped:" } else { "fg:" }.to_owned()
                 } else {
                     format!("fg:{agent}:{pid}")
                 };

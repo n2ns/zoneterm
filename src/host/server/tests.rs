@@ -182,7 +182,8 @@ fn a_peer_that_never_reads_cannot_block_the_writer() {
 #[ignore = "requires a native host or WSL"]
 fn a_stuck_server_is_replaced() {
     let fixture = Fixture::new();
-    fixture.peer("exec cat >/dev/null");
+    // Closing its output would count as an exit. In WSL, wsl.exe keeps the pipe open anyway.
+    fixture.peer("exec cat 3>&1 >/dev/null");
     let server = connect();
     shell(r#"rm "$HOME/.n2n-server/$1/n2n-server""#);
     let start = Instant::now();

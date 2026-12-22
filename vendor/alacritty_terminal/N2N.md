@@ -30,6 +30,12 @@ even when the last packet already entered the ring. A queued child exit takes pr
 The tests in `src/session/exit_test.rs` cover
 the full ring, abnormal termination and final output ordering.
 
+On macOS, dropping the PTY in `tty/unix.rs` closes the master if the child
+has not exited one second after the hangup signal. A shell that missed the signal during its
+startup then still exits, and any other has time to signal its jobs. The tests
+`closing_ends_a_shell_that_missed_the_hangup_signal` and
+`closing_busy_tab_reaps_its_shell_and_its_jobs` cover this.
+
 In `grid/storage.rs`, spare rows grow in batches of 128
 without reducing the history limit.
 The alternate screen is allocated at its first use with the current grid

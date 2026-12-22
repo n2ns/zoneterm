@@ -26,7 +26,45 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let click = |x: f32, y, cx: &mut gpui::AsyncApp| {
         click_window(48. + x, y, cx);
     };
+    // The macOS menu bar can start these while another field has the text input.
+    handle
+        .update(cx, |app, win, cx| {
+            app.open_find(win, cx);
+            app.begin_edit(cx);
+            app.commit("name", cx);
+            assert_eq!(app.text.edit.as_deref(), Some("name"));
+            app.text.edit = None;
+            app.open_search(win, cx);
+            app.open_settings(win, cx);
+            assert!(app.overlays.search.is_none(), "search stayed over Settings");
+        })
+        .unwrap();
+    t.press("escape", cx);
+    handle
+        .update(cx, |app, _, _| assert!(app.overlays.preferences.is_none()))
+        .unwrap();
+    // Settings covers the terminals, so the menu bar must not act on them.
+    #[cfg(target_os = "macos")]
+    let menu_command = |name: &str, cx: &mut gpui::AsyncApp| {
+        window
+            .update(cx, |_, win, cx| {
+                win.draw(cx).clear(cx);
+                let actions = win.available_actions(cx);
+                actions.iter().any(|action| action.name() == name)
+            })
+            .unwrap()
+    };
+    #[cfg(target_os = "macos")]
+    assert!(menu_command("n2n::Rename", cx));
     t.open_settings(cx);
+    #[cfg(target_os = "macos")]
+    for name in ["n2n::Rename", "n2n::Close", "n2n::New", "n2n::About"] {
+        assert!(!menu_command(name, cx), "{name} in Settings");
+    }
+    #[cfg(target_os = "macos")]
+    for name in ["n2n::Paste", "n2n::Fullscreen"] {
+        assert!(menu_command(name, cx), "{name} in Settings");
+    }
     let assert_settings_page = |light: bool, cx: &mut gpui::AsyncApp| {
         window
             .update(cx, |_, win, cx| {

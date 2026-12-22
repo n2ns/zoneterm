@@ -1,6 +1,6 @@
 use super::*;
 use alacritty_terminal::{
-    grid::Dimensions,
+    grid::{Dimensions, Scroll},
     index::{Column, Line},
     term::TermMode,
 };
@@ -614,6 +614,106 @@ pub(super) async fn glyphs(handle: WindowHandle<Workspace>, cx: &mut gpui::Async
                 left >= px(-0.01) && right <= cell + px(0.01),
                 "U+23F5 ink {left:?}..{right:?} outside its {cell:?} cell"
             );
+        })
+        .unwrap();
+}
+
+/// Underlines and strikethroughs span their cells, not the narrower glyph advances.
+pub(super) async fn decorations(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
+    // One red row for each case, with its width in cells.
+    let rows = [
+        ("4", "decorated-by-forty-columns-of-plain-text", 40.),
+        ("9", "decorated-by-forty-columns-of-plain-text", 40.),
+        ("4", "\u{4e2d}", 2.),
+        ("9", "\u{4e2d}", 2.),
+    ];
+    let mut command = String::from(" clear; printf '");
+    for (code, text, _) in rows {
+        command += &format!("\\e[31;{code}m{text}\\e[0m\\n");
+    }
+    command += "DECORATED_N2N\\n'\r";
+    handle
+        .update(cx, |app, _, _| {
+            app.active_session().unwrap().input(command.into_bytes());
+        })
+        .unwrap();
+    live::until(handle, cx, "decorated text", |app| {
+        let frame = &app.current().unwrap().view.frame;
+        screen(app)
+            .lines()
+            .nth(4)
+            .is_some_and(|line| line.starts_with("DECORATED_N2N"))
+            && frame.painted_char(4, 0) == Some('D')
+    })
+    .await;
+    handle
+        .update(cx, |app, win, _| {
+            let image = win.render_to_image().unwrap();
+            let scale = image.width() as f32 / f32::from(win.viewport_size().width);
+            let area = app.current().unwrap().view.bounds;
+            let left = f32::from(area.left()) * scale;
+            for (row, (code, text, cells)) in rows.into_iter().enumerate() {
+                let top = f32::from(area.top()) + app.metrics.cell_h * row as f32;
+                let bottom = top + app.metrics.cell_h;
+                // The decoration is the longest unbroken line, and it starts at the first cell.
+                let drawn = ((top * scale) as u32..(bottom * scale) as u32)
+                    .map(|y| {
+                        (left.round() as u32..image.width())
+                            .take_while(|&x| {
+                                let [r, g, _, _] = image.get_pixel(x, y).0;
+                                r.saturating_sub(g) > 60
+                            })
+                            .count()
+                    })
+                    .max()
+                    .unwrap() as f32
+                    / scale;
+                let expected = cells * app.metrics.cell_w;
+                assert!(
+                    (drawn - expected).abs() < 1.1,
+                    "SGR {code} under {text}: {drawn} of {expected}"
+                );
+            }
+        })
+        .unwrap();
+}
+
+/// Composing in the IME returns to the prompt, and paging still works after the shell exits.
+pub(super) async fn scrolled_back(t: Desktop, cx: &mut gpui::AsyncApp) {
+    use gpui::EntityInputHandler;
+    let handle = t.handle;
+    let offset = |app: &Workspace| {
+        let term = app.current().unwrap().session.grid_lock();
+        term.grid().display_offset()
+    };
+    handle
+        .update(cx, |app, _, _| {
+            app.active_session()
+                .unwrap()
+                .input(b" clear; seq 300; echo SCROLLED_N2N\r".to_vec());
+        })
+        .unwrap();
+    live::until(handle, cx, "scrollback", |app| {
+        screen(app).contains("\nSCROLLED_N2N") && screen(app).contains(PROMPT)
+    })
+    .await;
+    t.press("shift-pageup", cx);
+    handle
+        .update(cx, |app, win, cx| {
+            assert_ne!(offset(app), 0);
+            app.replace_and_mark_text_in_range(None, "pin", None, win, cx);
+            assert_eq!(offset(app), 0, "composing left the prompt out of view");
+            app.unmark_text(win, cx);
+            app.tabs.current_mut().unwrap().exited = true;
+        })
+        .unwrap();
+    t.press("shift-pageup", cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert_ne!(offset(app), 0, "paging after the shell exited");
+            let tab = app.tabs.current_mut().unwrap();
+            tab.exited = false;
+            tab.session.scroll_display(Scroll::Bottom);
         })
         .unwrap();
 }

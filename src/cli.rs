@@ -9,6 +9,9 @@ const LOGIN: &str = r#"exec "${SHELL:-/bin/sh}" -ilc "$@""#;
 const CHECK: &str = r#"
 export PATH="@CLIENT_PATH@"
 for name do
+    # An alias or function of the same name hides the file from command -v.
+    unalias "$name" 2>/dev/null
+    unset -f "$name" 2>/dev/null
     executable=$(command -v "$name") || continue
     if [ -f "$executable" ] && [ -x "$executable" ]; then
         printf '\000n2n-cli:%s\000' "$name"
@@ -100,6 +103,32 @@ mod tests {
         }
         assert!(!run_installer(&host, Agent::Claude, &script(18)));
         assert!(!run_installer(&host, Agent::Pi, &script(2)));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires WSL"]
+    fn aliases_and_functions_do_not_hide_an_installed_cli() {
+        let host = crate::host::default_host().unwrap();
+        let check = CHECK.replace("@CLIENT_PATH@", "$dir");
+        let script = format!(
+            r#"dir=$(mktemp -d)
+trap '/usr/bin/rm -rf -- "$dir"' EXIT
+for name in claude codex; do printf '#!/bin/sh\n' > "$dir/$name"; done
+/usr/bin/chmod +x "$dir/claude" "$dir/codex"
+shopt -s expand_aliases
+alias claude='claude --model opus' pi='pi --help'
+codex() {{ command codex "$@"; }}
+{check}"#
+        );
+        let output = crate::host::command(&host, "/")
+            .unwrap()
+            .args(["/bin/bash", "--noprofile", "--norc", "-c", &script, "sh"])
+            .args(Agent::ALL.map(Agent::command))
+            .output()
+            .unwrap();
+        // An alias alone is not an installed CLI.
+        assert_eq!(detected(&output.stdout), [Agent::Codex, Agent::Claude]);
     }
 
     #[test]

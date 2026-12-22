@@ -18,7 +18,6 @@ pub(crate) struct StatusSpec {
     pub title_events: bool,
     pub turn: Turn,
     pub clear: Clear,
-    pub submit: Submit,
     pub ids: Ids,
 }
 
@@ -30,15 +29,6 @@ pub(crate) enum Ids {
     /// Also an idle report of another UUID: each report names the conversation the
     /// client shows, and it rests after switching.
     Current,
-}
-
-/// What starts a turn once native events arrive.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Submit {
-    /// Enter starts a turn.
-    Enter,
-    /// Only the native running event does. Enter may submit nothing or pick a menu item.
-    Event,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

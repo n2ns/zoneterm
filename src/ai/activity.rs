@@ -60,6 +60,14 @@ pub struct Activity {
     pub conversation_title: Option<Arc<str>>,
     reply_preview: Option<(Status, Arc<str>)>,
     approvals: approvals::Batch,
+    // The approval dialog replaced the shortcut that a working Claude shows.
+    dialog_shown: bool,
+    // A subagent asked for approval. Only the screen shows when its dialog closes.
+    subagent_asked: bool,
+    // The status that the visible subagent dialog covers.
+    covered: Option<Status>,
+    // Enter ended the native status, so the next footer can show text from before it.
+    entered: bool,
     claude_prompt: Option<String>,
 }
 
@@ -124,13 +132,19 @@ impl Activity {
             id
         };
         // Unsigned hooks have no call keys. Keep an approval until the batch ends.
-        let event = if name == "claude" && matches!(event, "post_tool" | "approval" | "batch") {
+        let event = if name == "claude"
+            && matches!(event, "post_tool" | "approval" | "subagent" | "batch")
+        {
             if self.agent != Some(Agent::Claude)
                 || self.session_id().is_some_and(|active| active != id)
             {
                 return false;
             }
             match event {
+                "subagent" => {
+                    self.subagent_asked = true;
+                    return true;
+                }
                 "approval" => {
                     self.approvals.unverified = Some(id.to_owned());
                     "waiting"
@@ -142,7 +156,9 @@ impl Activity {
                     }
                     "running"
                 }
-                "post_tool" if self.status == Status::Waiting && !self.approvals.waiting() => {
+                "post_tool"
+                    if self.native == Some(Status::Waiting) && !self.approvals.waiting() =>
+                {
                     "running"
                 }
                 _ => return false,
@@ -187,6 +203,10 @@ impl Activity {
         }
         if event != "end" {
             match event {
+                "subagent" => {
+                    self.subagent_asked = true;
+                    return true;
+                }
                 "pre_tool" => self.approvals.start(detail),
                 "approval" => {
                     let (key, preview) = detail.split_once(';').unwrap_or((detail, ""));
@@ -199,7 +219,7 @@ impl Activity {
                 }
                 "post_tool" => {
                     self.approvals.finish(detail);
-                    if self.status != Status::Waiting {
+                    if self.native != Some(Status::Waiting) {
                         return false;
                     }
                 }
@@ -217,7 +237,7 @@ impl Activity {
                 self.reply_preview = self.approvals.preview().map(|text| (Status::Waiting, text));
                 return true;
             }
-            if event == "pre_tool" && self.status == Status::Waiting {
+            if event == "pre_tool" && self.native == Some(Status::Waiting) {
                 return false;
             }
             return self.native_event("claude", "running", id);
@@ -386,6 +406,7 @@ impl Activity {
         let next = match event {
             "start" => {
                 self.native = None;
+                self.covered = None;
                 self.submitted = false;
                 self.approval_cleared = false;
                 self.saw_busy = false;
@@ -408,6 +429,7 @@ impl Activity {
             "clear" if spec.source == Source::Signed => Status::Idle,
             "clear" if spec.clear == Clear::Reset => {
                 self.native = None;
+                self.covered = None;
                 self.submitted = false;
                 self.saw_busy = false;
                 self.status = Status::Idle;
@@ -428,11 +450,14 @@ impl Activity {
             _ => return false,
         };
         self.approval_cleared = false;
+        if self.native != Some(next) {
+            self.dialog_shown = false;
+        }
         self.native = Some(next);
         self.status = next;
         self.saw_busy = false;
         match next {
-            Status::Running if spec.turn == Turn::IdleCompletes => self.submitted = true,
+            Status::Running => self.submitted = true,
             Status::Done | Status::Failed | Status::Idle => self.submitted = false,
             _ => {}
         }
@@ -566,31 +591,22 @@ impl Activity {
             self.reply_preview = None;
             self.approval_cleared = false;
             self.native = None;
+            self.covered = None;
             self.status = Status::Idle;
             self.saw_busy = false;
             self.submitted = false;
         } else if bytes == b"\x1b" && old == Status::Waiting {
             // agy may clear progress before sending its idle event.
             self.submitted = false;
-        } else if bytes == b"\r"
-            && self
-                .agent
-                .is_some_and(|a| a.adapter().status.submit == crate::ai::status::Submit::Event)
-        {
-            // An empty prompt or a local command starts no turn, so keep the status. Hooks
-            // report a real submit. Without them, or when one never arrives, the footer does.
-            self.native = None;
+        } else if bytes == b"\r" {
+            // An empty prompt or a local command starts no turn, so keep the status. Native
+            // events report a real submit. Without them, or when one is lost, the footer does.
+            self.entered = self.native.take().is_some();
             if self.session_id.is_none() {
                 self.reply_preview = None;
                 self.approval_cleared = false;
                 self.submitted = true;
             }
-        } else if bytes == b"\r" {
-            self.reply_preview = None;
-            self.approval_cleared = false;
-            self.native = None;
-            self.submitted = true;
-            self.status = Status::Running;
         } else if matches!(old, Status::Done | Status::Failed) && !bytes.starts_with(b"\x1b") {
             // Keep old error text in the scrollback from overriding a new draft.
             self.native = self.native.map(|_| Status::Idle);
@@ -604,6 +620,34 @@ impl Activity {
     }
 
     pub fn status(&mut self, grid: &Grid<Cell>) -> Status {
+        if self.agent == Some(Agent::Claude) {
+            match self.native {
+                // No hook reports the answer to a dialog, and the approved tool can run for long.
+                Some(Status::Waiting) if !super::adapters::claude_continuing(grid) => {
+                    self.dialog_shown = true;
+                    self.status = Status::Waiting;
+                }
+                Some(Status::Waiting) if self.dialog_shown => self.status = Status::Running,
+                Some(native) if native != Status::Done => self.status = native,
+                _ => {}
+            }
+        }
+        if self.subagent_asked && super::adapters::claude_dialog(grid) {
+            // The footer can report the dialog before the hook does.
+            let before = match self.status {
+                Status::Waiting if self.submitted => Status::Running,
+                Status::Waiting => Status::Idle,
+                status => status,
+            };
+            self.covered.get_or_insert(before);
+            self.status = Status::Waiting;
+            return self.status;
+        }
+        if let Some(status) = self.covered.take()
+            && self.native.is_none()
+        {
+            self.status = status;
+        }
         if self.check_stop() {
             // Keep the signed completion and preview pending until Claude stops.
             self.status = if super::adapters::claude_continuing(grid) {
@@ -618,10 +662,13 @@ impl Activity {
             // The old prompt can remain visible after Enter until the next frame.
             if self.footer != footer {
                 self.footer = footer;
-                if let Some(signal) = footer {
+                if let Some(signal) = footer
+                    && !(self.entered && matches!(signal, Status::Failed | Status::Done))
+                {
                     self.signal(signal);
                 }
             }
+            self.entered = false;
         }
         self.status
     }
@@ -731,17 +778,15 @@ mod tests {
                         assert_eq!(activity.current(), Status::Idle);
                     }
                     activity.input(b"\r");
-                    // Claude reports a submit itself. Enter alone starts no turn.
-                    let entered =
-                        if foreground.adapter().status.submit == crate::ai::status::Submit::Event {
-                            Status::Idle
-                        } else {
-                            Status::Running
-                        };
                     if source != foreground {
                         activity.event(&Event::Title(format!("⠙ {label}")));
                         activity.event(&Event::Title(label.into()));
-                        assert_eq!(activity.current(), entered, "{label} -> {foreground:?}");
+                        // Enter alone starts no turn.
+                        assert_eq!(
+                            activity.current(),
+                            Status::Idle,
+                            "{label} -> {foreground:?}"
+                        );
                     }
                     activity.event(&Event::Title("⠋ Working".into()));
                     if source != foreground {
@@ -936,6 +981,8 @@ mod tests {
             assert_eq!(a.current(), Status::Failed);
             a.input(b"\r");
             assert!(!a.native_event(agent, "idle", ""));
+            assert_eq!(a.current(), Status::Failed);
+            a.native_event(agent, "running", "");
             assert_eq!(a.current(), Status::Running);
         }
     }
@@ -1002,6 +1049,170 @@ mod tests {
         assert_eq!(a.status(&prompt), Status::Done);
         a.input(b"\r");
         assert_eq!(a.status(&prompt), Status::Done);
+    }
+
+    #[test]
+    fn an_empty_enter_starts_no_turn_in_any_client() {
+        let prompt = screen(&["› Ask anything", "? for shortcuts"]);
+        for agent in [Agent::Codex, Agent::Pi, Agent::Antigravity] {
+            let id = uuid::Uuid::from_u128(5).to_string();
+            let name = agent.command();
+            let mut a = Activity::default();
+            a.foreground(Some(agent));
+            a.native_event(name, "idle", &id);
+            a.status(&prompt);
+            a.input(b"\r");
+            a.native_event(name, "idle", &id);
+            assert_eq!(a.status(&prompt), Status::Idle, "{agent:?}");
+            a.native_event(name, "running", &id);
+            a.native_event(name, "done", &id);
+            a.input(b"\r");
+            assert_eq!(a.status(&prompt), Status::Done, "{agent:?}");
+        }
+    }
+
+    #[test]
+    fn enter_does_not_report_old_text_above_the_prompt() {
+        let id = uuid::Uuid::from_u128(5).to_string();
+        for line in ["■ Conversation interrupted", "─ Worked for 3s"] {
+            let prompt = screen(&[line, "› Ask anything", "? for shortcuts"]);
+            let busy = screen(&["• Working (esc to interrupt)", "› Ask anything"]);
+            let mut a = Activity::default();
+            a.foreground(Some(Agent::Codex));
+            a.native_event("codex", "running", &id);
+            a.native_event("codex", "idle", &id);
+            assert_eq!(a.status(&prompt), Status::Idle);
+            a.input(b"\r");
+            assert_eq!(a.status(&prompt), Status::Idle, "{line}");
+            assert_eq!(a.status(&prompt), Status::Idle, "{line}");
+            // The footer still reports a turn whose native event was lost, and its result.
+            assert_eq!(a.status(&busy), Status::Running);
+            assert_ne!(a.status(&prompt), Status::Running);
+        }
+    }
+
+    const APPROVAL: [&str; 6] = [
+        "──────────",
+        "Bash command",
+        "Do you want to proceed?",
+        "❯ 1. Yes",
+        "  2. No",
+        "tab to amend · esc to cancel",
+    ];
+
+    #[test]
+    fn claude_runs_again_as_soon_as_an_approval_is_answered() {
+        let id = uuid::Uuid::from_u128(5).to_string();
+        let busy = screen(&[
+            "──────────",
+            "❯ ",
+            "──────────",
+            "manual mode on · esc to interrupt",
+        ]);
+        let mut a = Activity::default();
+        a.foreground(Some(Agent::Claude));
+        a.bind_foreground(Some(Agent::Claude), Some(42));
+        a.signed_event(Agent::Claude, "running", &id);
+        a.status(&busy);
+        for call in ["a", "b"] {
+            a.claude_update(42, "pre_tool", &format!("{id};{call};{call}"));
+            a.claude_update(42, "approval", &format!("{id};{call}"));
+        }
+        // The hook can report before Claude draws the dialog.
+        assert_eq!(a.status(&busy), Status::Waiting);
+        assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
+        assert_eq!(a.status(&busy), Status::Running);
+        // The next queued dialog waits again.
+        assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
+        assert_eq!(a.status(&busy), Status::Running);
+        a.claude_update(42, "post_tool", &format!("{id};a"));
+        a.claude_update(42, "post_tool", &format!("{id};b"));
+        assert_eq!(
+            (a.status(&busy), a.native),
+            (Status::Running, Some(Status::Running))
+        );
+        a.claude_update(42, "approval", &format!("{id};c"));
+        assert_eq!(a.status(&busy), Status::Waiting);
+    }
+
+    #[test]
+    fn claude_subagent_approval_waits_while_its_dialog_is_visible() {
+        let id = uuid::Uuid::from_u128(5).to_string();
+        let idle = screen(&[
+            "──────────",
+            "❯ 1. my draft",
+            "──────────",
+            "? for shortcuts",
+        ]);
+        for signed in [true, false] {
+            for event in ["running", "done"] {
+                let mut a = Activity::default();
+                a.foreground(Some(Agent::Claude));
+                a.bind_foreground(Some(Agent::Claude), Some(42));
+                a.signed_event(Agent::Claude, "running", &id);
+                a.signed_event(Agent::Claude, event, &id);
+                let before = a.status(&idle);
+                assert_eq!(a.status(&screen(&APPROVAL)), before);
+                if signed {
+                    a.claude_update(42, "subagent", &id);
+                } else {
+                    a.unsigned_event("claude", "subagent", &id);
+                }
+                assert_eq!(a.status(&idle), before);
+                assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
+                assert!(!a.completed(Agent::Claude, a.thread().unwrap()));
+                assert_eq!(a.status(&idle), before);
+            }
+        }
+    }
+
+    #[test]
+    fn claude_subagent_approval_ends_with_its_dialog() {
+        let id = uuid::Uuid::from_u128(5).to_string();
+        let idle = screen(&["──────────", "❯ ", "──────────", "? for shortcuts"]);
+        let mut a = Activity::default();
+        a.foreground(Some(Agent::Claude));
+        a.bind_foreground(Some(Agent::Claude), Some(42));
+        a.signed_event(Agent::Claude, "running", &id);
+        a.signed_event(Agent::Claude, "done", &id);
+        assert_eq!(a.status(&idle), Status::Done);
+        // Two agents ask at once. Claude can redraw between or during their dialogs.
+        a.claude_update(42, "subagent", &id);
+        a.claude_update(42, "subagent", &id);
+        for _ in 0..4 {
+            assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
+            assert_eq!(a.status(&idle), Status::Done);
+        }
+        // A menu that lists numbered options is no approval.
+        let menu = screen(&["Select model", "❯ 1. Default", "  2. Opus", "esc to exit"]);
+        assert_eq!(a.status(&menu), Status::Done);
+        // A local command such as /usage leaves only the footer to report.
+        a.input(b"/usage");
+        a.input(b"\r");
+        let before = a.status(&idle);
+        a.claude_update(42, "subagent", &id);
+        assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
+        a.input(b"1");
+        assert_eq!(a.status(&idle), before);
+        // Claude can draw the dialog before the hook reports.
+        let mut a = Activity::default();
+        a.foreground(Some(Agent::Claude));
+        a.bind_foreground(Some(Agent::Claude), Some(42));
+        a.signed_event(Agent::Claude, "running", &id);
+        a.signed_event(Agent::Claude, "done", &id);
+        a.input(b"/usage");
+        a.input(b"\r");
+        a.status(&idle);
+        assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
+        a.claude_update(42, "subagent", &id);
+        assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
+        a.input(b"1");
+        assert_eq!(a.status(&idle), Status::Idle);
+        // Interrupting the turn under the dialog must not bring it back.
+        a.signed_event(Agent::Claude, "running", &id);
+        assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
+        a.input(b"\x03");
+        assert_eq!(a.status(&idle), Status::Idle);
     }
 
     #[test]
@@ -1285,8 +1496,8 @@ mod tests {
             a.foreground(Some(Agent::Antigravity));
             assert_eq!(a.status(&idle), Status::Idle);
             for _ in 0..2 {
-                assert!(a.input(b"\r"));
-                assert_eq!(a.status(&idle), Status::Running);
+                a.input(b"\r");
+                assert_ne!(a.status(&idle), Status::Running);
                 assert_eq!(a.status(&busy), Status::Running);
                 assert_eq!(a.status(&idle), Status::Done);
                 assert_eq!(a.status(&idle), Status::Done);
@@ -1329,8 +1540,8 @@ mod tests {
         assert_eq!(a.status(&busy), Status::Idle);
         a.foreground(Some(Agent::Codex));
         assert_eq!(a.status(&prompt), Status::Idle);
-        assert!(a.input(b"\r"));
-        assert_eq!(a.status(&prompt), Status::Running);
+        a.input(b"\r");
+        assert_eq!(a.status(&prompt), Status::Idle);
         assert_eq!(a.status(&busy), Status::Running);
         assert_eq!(a.status(&screen(&["Enter to confirm"])), Status::Waiting);
         assert!(a.input(b"\r"));

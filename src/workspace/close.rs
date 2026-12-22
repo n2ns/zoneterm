@@ -19,7 +19,7 @@ impl Workspace {
         self.pointer.pressed.clear();
     }
 
-    fn save_window_state(&self, win: &Window, cx: &Context<Self>) {
+    pub(crate) fn save_window_state(&self, win: &Window, cx: &Context<Self>) {
         self.save_layout();
         crate::placement::save(win, cx, &self.storage);
     }

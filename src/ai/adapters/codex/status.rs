@@ -9,7 +9,6 @@ pub(crate) const STATUS: StatusSpec = StatusSpec {
     turn: Turn::ExplicitDone,
     clear: Clear::DismissApproval,
     ids: crate::ai::status::Ids::Turn,
-    submit: crate::ai::status::Submit::Enter,
 };
 
 pub(crate) fn native_status(payload: &[u8]) -> Option<&'static str> {

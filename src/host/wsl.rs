@@ -9,11 +9,17 @@ pub(crate) fn list_directory<'a>(
     directory: &str,
     include_files: bool,
 ) -> &'a mut Command {
-    // A trailing slash requires a directory. With -xtype d, find includes symlinks to
-    // directories without following them recursively.
+    // With -xtype d, find includes symlinks to directories without following them recursively.
+    // Its status also covers single entries it cannot examine, such as the page file in
+    // /mnt/c, so only a folder that cannot be opened is an error.
+    command.args([
+        "/bin/sh",
+        "-c",
+        r#"cd -- "$1" && [ -r . ] || exit 1; shift; /usr/bin/find . "$@"; exit 0"#,
+        "sh",
+        directory,
+    ]);
     command
-        .arg("/usr/bin/find")
-        .arg(directory)
         .args(["-mindepth", "1", "-maxdepth", "1"])
         .args(["-xtype", "d", "-printf", r"d%f\0"]);
     if include_files {

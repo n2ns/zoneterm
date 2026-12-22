@@ -7,9 +7,11 @@ use super::{
 use crate::{session::InputTarget, ui::drop_files::paths};
 use alacritty_terminal::term::TermMode;
 use gpui::{AppContext, Context, Pixels, Point, SharedString, Task, Window};
+use unicode_width::UnicodeWidthStr;
 
-fn widest_line(lengths: impl Iterator<Item = usize>) -> Option<usize> {
-    lengths.enumerate().max_by_key(|(_, n)| *n).map(|(i, _)| i)
+fn widest_line<'a>(lines: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let widths = lines.map(UnicodeWidthStr::width).enumerate();
+    widths.max_by_key(|(_, n)| *n).map(|(i, _)| i)
 }
 
 pub(crate) struct FilePreview {
@@ -49,8 +51,8 @@ impl Workspace {
         let read = cx.background_spawn(async move {
             let content = preview_content::load(&query, &host, &source);
             let widest = match &content {
-                Content::Text(lines) => widest_line(lines.iter().map(String::len)),
-                Content::Styled(lines) => widest_line(lines.iter().map(|line| line.text.len())),
+                Content::Text(lines) => widest_line(lines.iter().map(String::as_str)),
+                Content::Styled(lines) => widest_line(lines.iter().map(|line| line.text.as_ref())),
                 _ => None,
             };
             (content, widest)
@@ -144,4 +146,11 @@ impl Workspace {
             );
         }
     }
+}
+
+#[test]
+fn the_widest_line_is_measured_by_columns() {
+    // More bytes, but fewer columns.
+    let lines = ["\u{4e2d}\u{6587}\u{5b57}", "eight ch"];
+    assert_eq!(widest_line(lines.into_iter()), Some(1));
 }

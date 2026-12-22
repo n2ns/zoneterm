@@ -30,7 +30,7 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
 
 | File | Windows dependency |
 | --- | --- |
-| `src/notifications.rs`, `src/desktop/*/notifications.rs` | Tray balloon notifications and their click callback (`NIN_BALLOONUSERCLICK`). macOS posts through GPUI to Notification Center, and each tag names the window and the session to open |
+| `src/notifications.rs`, `src/desktop/*/notifications.rs` | Tray balloon notifications and their click callback (`NIN_BALLOONUSERCLICK`). macOS posts through GPUI to Notification Center, and each tag names the run, the window and the session to open |
 | `src/placement.rs`, `src/desktop/windows/placement.rs`, `src/main.rs` | Restore bounds and monitor placement through the native window handle |
 | `src/workspace/input.rs`, `src/desktop/windows/ime.rs` | IME composition cancel and the Ctrl+Tab modifier hook |
 | `src/platform/windows/clipboard.rs`, `src/platform/macos/clipboard.rs` | `CF_UNICODETEXT` read for OSC 52, or the general `NSPasteboard` on macOS |
@@ -40,7 +40,7 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
 | `src/workspace/sync.rs`, `src/platform/windows/watch.rs` | Shared settings sync between instances through directory change notifications. It is already compiled only on Windows |
 | `src/settings/fonts.rs` | Windows uses Consolas for terminals, Cascadia Mono for previews, Segoe UI and Microsoft YaHei UI. macOS uses SF Mono Terminal (falling back to SF Mono, then Menlo), Menlo for previews, the system UI font and PingFang SC. Without the `font-kit` feature of `gpui_platform`, which `Cargo.toml` enables on macOS, GPUI draws no text there |
 | `src/shortcuts.rs` | Default bindings use Ctrl. On macOS they use Cmd and leave Ctrl to the shell. Cmd+Q, Cmd+H and Cmd+M stay with the application menu |
-| `src/ui/titlebar.rs`, `src/ui/app_menu.rs`, `src/desktop/macos.rs` | Windows draws its menus and caption buttons in the title bar. macOS puts the menus in the system menu bar and leaves room for the window buttons. Menu items show their shortcuts through key bindings in a context no element has, so the workspace key handler still receives every key. AppKit's own Enter Full Screen item is turned off |
+| `src/ui/titlebar.rs`, `src/ui/app_menu.rs`, `src/desktop/macos.rs` | Windows draws its menus and caption buttons in the title bar. macOS puts the menus in the system menu bar and leaves room for the window buttons. Menu items show their shortcuts through key bindings in a context no element has, so the workspace key handler still receives every key. AppKit's own Enter Full Screen item is turned off. Quit in the Dock menu and logging out end the application without running a menu command, so N2N adds `applicationShouldTerminate:` to GPUI's delegate and asks before it ends a working AI client |
 | `src/workspace/chrome.rs` | Full screen on Windows hides the title bar and sidebar until the pointer reaches an edge. On macOS they stay, because the system slides its menu bar over the top edge |
 | `app.rc`, `assets/n2n-terminal.ico` | Windows icon and resources. On macOS, `macos/bundle.sh` builds the `.app` from `macos/Info.plist` and `assets/n2n-terminal.icns` |
 

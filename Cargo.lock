@@ -3361,6 +3361,7 @@ dependencies = [
  "subtle",
  "syntect",
  "two-face",
+ "unicode-width",
  "url",
  "uuid",
  "windows-sys 0.101.0",

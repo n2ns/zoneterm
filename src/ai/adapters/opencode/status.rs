@@ -10,7 +10,6 @@ pub(crate) const STATUS: StatusSpec = StatusSpec {
     turn: Turn::ExplicitDone,
     clear: Clear::Reset,
     ids: crate::ai::status::Ids::Turn,
-    submit: crate::ai::status::Submit::Enter,
 };
 
 pub(crate) fn display_title<'a>(title: &'a str, _: &str) -> &'a str {

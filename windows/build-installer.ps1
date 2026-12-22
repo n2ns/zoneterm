@@ -9,7 +9,10 @@ $compiler = @(
 if (!$compiler) { throw 'Inno Setup 6 is required. Install it or put ISCC.exe on PATH.' }
 
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+$encoding = [Console]::OutputEncoding
 try {
+    # Cargo prints UTF-8, and Windows PowerShell decodes it with the console code page.
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     $json = & cargo.exe metadata --locked --no-deps --format-version 1
     if ($LASTEXITCODE -ne 0) { throw 'Cargo metadata failed.' }
     $metadata = $json | ConvertFrom-Json
@@ -44,5 +47,6 @@ try {
     if (!$installer.Length) { throw 'The installer is empty.' }
     $installer.FullName
 } finally {
+    [Console]::OutputEncoding = $encoding
     Pop-Location
 }
