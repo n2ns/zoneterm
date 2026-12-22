@@ -199,7 +199,11 @@ Missing clients, invalid or duplicate references and unverified records fall bac
 
 ## Icons and licenses
 
-The OpenAI, Claude, and Antigravity logos come from [LobeHub Icons](https://github.com/lobehub/lobe-icons), package `@lobehub/icons-static-svg` version 1.107.0. See [LICENSE-lobe-icons](assets/LICENSE-lobe-icons). Pi uses its [official three-color logo](https://pi.dev/logo-auto.svg). The executable embeds the Windows application icon and session icons.
+N2N Terminal is licensed under the [Apache License 2.0](LICENSE). The code and binaries in `vendor/` keep their own licenses.
+
+The OpenAI, Claude, and Antigravity logos come from [LobeHub Icons](https://github.com/lobehub/lobe-icons), package `@lobehub/icons-static-svg` version 1.107.0. See [LICENSE-lobe-icons](assets/LICENSE-lobe-icons). Pi uses its [official three-color logo](https://pi.dev/logo-auto.svg). OpenCode uses the transparent logos from its [brand page](https://opencode.ai/brand). The executable embeds the Windows application icon and session icons.
+
+Product names and logos are trademarks of their respective owners. N2N Terminal is not affiliated with, endorsed by or sponsored by them.
 
 ## Local development
 

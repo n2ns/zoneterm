@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::{fs, sync::OnceLock};
 
 const EXPECTED: &str = "expected-panes.json";
-const DIRECTORY: &str = "/home/user/_projects";
 
 // Some clients put spaces around the requested dash. Never match the prompt itself.
 fn has_reply(text: &str, word: &str, nonce: u32) -> bool {
@@ -276,11 +275,11 @@ impl Phase {
             .update(cx, |app, win, cx| {
                 assert!(app.settings.restore_ai);
                 assert_eq!(app.tabs.len(), count);
-                assert_eq!(app.project_root(), Some(DIRECTORY));
+                assert_eq!(app.project_root(), Some(PROJECTS.as_str()));
                 assert!(app.panes.layout().mode() == layout_for(clients));
                 for (index, id) in app.panes.visible().iter().enumerate() {
                     let tab = app.tabs.get(*id).unwrap();
-                    assert_eq!(tab.cwd, DIRECTORY);
+                    assert_eq!(tab.cwd, *PROJECTS);
                     assert!(!tab.exited);
                     let text = screen(tab);
                     assert!(tab.thread.as_ref() == Some(&expected.panes[index].1));
@@ -340,7 +339,7 @@ impl Phase {
                 .update(cx, |app, _, cx| {
                     assert_eq!(app.tabs.iter().filter(|t| t.idle.sleeping).count(), 3);
                     app.settings.restore_ai = false;
-                    app.restore_history(DIRECTORY.into(), Agent::Claude, claude.clone(), cx);
+                    app.restore_history(PROJECTS.clone(), Agent::Claude, claude.clone(), cx);
                     assert_eq!(app.tabs.len(), count);
                 })
                 .unwrap();
@@ -368,7 +367,7 @@ async fn verify_opencode_history(
             app.settings.restore_ai = false;
             let id = app.tabs[0].id;
             app.close_now(id, cx);
-            app.restore_history(DIRECTORY.into(), agent, thread.clone(), cx);
+            app.restore_history(PROJECTS.clone(), agent, thread.clone(), cx);
             assert!(app.active_session().is_none());
         })
         .unwrap();
@@ -381,7 +380,7 @@ async fn verify_opencode_history(
     let missing = crate::SessionId::parse(agent, "ses_000000000000MissingSession").unwrap();
     handle
         .update(cx, |app, _, cx| {
-            app.restore_history(DIRECTORY.into(), agent, missing, cx);
+            app.restore_history(PROJECTS.clone(), agent, missing, cx);
             assert!(app.active_session().is_none());
         })
         .unwrap();

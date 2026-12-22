@@ -130,8 +130,8 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, cx| {
             app.settings.auto_allow.insert("pi".into(), false);
-            assert_eq!(app.project_root(), Some("/home/user"));
-            app.launch_at("/home/user/_projects".into(), None, Some(Agent::Pi), cx);
+            assert_eq!(app.project_root(), Some(HOME.as_str()));
+            app.launch_at(PROJECTS.clone(), None, Some(Agent::Pi), cx);
         })
         .unwrap();
     until(handle, cx, "Pi startup", |app| {
@@ -190,8 +190,8 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
                 .iter()
                 .find(|h| h.id == thread)
                 .unwrap();
-            assert_eq!(item.project_root(), "/home/user");
-            assert_eq!(item.directory, "/home/user/_projects");
+            assert_eq!(item.project_root(), *HOME);
+            assert_eq!(item.directory, *PROJECTS);
             eprintln!("Pi completed in a child directory");
             assert!(app.test_idle(2).is_none());
             app.settings.hibernate = true;
@@ -245,7 +245,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
             "/bin/sh",
             "-c",
             r#"
-resume=$(printf 'n2n-terminal\n--restore-agent\npi\n/home/user/_projects\n--session\n%s' "$1")
+resume=$(printf 'n2n-terminal\n--restore-agent\npi\n%s/_projects\n--session\n%s' "$HOME" "$1")
 for shell in /proc/[0-9]*; do
     case $(cat "$shell/comm" 2>/dev/null) in sh|dash|bash) ;; *) continue ;; esac
     [ "$(tr '\0' '\n' < "$shell/cmdline" 2>/dev/null | tail -n 6)" = "$resume" ] || continue
@@ -333,7 +333,7 @@ exit 2
             assert!(app.restore_layout(snapshot, cx));
             assert_eq!((app.tabs.len(), app.panes.len()), (count, layout));
             assert_eq!(app.project_roots().count(), 2);
-            assert_eq!(app.project_root(), Some("/home/user"));
+            assert_eq!(app.project_root(), Some(HOME.as_str()));
             assert!(app.tabs.iter().all(|t| t.agent.is_none()));
             // Confirm twice before the PTY worker can report the new identity.
             let directory = app
@@ -358,8 +358,8 @@ exit 2
         .unwrap();
     until(handle, cx, "duplicate history request", |app| {
         app.current().unwrap().thread.as_ref() == Some(&thread)
-            && app.project_root() == Some("/home/user")
-            && app.current().unwrap().cwd == "/home/user/_projects"
+            && app.project_root() == Some(HOME.as_str())
+            && app.current().unwrap().cwd == *PROJECTS
     })
     .await;
     handle

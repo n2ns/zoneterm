@@ -89,7 +89,7 @@ Rustfmt may skip modules declared by the adapter registry macro. From PowerShell
 
 ## Choose a Windows integration test
 
-Run only the relevant ignored test, serially. The current fixtures use `Ubuntu_26`. The window and Codex tests expect `/home/user/_projects` in that distribution. Check prerequisites before running. Avoid a blanket `--ignored` run because it includes real AI sessions.
+Run only the relevant ignored test, serially. The current fixtures use `Ubuntu_26`. The window and Codex tests expect a `_projects` directory in the home directory of that distribution. Check prerequisites before running. Avoid a blanket `--ignored` run because it includes real AI sessions.
 
 - **Process cleanup** covers busy shells, shutdown during startup and process-wide handle counts.
   ```powershell

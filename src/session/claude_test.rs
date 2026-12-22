@@ -57,7 +57,10 @@ fn exit(session: &Session) {
 // A directory the user already trusts in Claude and Codex, so no trust dialog appears.
 pub(super) fn trusted_directory() -> String {
     #[cfg(windows)]
-    return "/home/user/_projects".into();
+    return format!(
+        "{}/_projects",
+        crate::host::start_directory(crate::host::TEST_HOST, None).unwrap()
+    );
     #[cfg(not(windows))]
     return std::env::home_dir()
         .unwrap()

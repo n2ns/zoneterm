@@ -2,6 +2,7 @@
 name = "n2n-server"
 version = "0.1.0"
 edition = "2024"
+license = "Apache-2.0"
 publish = false
 description = "Helper commands and file and process checks for N2N Terminal, inside a WSL distribution or on a Mac"
 

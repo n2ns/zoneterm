@@ -2,6 +2,7 @@
 name = "n2n-terminal"
 version = "0.2.0"
 edition = "2024"
+license = "Apache-2.0"
 publish = false
 
 # n2n-server runs inside WSL and on the Mac. build.rs builds it for the host and N2N embeds it.

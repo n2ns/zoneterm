@@ -14,7 +14,7 @@ const HOST: &str = "Ubuntu_26";
 const HOST: &str = n2n_terminal::host::LOCAL;
 static HOME: LazyLock<String> = LazyLock::new(|| {
     if cfg!(windows) {
-        "/home/user".into()
+        n2n_terminal::host::start_directory(HOST, None).unwrap()
     } else {
         std::env::var("HOME").unwrap()
     }
