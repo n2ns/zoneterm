@@ -417,14 +417,33 @@ fn home_keeps_pins_and_shell_directory_without_duplicate_recent_rows() {
     assert_eq!(home_dirs(&full, "B", &recent), ["1", "2", "3", "4", "5"]);
 }
 
+/// A directory for one test, removed even when the test fails.
+#[cfg(test)]
+struct TestDir(PathBuf);
+
+#[cfg(test)]
+impl TestDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("n2n-{name}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 // Windows can open a file with no sharing, which makes it unreadable to others.
 #[cfg(windows)]
 #[test]
 fn only_missing_files_can_be_initialized() {
     use std::os::windows::fs::OpenOptionsExt;
-    let dir = std::env::temp_dir().join(format!("n2n-config-test-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("recent.json");
+    let dir = TestDir::new("config-test");
+    let path = dir.0.join("recent.json");
     assert_eq!(read_file::<History>(&path).unwrap(), History::new());
     write_file(&path, br#"{"Debian":["/keep"]}"#).unwrap();
     assert_eq!(read_file::<History>(&path).unwrap()["Debian"], ["/keep"]);
@@ -437,7 +456,7 @@ fn only_missing_files_can_be_initialized() {
     assert!(write_file(&path, b"{}").is_err());
     drop(lock);
     assert_eq!(
-        fs::read_dir(&dir).unwrap().count(),
+        fs::read_dir(&dir.0).unwrap().count(),
         1,
         "temporary file left behind"
     );
@@ -451,16 +470,14 @@ fn only_missing_files_can_be_initialized() {
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert_eq!(fs::read(&path).unwrap(), bytes.as_bytes());
     }
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[cfg(windows)]
 #[test]
 fn settings_that_could_not_be_read_are_never_overwritten() {
     use std::os::windows::fs::OpenOptionsExt;
-    let dir = std::env::temp_dir().join(format!("n2n-settings-test-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(SETTINGS);
+    let dir = TestDir::new("settings-test");
+    let path = dir.0.join(SETTINGS);
     let saved = Settings {
         theme: Theme::Light,
         ..Default::default()
@@ -482,14 +499,12 @@ fn settings_that_could_not_be_read_are_never_overwritten() {
     );
     assert!(loaded.save_to(&path, &saved).is_err());
     assert_eq!(Settings::load_from(&path), saved);
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn concurrent_updates_keep_every_change() {
-    let dir = std::env::temp_dir().join(format!("n2n-update-test-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("recent.json");
+    let dir = TestDir::new("update-test");
+    let path = dir.0.join("recent.json");
     std::thread::scope(|scope| {
         for host in ["Debian", "Ubuntu"] {
             let path = &path;
@@ -506,7 +521,6 @@ fn concurrent_updates_keep_every_change() {
     });
     let history: History = read_file(&path).unwrap();
     assert_eq!(history.len(), 2, "{history:?}");
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

@@ -1,6 +1,5 @@
 //! Two separate application processes. Only the first sends model prompts.
 use super::*;
-use std::path::PathBuf;
 use std::{fs, sync::OnceLock};
 
 const EXPECTED: &str = "expected-panes.json";
@@ -129,6 +128,11 @@ impl Phase {
             dir
         })
         .clone()
+    }
+
+    /// Whether `dir` waits for the second process.
+    pub(crate) fn keeps(self, dir: &Path) -> bool {
+        self == Self::Save && dir.join(EXPECTED).is_file()
     }
 
     pub(crate) async fn run(self, handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients) {

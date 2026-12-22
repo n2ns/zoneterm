@@ -106,7 +106,7 @@ Run only the relevant ignored test, serially. The current fixtures use `Ubuntu_2
 
 When live Pi recovery and Codex handoff are in scope, set `N2N_TEST_LIVE=1` only for the window test process. This selects a different path in `src/workspace/window_test/live.rs`. It spends Pi quota on one prompt, tests hibernation and recovery, and leaves a Codex draft unsent. Run the ordinary window test separately if its coverage is needed.
 
-For a four-pane restart, run the same window test in two separate processes. Set `N2N_TEST_RESTART_DIR` to a fresh, nonexistent direct child of the Windows temporary directory named `n2n-restart-terminal-test`. Use `N2N_TEST_LIVE=restart-save` to send one short message per client and save the layout. After the process exits, use `N2N_TEST_LIVE=restart-load` with the same directory. This verifies pane identities, saved replies and isolated input without submitting another message. Keep these variables local to test commands.
+For a four-pane restart, run the same window test in two separate processes. Set `N2N_TEST_RESTART_DIR` to a fresh, nonexistent direct child of the Windows temporary directory named `n2n-restart-terminal-test`. Use `N2N_TEST_LIVE=restart-save` to send one short message per client and save the layout. After the process exits, use `N2N_TEST_LIVE=restart-load` with the same directory. This verifies pane identities, saved replies and isolated input without submitting another message, then removes the directory. Remove it yourself if the second process never runs. Keep these variables local to test commands.
 
 ## Verify the requested behavior in the running app
 

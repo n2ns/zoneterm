@@ -54,6 +54,7 @@ pub(super) async fn wait_for_preview<T>(
 // the preview has loaded and the path has appeared on the command line.
 pub(super) async fn drop_image(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
     let path = std::env::temp_dir().join(format!("n2n drop-{} 中文.png", std::process::id()));
+    remove_at_exit(&path);
     image::RgbImage::from_pixel(32, 16, image::Rgb([90, 165, 241]))
         .save(&path)
         .unwrap();
@@ -150,5 +151,4 @@ pub(super) async fn drop_image(handle: WindowHandle<Workspace>, cx: &mut gpui::A
         app.overlays.preview.is_none() && preview.upgrade().is_none()
     })
     .await;
-    std::fs::remove_file(path).unwrap();
 }

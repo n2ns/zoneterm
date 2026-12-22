@@ -4,7 +4,8 @@ use gpui::{
     AnyWindowHandle, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     PlatformInput, point,
 };
-use std::sync::LazyLock;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 // The test runs WSL shells on Windows and local shells on macOS.
@@ -91,11 +92,44 @@ pub(crate) fn isolate_extensions() -> bool {
     live_enabled() && restart_mode().is_none()
 }
 
-pub(crate) fn test_config_dir() -> Option<std::path::PathBuf> {
-    if let Some((phase, _)) = restart_mode() {
-        return Some(phase.directory());
+pub(crate) fn test_config_dir() -> Option<PathBuf> {
+    let dir = match restart_mode() {
+        Some((phase, _)) => phase.directory(),
+        None if live_enabled() => {
+            std::env::temp_dir().join(format!("n2n-check-{}", std::process::id()))
+        }
+        None => return None,
+    };
+    remove_at_exit(&dir);
+    Some(dir)
+}
+
+static TEMPORARY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Remove `path` when the run ends, whether it passes or fails.
+fn remove_at_exit(path: &Path) {
+    let mut paths = TEMPORARY.lock().unwrap();
+    if !paths.iter().any(|p| p == path) {
+        paths.push(path.to_owned());
     }
-    live_enabled().then(|| std::env::temp_dir().join(format!("n2n-check-{}", std::process::id())))
+}
+
+fn remove_temporary() {
+    for path in std::mem::take(&mut *TEMPORARY.lock().unwrap()) {
+        if restart_mode().is_some_and(|(phase, _)| phase.keeps(&path)) {
+            continue;
+        }
+        let removed = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if let Err(error) = removed
+            && path.exists()
+        {
+            eprintln!("Could not remove {}: {error}", path.display());
+        }
+    }
 }
 
 // Windows adjusts nonclient borders across displays.
@@ -163,16 +197,16 @@ fn wsl_window_switch_and_render() {
 /// Runs the window test. macOS opens windows only on the main thread, where libtest never
 /// runs a test, so the `window-test` build calls this from `main`.
 pub(crate) fn run() {
-    // A panic cannot unwind through AppKit. Preserve diagnostics and report a
-    // failed child to the suite without opening the macOS crash reporter.
-    #[cfg(all(target_os = "macos", feature = "window-test"))]
-    {
-        let report = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            report(info);
-            std::process::exit(101);
-        }));
-    }
+    // A panic can abort the process, so nothing after it would clean up.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        report(info);
+        remove_temporary();
+        // A panic cannot unwind through AppKit. Preserve diagnostics and report a
+        // failed child to the suite without opening the macOS crash reporter.
+        #[cfg(all(target_os = "macos", feature = "window-test"))]
+        std::process::exit(101);
+    }));
     cases::check_mode();
     let case = if live_enabled() {
         None
@@ -194,6 +228,7 @@ pub(crate) fn run() {
                         || FINISHED.load(std::sync::atomic::Ordering::Relaxed),
                     "the window closed before the test finished"
                 );
+                remove_temporary();
                 async {}
             })
             .detach();
