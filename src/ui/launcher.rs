@@ -115,6 +115,8 @@ impl Workspace {
         let (anchor, corner, offset) =
             if self.panes().is_empty() && matches!(target, LaunchTarget::Current(_)) {
                 (Anchor::BottomLeft, Anchor::TopLeft, -5.)
+            } else if button.is_empty() && matches!(target, LaunchTarget::Workspace(_)) {
+                (Anchor::TopCenter, Anchor::TopCenter, 0.)
             } else {
                 (Anchor::TopRight, Anchor::BottomRight, 5.)
             };
@@ -124,9 +126,12 @@ impl Workspace {
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    this.close_launcher(cx);
+                    // A double click on a directory row lands its second click here.
+                    if event.click_count == 1 {
+                        this.close_launcher(cx);
+                    }
                 }),
             )
             .child(
@@ -160,8 +165,10 @@ impl Workspace {
                                     .gap(px(10.))
                                     .hover(move |s| s.bg(ink.rgb(0x36373d)))
                                     .text_color(ink.rgb(TEXT))
-                                    .on_click(cx.listener(move |this, _, win, cx| {
-                                        this.launch_from_launcher(agent, win, cx)
+                                    .on_click(cx.listener(move |this, e: &ClickEvent, win, cx| {
+                                        if e.click_count() == 1 {
+                                            this.launch_from_launcher(agent, win, cx)
+                                        }
                                     }))
                                     .child(ink.session_icon(agent))
                                     .child(name)

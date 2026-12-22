@@ -120,7 +120,7 @@ impl Workspace {
         if let Some(entry) = i.and_then(|i| search.entries.get(i)) {
             match entry.target {
                 Target::Tab(id, _) => self.activate(id, cx),
-                Target::Directory => self.new_in_project(&entry.path, cx),
+                Target::Directory => self.new_in_workspace(entry.path.clone(), win, cx),
                 Target::History(agent, ref id) => {
                     self.restore_history(entry.path.clone(), agent, id.clone(), cx)
                 }

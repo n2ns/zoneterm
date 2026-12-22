@@ -5,7 +5,26 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let window = t.window;
     let divider = |x| point(px(x), px(256.));
     let row_divider = |y| point(px(430.), px(y));
+    // Missing panes start the default terminal type, which is to ask here. Canceling keeps the
+    // layout, and one choice fills every pane.
     t.choose_layout(2, cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(
+                app.overlays.launcher.as_ref().unwrap().0,
+                ui::LaunchTarget::Arrange(crate::panes::Arrangement::Grid)
+            );
+        })
+        .unwrap();
+    t.press("escape", cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.overlays.launcher.is_none());
+            assert_eq!(app.panes.len(), 1);
+        })
+        .unwrap();
+    t.choose_layout(2, cx);
+    t.select_shell(cx);
     t.gesture(row_divider(278.), row_divider(293.), cx);
     t.gesture(divider(546.), divider(585.), cx);
     let grid = handle
@@ -26,6 +45,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     appearance::check_grid(handle, cx);
     // Split the inactive lower-left cell of a resized grid in place.
     t.click(489., 311., cx);
+    t.select_shell(cx);
     let added = handle
         .update(cx, |app, win, _| {
             assert_eq!(app.panes.len(), 5);
@@ -213,6 +233,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
+    // Enough panes for the arrangement: nothing to start, so nothing to ask.
+    t.choose_layout(1, cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.overlays.launcher.is_none());
+            assert_eq!(&*app.panes, [keep.0, keep.1]);
+        })
+        .unwrap();
     t.open_explorer(cx);
     let (count, root, width) = handle
         .update(cx, |app, win, _| {
@@ -242,6 +270,34 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.current().unwrap().directory, root);
             assert_eq!(app.current().unwrap().cwd, root);
             assert!(app.focus.is_focused(win));
+        })
+        .unwrap();
+    // Splitting from a tab that was never shown asks next to the pane that holds it.
+    let (hidden, shown) = handle
+        .update(cx, |app, _, cx| {
+            let mut launch = || {
+                app.launch_at(root.clone(), None, None, cx);
+                app.tabs.active.unwrap()
+            };
+            (launch(), launch())
+        })
+        .unwrap();
+    window
+        .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+        .unwrap();
+    handle
+        .update(cx, |app, win, cx| {
+            app.split_in_direction(hidden, true, win, cx);
+            let (target, anchor) = app.overlays.launcher.as_ref().unwrap();
+            assert_eq!(
+                *target,
+                ui::LaunchTarget::Split {
+                    id: hidden,
+                    down: true
+                }
+            );
+            let pane = app.tabs.get(shown).unwrap().view.bounds;
+            assert_eq!(anchor.origin, pane.top_right());
         })
         .unwrap();
 }

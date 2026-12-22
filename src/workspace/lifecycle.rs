@@ -1,5 +1,6 @@
 //! Start and close terminals. Restoration registers sessions before installing any layout.
 use super::*;
+use crate::ui::LaunchTarget;
 
 pub(super) enum PaneTarget {
     InsertAfter(usize),
@@ -24,25 +25,33 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn open_at(
-        &mut self,
-        directory: String,
-        beside: Option<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        self.launch_at(directory, beside, None, cx);
-    }
-
-    pub(crate) fn split_current(&mut self, id: usize, cx: &mut Context<Self>) {
+    pub(crate) fn split_current(&mut self, id: usize, win: &mut Window, cx: &mut Context<Self>) {
         if self.panes.members(id).len() > 1 {
             self.panes.split_cell(id, id, false);
             self.activate(id, cx);
         } else {
-            self.split_in_direction(id, false, cx);
+            self.split_in_direction(id, false, win, cx);
         }
     }
 
-    pub(crate) fn split_in_direction(&mut self, id: usize, down: bool, cx: &mut Context<Self>) {
+    pub(crate) fn split_in_direction(
+        &mut self,
+        id: usize,
+        down: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.new_near(id, LaunchTarget::Split { id, down }, win, cx);
+    }
+
+    /// Start `agent`, or a shell, in a new pane beside or below terminal `id`.
+    pub(super) fn split_with(
+        &mut self,
+        id: usize,
+        down: bool,
+        agent: Option<Agent>,
+        cx: &mut Context<Self>,
+    ) {
         if self.panes.index(id).is_none() {
             return;
         }
@@ -53,7 +62,7 @@ impl Workspace {
             tab.directory.clone(),
             tab.cwd.clone(),
             Some(PaneTarget::Split { target: id, down }),
-            None,
+            agent.map(crate::session::Launch::New),
             cx,
         );
     }

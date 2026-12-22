@@ -10,7 +10,7 @@ pub const MIN_WIDTH: f32 = 144.;
 /// The smallest pane height that dividers may produce.
 pub const MIN_HEIGHT: f32 = 118.;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Arrangement {
     #[default]
     Columns,

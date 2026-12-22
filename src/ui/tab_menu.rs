@@ -179,20 +179,20 @@ impl Workspace {
                             "split",
                             tr!("在右侧新建终端", "New Terminal to the Right"),
                             true,
-                            |app, id, _, cx| app.split_in_direction(id, false, cx),
+                            |app, id, win, cx| app.split_in_direction(id, false, win, cx),
                         ))
                         .child(item(
                             "split-down",
                             tr!("在下方新建终端", "New Terminal Below"),
                             true,
-                            |app, id, _, cx| app.split_in_direction(id, true, cx),
+                            |app, id, win, cx| app.split_in_direction(id, true, win, cx),
                         ))
                         .child(item(
                             "terminal",
                             tr!("拆出此标签", "Move Tab to New Pane"),
                             self.panes().members(id).len() > 1,
-                            |app, id, _, cx| {
-                                app.split_current(id, cx);
+                            |app, id, win, cx| {
+                                app.split_current(id, win, cx);
                             },
                         ))
                         .children(moves)

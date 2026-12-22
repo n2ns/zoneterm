@@ -55,7 +55,7 @@ impl Workspace {
             )
             .child(
                 ink.tool(0, "close", tr!("取消", "Cancel"))
-                    .on_click(cx.listener(|this, _, _, cx| this.folder_key("escape", cx))),
+                    .on_click(cx.listener(|this, _, win, cx| this.folder_key("escape", win, cx))),
             );
         let address = row()
             .h(px(36.))
@@ -69,7 +69,9 @@ impl Workspace {
             .child(
                 ink.tool(0, "up", tr!("上一级", "Go up one level"))
                     .when(path == "/", |s| s.opacity(0.35))
-                    .on_click(cx.listener(|this, _, _, cx| this.folder_key("backspace", cx))),
+                    .on_click(
+                        cx.listener(|this, _, win, cx| this.folder_key("backspace", win, cx)),
+                    ),
             )
             .child(
                 div()
@@ -253,7 +255,7 @@ impl Workspace {
                     .cursor_pointer()
                     .hover(move |s| s.bg(ink.rgb(HOVER)).text_color(ink.rgb(TEXT)))
                     .child(tr!("取消", "Cancel"))
-                    .on_click(cx.listener(|this, _, _, cx| this.folder_key("escape", cx))),
+                    .on_click(cx.listener(|this, _, win, cx| this.folder_key("escape", win, cx))),
             )
             .child(
                 row()
@@ -277,7 +279,9 @@ impl Workspace {
                         s.cursor_pointer()
                             .hover(move |s| s.bg(ink.rgb(0x284c42)).border_color(ink.rgb(0x517e70)))
                             .active(move |s| s.bg(ink.rgb(0x1b312c)))
-                            .on_click(cx.listener(|this, _, _, cx| this.folder_key("enter", cx)))
+                            .on_click(
+                                cx.listener(|this, _, win, cx| this.folder_key("enter", win, cx)),
+                            )
                     }),
             );
         div()

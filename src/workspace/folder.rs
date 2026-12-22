@@ -171,7 +171,7 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn folder_key(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(crate) fn folder_key(&mut self, key: &str, win: &mut Window, cx: &mut Context<Self>) {
         let Some(picker) = &mut self.overlays.picker else {
             return;
         };
@@ -205,7 +205,7 @@ impl Workspace {
                 if self.projects.index(&path).is_some() {
                     self.switch_project(&path, cx);
                 } else {
-                    self.new_in_project(&path, cx);
+                    self.new_in_workspace(path, win, cx);
                 }
             }
             _ => return,

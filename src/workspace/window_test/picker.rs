@@ -162,10 +162,22 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.gesture(smaller, grip, cx);
     t.press("backspace", cx);
     wait_for_folder(t, HOME.as_str(), cx).await;
+    // A new workspace starts the default terminal type, which is to ask here.
     t.press("enter", cx);
     handle
+        .update(cx, |app, _, _| {
+            assert!(app.overlays.picker.is_none());
+            assert_eq!(
+                app.overlays.launcher.as_ref().unwrap().0,
+                ui::LaunchTarget::Workspace(HOME.clone())
+            );
+            assert_eq!(app.tabs.len(), 1);
+        })
+        .unwrap();
+    t.select_shell(cx);
+    handle
         .update(cx, |app, win, cx| {
-            assert!(app.overlays.picker.is_none() && app.focus.is_focused(win));
+            assert!(app.focus.is_focused(win));
             assert_eq!(app.tabs.active, Some(3));
             assert_eq!(app.current().unwrap().label(), "终端 1");
             assert_eq!(app.tabs[0].id, 2);
@@ -187,7 +199,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         home_label != explorer::search_pixels(window, cx),
         "search path did not follow the active terminal"
     );
-    // A directory search result always starts a new shell in that project.
+    // A directory search result always starts a new terminal in that project.
     if cfg!(windows) {
         t.click(t.viewport(cx).0 / 2., 18., cx);
     } else {
@@ -208,6 +220,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     t.press("enter", cx);
+    t.select_shell(cx);
     handle
         .update(cx, |app, _, cx| {
             assert_eq!(app.tabs.len(), 3);
@@ -223,7 +236,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 [4],
                 "a background tab cannot enter this layout"
             );
-            app.open_at(app.host.directory.clone(), None, cx);
+            app.launch_at(app.host.directory.clone(), None, None, cx);
             app.move_tab(5, 4, cx);
             app.activate(4, cx);
             app.split_right(5, 4, cx);

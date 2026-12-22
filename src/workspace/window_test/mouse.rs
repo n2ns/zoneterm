@@ -236,7 +236,7 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
     let first = handle
         .update(cx, |app, _, cx| {
             let first = app.tabs.active.unwrap();
-            app.open_at(TMP.into(), None, cx);
+            app.launch_at(TMP.into(), None, None, cx);
             first
         })
         .unwrap();
@@ -728,7 +728,7 @@ pub(super) async fn unreported_presses(t: Desktop, cx: &mut gpui::AsyncApp) {
             let font = app.settings.terminal_size;
             app.zoom_terminal(-40, cx);
             let upper = app.tabs.active.unwrap();
-            app.split_in_direction(upper, true, cx);
+            app.split_with(upper, true, None, cx);
             font
         })
         .unwrap();

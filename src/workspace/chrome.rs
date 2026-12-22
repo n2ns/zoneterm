@@ -149,18 +149,38 @@ impl Workspace {
     }
 }
 
+fn min_panes(mode: Arrangement) -> usize {
+    if mode == Arrangement::Grid { 4 } else { 2 }
+}
+
 impl Workspace {
-    pub(crate) fn arrange(&mut self, mode: Arrangement, cx: &mut Context<Self>) {
+    pub(crate) fn arrange(&mut self, mode: Arrangement, win: &mut Window, cx: &mut Context<Self>) {
+        let Some(active) = self.tabs.active else {
+            return;
+        };
+        if self.panes.len() < min_panes(mode) {
+            self.new_near(active, LaunchTarget::Arrange(mode), win, cx);
+        } else {
+            self.arrange_with(mode, None, cx);
+        }
+    }
+
+    /// Arrange the panes and start `agent`, or a shell, in each missing one.
+    pub(super) fn arrange_with(
+        &mut self,
+        mode: Arrangement,
+        agent: Option<Agent>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(active) = self.tabs.active else {
             return;
         };
         self.panes.layout_mut().arrange(mode);
         // Only a failure below may skip activation. Activation clears older errors anyway.
         self.error = None;
-        let min_count = if mode == Arrangement::Grid { 4 } else { 2 };
         let directory = self.host.directory.clone();
-        for _ in self.panes.len()..min_count {
-            self.open_at(directory.clone(), self.panes.last().copied(), cx);
+        for _ in self.panes.len()..min_panes(mode) {
+            self.launch_at(directory.clone(), self.panes.last().copied(), agent, cx);
             if self.error.is_some() {
                 break;
             }
@@ -196,6 +216,11 @@ impl Workspace {
         let root = match &target {
             LaunchTarget::Current(cwd) => self.project_root().unwrap_or(cwd),
             LaunchTarget::Workspace(path) => path,
+            LaunchTarget::Split { id, .. } => match self.tabs.get(*id) {
+                Some(tab) => &tab.directory,
+                None => return,
+            },
+            LaunchTarget::Arrange(_) => self.project_root().unwrap_or(&self.host.directory),
         };
         let agent = match self.settings.launch_default(&self.host.name, Some(root)) {
             LaunchDefault::Shell => None,
@@ -205,6 +230,56 @@ impl Workspace {
             }
         };
         self.launch_target(target, agent, win, cx);
+    }
+
+    /// Start the default terminal type at `root`. The launcher has no button to open from,
+    /// because the dialog that chose the directory is gone, so an empty anchor centers it.
+    pub(crate) fn new_in_workspace(
+        &mut self,
+        root: String,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let size = win.viewport_size();
+        self.new_terminal(
+            LaunchTarget::Workspace(root),
+            gpui::Bounds::new(
+                gpui::point(size.width / 2., size.height / 3.),
+                Default::default(),
+            ),
+            win,
+            cx,
+        );
+    }
+
+    /// Start the default terminal type for `target`, asking next to the pane with terminal `id`.
+    pub(super) fn new_near(
+        &mut self,
+        id: usize,
+        target: LaunchTarget,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The pane may be showing another of its tabs.
+        let shown = self.panes.index(id).map(|index| self.panes[index]);
+        if let Some(tab) = shown.and_then(|id| self.tabs.get(id)) {
+            let anchor = gpui::Bounds::new(tab.view.bounds.top_right(), Default::default());
+            self.new_terminal(target, anchor, win, cx);
+        }
+    }
+
+    /// Open a directory from the recent list.
+    pub(crate) fn open_recent(
+        &mut self,
+        directory: String,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.project_tabs(&directory).is_empty() {
+            self.new_in_workspace(directory, win, cx);
+        } else {
+            self.switch_project(&directory, cx);
+        }
     }
 
     /// Open the new-terminal launcher anchored at `bounds`.
@@ -258,6 +333,8 @@ impl Workspace {
                 agent.map(crate::session::Launch::New),
                 cx,
             ),
+            LaunchTarget::Split { id, down } => self.split_with(id, down, agent, cx),
+            LaunchTarget::Arrange(mode) => self.arrange_with(mode, agent, cx),
         }
     }
 

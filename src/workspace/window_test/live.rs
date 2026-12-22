@@ -443,7 +443,7 @@ async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients)
             }
             assert_eq!(app.panes.len(), clients.len());
             assert_eq!(app.tabs.len(), clients.len());
-            app.arrange(layout_for(clients), cx);
+            app.arrange_with(layout_for(clients), None, cx);
         })
         .unwrap();
     let skipped = std::cell::Cell::new(false);

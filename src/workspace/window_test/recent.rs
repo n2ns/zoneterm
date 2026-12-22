@@ -142,7 +142,56 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.tabs.is_empty());
         })
         .unwrap();
-    // The recent row still explicitly opens a terminal.
+    // The recent row starts the default terminal type.
+    t.click(347., 350., cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(
+                app.overlays.launcher.as_ref().unwrap().0,
+                ui::LaunchTarget::Workspace(TMP.into())
+            );
+            assert!(app.tabs.is_empty());
+        })
+        .unwrap();
+    // The launcher can cover the row. The second half of a double click must not reach it.
+    let shell = point(px(440.), px(203.));
+    for position in [shell, point(px(347.), px(500.))] {
+        window
+            .update(cx, |_, win, cx| {
+                win.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        position,
+                        click_count: 2,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        position,
+                        click_count: 2,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.draw(cx).clear(cx);
+            })
+            .unwrap();
+        handle
+            .update(cx, |app, _, _| {
+                assert!(app.overlays.launcher.is_some() && app.tabs.is_empty());
+            })
+            .unwrap();
+    }
+    t.gesture(shell, shell, cx);
+    handle
+        .update(cx, |app, _, cx| {
+            let tab = app.current().unwrap();
+            assert_eq!((tab.directory.as_str(), tab.agent), (TMP, None));
+            app.close(tab.id, cx);
+            app.choose_launch_default(None, Some(crate::settings::LaunchDefault::Shell), cx);
+        })
+        .unwrap();
     for (x, y) in [(347., 350.), (395., 350.), (687., 350.)] {
         t.click(x, y, cx);
         handle

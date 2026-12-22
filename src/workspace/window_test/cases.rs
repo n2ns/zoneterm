@@ -195,7 +195,7 @@ async fn exit(desktop: Desktop, cx: &mut gpui::AsyncApp) {
     let (previous, shell) = handle
         .update(cx, |app, _, cx| {
             let previous = app.tabs.active.unwrap();
-            app.open_at(app.current().unwrap().cwd.clone(), None, cx);
+            app.launch_at(app.current().unwrap().cwd.clone(), None, None, cx);
             (previous, app.tabs.active.unwrap())
         })
         .unwrap();

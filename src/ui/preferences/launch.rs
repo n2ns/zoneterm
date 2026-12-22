@@ -19,8 +19,8 @@ impl Workspace {
                     .text_color(self.ink().rgb(MUTED))
                     .text_size(self.settings().ui_px(13.))
                     .child(tr!(
-                        "点击 + 使用默认选项，右键点击 + 可临时选择其他类型。",
-                        "Click + to use the default, or right-click + to choose another type."
+                        "点击 +、打开新工作区或分屏时使用默认选项，右键点击 + 可临时选择其他类型。",
+                        "The default applies to +, new workspaces and new panes. Right-click + to choose another type."
                     )),
             )
             .child(self.launch_choices(None, cx))

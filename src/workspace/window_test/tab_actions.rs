@@ -32,6 +32,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.gesture(close_current, close_current, cx);
     let split = point(px(806.), px(55.));
     t.gesture(split, split, cx);
+    t.select_shell(cx);
     let label = point(px(310.), px(63.));
     let content = point(px(310.), px(186.));
     t.mouse_gesture(MouseButton::Right, label, label, cx);

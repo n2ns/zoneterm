@@ -59,7 +59,7 @@ impl Workspace {
                                     .text_color(ink.rgb(if current { MINT } else { TEXT }))
                                     .on_click(cx.listener(move |this, _, win, cx| {
                                         this.focus().focus(win, cx);
-                                        this.open(target.clone(), cx);
+                                        this.open_recent(target.clone(), win, cx);
                                     }))
                                     .child(ink.glyph("folder", 15., MUTED))
                                     .child(

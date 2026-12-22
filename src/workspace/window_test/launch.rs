@@ -14,6 +14,9 @@ impl Desktop {
                 app.launch_from_launcher(None, win, cx);
             })
             .unwrap();
+        self.window
+            .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+            .unwrap();
     }
 }
 
@@ -96,6 +99,31 @@ pub(super) async fn live_agent(t: Desktop, cx: &mut gpui::AsyncApp) {
             && app.tabs[1].agent == Some(Agent::Pi)
             && app.tabs[1].directory == app.tabs[0].directory
             && app.tabs.active == Some(2)
+    })
+    .await;
+    // A new workspace starts the global default.
+    h.update(cx, |app, win, cx| {
+        app.choose_launch_default(None, Some(LaunchDefault::Agent(Agent::Pi)), cx);
+        app.new_in_workspace(TMP.into(), win, cx);
+        assert_eq!(app.project_root(), Some(TMP));
+    })
+    .unwrap();
+    live::until(h, cx, "new workspace Pi launch", |app| {
+        app.tabs.len() == 3 && app.current().unwrap().agent == Some(Agent::Pi)
+    })
+    .await;
+    // So do a split and every pane an arrangement adds.
+    h.update(cx, |app, win, cx| {
+        app.split_in_direction(app.tabs.active.unwrap(), false, win, cx);
+        assert_eq!(app.panes.len(), 2);
+        app.arrange(crate::panes::Arrangement::Grid, win, cx);
+        assert_eq!(app.panes.len(), 4);
+    })
+    .unwrap();
+    live::until(h, cx, "Pi in every pane", |app| {
+        app.panes
+            .iter()
+            .all(|&id| app.tabs.get(id).unwrap().agent == Some(Agent::Pi))
     })
     .await;
 }

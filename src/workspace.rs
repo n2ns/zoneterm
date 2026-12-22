@@ -444,7 +444,7 @@ impl Workspace {
         }
         if self.overlays.picker.is_some() {
             if m == Modifiers::default() {
-                self.folder_key(name, cx);
+                self.folder_key(name, window, cx);
             }
             cx.stop_propagation();
             return;

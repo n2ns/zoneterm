@@ -86,7 +86,7 @@ impl Workspace {
             }
             Action::Split => {
                 if let Some(id) = self.tabs.active {
-                    self.split_current(id, cx);
+                    self.split_current(id, win, cx);
                 }
             }
             Action::Collapse => {
@@ -96,9 +96,9 @@ impl Workspace {
                     self.collapse(id, win, cx);
                 }
             }
-            Action::Columns => self.arrange(Arrangement::Columns, cx),
-            Action::Rows => self.arrange(Arrangement::Rows, cx),
-            Action::Grid => self.arrange(Arrangement::Grid, cx),
+            Action::Columns => self.arrange(Arrangement::Columns, win, cx),
+            Action::Rows => self.arrange(Arrangement::Rows, win, cx),
+            Action::Grid => self.arrange(Arrangement::Grid, win, cx),
             Action::History => self.open_history(win, cx),
             Action::NextPending | Action::NextCompleted => {
                 let target = if action == Action::NextPending {

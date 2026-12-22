@@ -22,6 +22,10 @@ pub(crate) enum LaunchTarget {
     Current(String),
     /// Use the selected workspace root for both grouping and the shell directory.
     Workspace(String),
+    /// Open beside or below this terminal, in its working directory.
+    Split { id: usize, down: bool },
+    /// Fill the panes missing from this arrangement.
+    Arrange(crate::panes::Arrangement),
 }
 
 #[cfg(any(test, feature = "window-test"))]

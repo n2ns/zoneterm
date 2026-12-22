@@ -372,7 +372,7 @@ impl Workspace {
                     button("split", tr!("向右拆分当前窗格", "Split Current Pane Right")).on_click(
                         cx.listener(move |this, _, win, cx| {
                             this.focus().focus(win, cx);
-                            this.split_current(id, cx);
+                            this.split_current(id, win, cx);
                         }),
                     ),
                 )
