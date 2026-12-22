@@ -22,6 +22,7 @@ WizardStyle=modern
 Source: "{#BinDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinDir}\conpty.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinDir}\OpenConsole.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}\licenses"; DestName: "N2N-Terminal.txt"; Flags: ignoreversion
 Source: "..\vendor\conpty\LICENSE"; DestDir: "{app}\licenses"; DestName: "ConPTY.txt"; Flags: ignoreversion
 Source: "..\assets\LICENSE-lobe-icons"; DestDir: "{app}\licenses"; DestName: "lobe-icons.txt"; Flags: ignoreversion
 Source: "..\vendor\alacritty_terminal\LICENSE-APACHE"; DestDir: "{app}\licenses"; DestName: "alacritty-terminal.txt"; Flags: ignoreversion
