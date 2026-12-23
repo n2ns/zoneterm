@@ -85,7 +85,7 @@ fn shell(script: &str) -> Vec<u8> {
     assert!(isolated_slot().is_some());
     let output = server_command(HOST)
         .unwrap()
-        .args(["/bin/sh", "-c", script, "sh", ID])
+        .args(["/bin/sh", "-c", script, "sh", LOCAL.id])
         .stderr(Stdio::inherit())
         .output()
         .unwrap();
@@ -209,15 +209,19 @@ fn a_stuck_server_is_replaced() {
 
 #[test]
 #[ignore = "requires a native host or WSL"]
-fn an_install_removes_only_the_copies_no_process_runs() {
+fn an_install_removes_only_old_copies_that_no_process_runs() {
     let _fixture = Fixture::new();
+    // The path in the home directory can lead through a link.
+    shell(r#"mkdir "$HOME/linked" && ln -s linked "$HOME/.n2n-server""#);
     connect();
     shell(
         r#"set -e
-        for build in running idle; do
+        for build in running idle installed; do
             mkdir -p "$HOME/.n2n-server/$build"
             cp "$HOME/.n2n-server/$1/n2n-server" "$HOME/.n2n-server/$build/"
-        done"#,
+        done
+        # Another N2N has just installed the third one and is about to start it.
+        touch -t 202601010000 "$HOME/.n2n-server/running" "$HOME/.n2n-server/idle""#,
     );
     let mut other = server_command(HOST)
         .unwrap()
@@ -238,7 +242,10 @@ fn an_install_removes_only_the_copies_no_process_runs() {
     let left = shell(r#"ls "$HOME/.n2n-server""#);
     drop(other.stdin.take());
     let _ = other.wait();
-    assert_eq!(String::from_utf8(left).unwrap(), format!("{ID}\nrunning\n"));
+    assert_eq!(
+        String::from_utf8(left).unwrap(),
+        format!("{}\ninstalled\nrunning\n", LOCAL.id)
+    );
 }
 
 #[test]

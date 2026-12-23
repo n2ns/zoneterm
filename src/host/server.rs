@@ -1,6 +1,5 @@
 //! n2n-server on each host: inside each WSL distribution, on this Mac, or on an SSH server that
-//! runs x86-64 Linux, which only N2N on Windows supports for now. N2N embeds the binary for the
-//! host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
+//! runs x86-64 Linux. N2N embeds the binary for each kind of host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
 //! while requests come. Launch shells run the installed copy for their helper commands, so
 //! they need no tools from the host and keep working when N2N itself is moved. In WSL the
 //! server also reads the distribution's files with Linux calls.
@@ -19,9 +18,33 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-/// Compressed with gzip.
-const BINARY: &[u8] = include_bytes!(env!("N2N_SERVER"));
-const ID: &str = env!("N2N_SERVER_ID");
+struct Build {
+    /// Compressed with gzip.
+    binary: &'static [u8],
+    id: &'static str,
+}
+
+/// For WSL, or for this Mac.
+static LOCAL: Build = Build {
+    binary: include_bytes!(env!("N2N_SERVER")),
+    id: env!("N2N_SERVER_ID"),
+};
+/// For SSH hosts.
+#[cfg(target_os = "macos")]
+static LINUX: Build = Build {
+    binary: include_bytes!(env!("N2N_LINUX_SERVER")),
+    id: env!("N2N_LINUX_SERVER_ID"),
+};
+#[cfg(windows)]
+use LOCAL as LINUX;
+
+fn build(host: &str) -> &'static Build {
+    if ssh::alias(host).is_some() {
+        &LINUX
+    } else {
+        &LOCAL
+    }
+}
 
 // Check and run the binary in one shell, so an install of another build cannot remove it in
 // between. A running server keeps its file open.
@@ -31,7 +54,8 @@ exec "$server""#;
 const NOT_INSTALLED: i32 = 3;
 
 // Replace the binary atomically and remove the copies of other builds that no process runs:
-// a running server belongs to an N2N that still offers it to its shells. The temporary name is
+// a running server belongs to an N2N that still offers it to its shells. Another N2N may be
+// about to start a copy that it has just installed. The temporary name is
 // per process, so two N2N windows installing at once cannot write the same file.
 const INSTALL: &str = r#"
 set -e
@@ -44,6 +68,7 @@ mv -f "$dir/n2n-server.$$" "$dir/n2n-server"
 for old in "$root"/*; do
     [ "$old" = "$dir" ] && continue
     running "$old/n2n-server" && continue
+    [ -n "$(find "$old" -prune -mmin -10)" ] && continue
     rm -rf "$old"
 done
 "#;
@@ -53,12 +78,12 @@ const CHECK_SYSTEM: &str = r#"[ "$(uname -sm)" = "Linux x86_64" ] || exit 4
 "#;
 const OTHER_SYSTEM: i32 = 4;
 
-/// Whether a process runs the executable at `$1`.
-#[cfg(windows)]
+/// Whether a process runs the executable at `$1`, on Linux.
 const RUNNING: &str = r#"
 running() {
+    file=$(readlink -f "$1")
     for exe in /proc/[0-9]*/exe; do
-        [ "$(readlink "$exe" 2>/dev/null)" = "$1" ] && return 0
+        [ "$(readlink "$exe" 2>/dev/null)" = "$file" ] && return 0
     done
     return 1
 }
@@ -66,7 +91,7 @@ running() {
 /// Whether a process runs the executable at `$1`. Every caller starts it by its full path,
 /// which `ps` shows.
 #[cfg(target_os = "macos")]
-const RUNNING: &str = r#"
+const RUNNING_ON_MAC: &str = r#"
 running() {
     ps -axo comm= | grep -Fqx -- "$1"
 }
@@ -94,24 +119,22 @@ enum Peer {
 }
 
 impl Peer {
-    /// Run `script` on `host` with `ID` as its first argument.
+    /// Run `script` on `host` with the ID of its build as the first argument.
     fn spawn(
         host: &str,
         query: &Query,
         deadline: Instant,
         script: &str,
     ) -> io::Result<(Self, Input, Output)> {
+        let id = build(host).id;
         if ssh::alias(host).is_some() {
-            if cfg!(target_os = "macos") {
-                return Err(io::ErrorKind::Unsupported.into());
-            }
-            let script = format!("set -- {ID}\n{CHECK_SYSTEM}{script}");
+            let script = format!("set -- {id}\n{CHECK_SYSTEM}{script}");
             let (process, input, output) = ssh::Process::spawn(query, deadline, host, &script)?;
             return Ok((Self::Remote(process), Box::new(input), Box::new(output)));
         }
         query.check(deadline)?;
         let mut child = server_command(host)?
-            .args(["/bin/sh", "-c", script, "sh", ID])
+            .args(["/bin/sh", "-c", script, "sh", id])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -444,14 +467,22 @@ fn unusable(code: i32, message: &str) -> io::Error {
 }
 
 fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
+    let running = RUNNING;
+    #[cfg(target_os = "macos")]
+    let running = if ssh::alias(host).is_some() {
+        running
+    } else {
+        RUNNING_ON_MAC
+    };
     // The script prints nothing.
     let (mut peer, mut input, _output) =
-        Peer::spawn(host, query, deadline, &[RUNNING, INSTALL].concat())?;
+        Peer::spawn(host, query, deadline, &[running, INSTALL].concat())?;
+    let binary = build(host).binary;
     let (sender, written) = mpsc::channel();
     let result = std::thread::Builder::new()
         .spawn(move || {
             // Dropping the input afterwards ends the binary.
-            let _ = sender.send(input.write_all(BINARY));
+            let _ = sender.send(input.write_all(binary));
         })
         .and_then(|_| wait(query, deadline, &written))
         .and_then(|written| written.unwrap_or_else(|| Err(io::ErrorKind::BrokenPipe.into())))
@@ -465,9 +496,18 @@ fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
     result
 }
 
-/// n2n-server on the host, quoted for a launch shell.
+/// n2n-server on a local host, quoted for a launch shell.
 pub(crate) fn helper_path() -> String {
-    format!(r#""$HOME/.n2n-server/{ID}/n2n-server""#)
+    installed_path(&LOCAL)
+}
+
+/// n2n-server on an SSH host, quoted for a launch shell.
+pub(crate) fn ssh_helper_path() -> String {
+    installed_path(&LINUX)
+}
+
+fn installed_path(build: &Build) -> String {
+    format!(r#""$HOME/.n2n-server/{}/n2n-server""#, build.id)
 }
 
 /// Install and start the server before a launch shell needs its helper commands. A failure
@@ -520,8 +560,8 @@ pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRea
 }
 
 /// Whether `client` can resume session `id` in `cwd` on the host, and with a
-/// `launcher`, whether that launcher's foreground process is the idle client. macOS has no
-/// `/proc` to find that process, so there a check with a launcher fails without asking the
+/// `launcher`, whether that launcher's foreground process is the idle client. This Mac has
+/// no `/proc` to find that process, so a check with a launcher fails there without asking the
 /// server. An error means that the host did not answer, or with `NotFound` or `Unsupported` that
 /// it cannot run n2n-server.
 pub fn check_session(
@@ -533,7 +573,7 @@ pub fn check_session(
     store_env: &[&str],
     launcher: Option<u32>,
 ) -> io::Result<bool> {
-    if cfg!(target_os = "macos") && launcher.is_some() {
+    if cfg!(target_os = "macos") && ssh::alias(host).is_none() && launcher.is_some() {
         return Ok(false);
     }
     let store_env = store_env.join(" ");

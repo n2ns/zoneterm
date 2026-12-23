@@ -43,9 +43,10 @@ pub(crate) fn configure(
         pass.push(':');
     }
     pass.push_str("N2N_PTY_TOKEN/u:N2N_BRIDGE/u");
-    options
-        .env
-        .insert("N2N_BRIDGE".into(), super::launch::script(policy));
+    options.env.insert(
+        "N2N_BRIDGE".into(),
+        super::launch::script(policy, &crate::host::helper_path()),
+    );
     options.env.insert("WSLENV".into(), pass);
     options.env.insert("N2N_PTY_TOKEN".into(), token.clone());
     Ok(token)

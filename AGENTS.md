@@ -1,6 +1,6 @@
 # N2N Terminal
 
-N2N is a native Windows terminal for independent WSL shells, SSH hosts and AI CLIs. Build on Windows with stable Rust (MSVC), Visual Studio C++ Build Tools and the Windows SDK. WSL hosts the shells. macOS support with local shells is planned in [docs/macos.md](docs/macos.md). See [README.md](README.md) for user-facing behavior and build prerequisites.
+N2N is a native Windows terminal for independent WSL shells, SSH hosts and AI CLIs. Build on Windows with stable Rust (MSVC), Visual Studio C++ Build Tools and the Windows SDK. WSL hosts the shells. N2N also runs on macOS with local shells and SSH hosts, see [docs/macos.md](docs/macos.md). See [README.md](README.md) for user-facing behavior and build prerequisites.
 
 ## Where changes belong
 

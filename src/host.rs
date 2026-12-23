@@ -19,7 +19,7 @@ pub use local::{LOCAL, default_host, shell};
 pub(crate) use local::{check_command_size, list_directory, time_limit};
 pub use server::check_session;
 pub use server::start_helper;
-pub(crate) use server::{helper_path, run_helper};
+pub(crate) use server::{helper_path, run_helper, ssh_helper_path};
 #[cfg(windows)]
 pub(crate) use wsl::{check_command_size, list_directory, time_limit};
 #[cfg(windows)]

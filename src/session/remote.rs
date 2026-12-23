@@ -48,12 +48,13 @@ impl Session {
 
 /// The bridge that `monitored` runs on a local host, with its environment and `args`.
 fn script(token: &str, args: &[String], policy: LaunchPolicy) -> String {
-    let bridge = crate::ai::launch::script(LaunchPolicy {
+    let policy = LaunchPolicy {
         // Only WSL has them.
         #[cfg(windows)]
         append_windows_system_path: false,
         ..policy
-    });
+    };
+    let bridge = crate::ai::launch::script(policy, &host::ssh_helper_path());
     let args = args.iter().map(|arg| ssh::quote(arg)).collect::<Vec<_>>();
     format!(
         "export N2N_PTY_TOKEN={token}\nset -- {}\n{bridge}",

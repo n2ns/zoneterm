@@ -7,19 +7,22 @@ fn main() {
                 .manifest_required()
                 .expect("failed to embed the Windows application icon");
             copy_conpty();
-            build_linux_server();
+            build_linux_server("N2N_SERVER");
         }
-        // The Mac runs the server built for N2N's own target.
-        Ok("macos") => build_server(&std::env::var("TARGET").unwrap(), &[], ""),
+        // The Mac runs the server built for N2N's own target, and SSH hosts run the Linux one.
+        Ok("macos") => {
+            build_server("N2N_SERVER", &std::env::var("TARGET").unwrap(), &[], "");
+            build_linux_server("N2N_LINUX_SERVER");
+        }
         _ => {}
     }
 }
 
-/// Build n2n-server for the WSL distribution. The static musl build needs no library from the
-/// distribution. Zig compiles its C code, SQLite, for Linux, and Rust's own lld links it on
-/// Windows.
-fn build_linux_server() {
+/// Build n2n-server for WSL distributions and SSH hosts. The static musl build needs no library
+/// from them. Zig compiles its C code, SQLite, for Linux, and Rust's own lld links it.
+fn build_linux_server(name: &str) {
     build_server(
+        name,
         "x86_64-unknown-linux-musl",
         &[
             ("CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER", "rust-lld"),
@@ -40,9 +43,9 @@ fn build_linux_server() {
     );
 }
 
-/// Build n2n-server for `target` with the environment `env`, and embed it. `needs` names what
-/// the build needs besides the target.
-fn build_server(target: &str, env: &[(&str, &str)], needs: &str) {
+/// Build n2n-server for `target` with the environment `env`, and embed it as `name`. `needs`
+/// names what the build needs besides the target.
+fn build_server(name: &str, target: &str, env: &[(&str, &str)], needs: &str) {
     println!("cargo:rerun-if-changed=server/Cargo.toml");
     println!("cargo:rerun-if-changed=server/src");
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
@@ -77,15 +80,15 @@ fn build_server(target: &str, env: &[(&str, &str)], needs: &str) {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
     });
     // Compressed, it is less than half as long to send to an SSH host.
-    let compressed = out.join("n2n-server.gz");
+    let compressed = out.join(format!("{name}.gz"));
     let mut file = flate2::write::GzEncoder::new(
         std::fs::File::create(&compressed).unwrap(),
         flate2::Compression::best(),
     );
     std::io::Write::write_all(&mut file, &bytes).unwrap();
     file.finish().unwrap();
-    println!("cargo:rustc-env=N2N_SERVER={}", compressed.display());
-    println!("cargo:rustc-env=N2N_SERVER_ID={id:016x}");
+    println!("cargo:rustc-env={name}={}", compressed.display());
+    println!("cargo:rustc-env={name}_ID={id:016x}");
 }
 
 /// Place the bundled ConPTY next to the executable. See vendor/conpty/N2N.md.

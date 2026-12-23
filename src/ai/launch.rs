@@ -105,7 +105,8 @@ fn zsh_function(name: &str, body: &str) -> String {
     format!("{name}() {{\nemulate -L zsh\n{body}\n}}")
 }
 
-pub(crate) fn script(policy: LaunchPolicy) -> String {
+/// `helper` is the path of n2n-server on the host.
+pub(crate) fn script(policy: LaunchPolicy, helper: &str) -> String {
     let mut wrappers = Vec::new();
     let mut zsh = Vec::new();
     for (name, body) in HELPERS {
@@ -138,7 +139,6 @@ pub(crate) fn script(policy: LaunchPolicy) -> String {
     let mut dirs = Vec::new();
     let mut clients = Vec::new();
     let mut guards = Vec::new();
-    let helper = crate::host::helper_path();
 
     for agent in Agent::ALL {
         let adapter = agent.adapter();
@@ -155,7 +155,7 @@ pub(crate) fn script(policy: LaunchPolicy) -> String {
             crate::cli::CLIENT_PATH,
             spec.wrapper
                 .replace("@AUTO@", auto)
-                .replace("@HELPER@", &helper)
+                .replace("@HELPER@", helper)
         );
         wrappers.push(bash_function(name, &body));
         if spec.zsh {
@@ -171,7 +171,7 @@ pub(crate) fn script(policy: LaunchPolicy) -> String {
             }
             assets.push(format!(
                 "cat > \"$n2n_dir/{path}\" <<'N2N_ASSET'\n{}\nN2N_ASSET",
-                contents.replace("@HELPER@", &helper)
+                contents.replace("@HELPER@", helper)
             ));
         }
         files.extend(spec.state_file);
@@ -203,7 +203,7 @@ pub(crate) fn script(policy: LaunchPolicy) -> String {
             "@ISOLATE_EXTENSIONS@",
             if policy.isolate_extensions { "1" } else { "0" },
         )
-        .replace("@HELPER@", &helper)
+        .replace("@HELPER@", helper)
         .replace("@ASSETS@", &assets.join("\n"))
         .replace("\r\n", "\n")
 }
@@ -211,6 +211,7 @@ pub(crate) fn script(policy: LaunchPolicy) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::helper_path;
 
     const JOINED: ResumeSpec = ResumeSpec {
         creates_missing: false,
@@ -275,11 +276,14 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn windows_system_path_is_optional_for_each_launch() {
-        let enabled = script(LaunchPolicy::default());
-        let disabled = script(LaunchPolicy {
-            append_windows_system_path: false,
-            ..Default::default()
-        });
+        let enabled = script(LaunchPolicy::default(), &helper_path());
+        let disabled = script(
+            LaunchPolicy {
+                append_windows_system_path: false,
+                ..Default::default()
+            },
+            &helper_path(),
+        );
         assert!(enabled.contains("/mnt/c/Windows/System32/WindowsPowerShell/v1.0"));
         assert!(enabled.contains("BASH_FUNC_n2n_windows_path%%"));
         assert!(enabled.contains("sched +0 n2n_windows_path"));
@@ -369,7 +373,7 @@ check "$partial" enabled "$partial:$win:$sys:$ps"
     #[cfg(windows)]
     fn check_windows_login(fixture: &str) {
         // Use the real login function and wrappers, with no monitor or AI process.
-        let bridge = script(LaunchPolicy::default());
+        let bridge = script(LaunchPolicy::default(), &helper_path());
         let mut cmd = crate::host::command(crate::host::TEST_HOST, "/").unwrap();
         let output = cmd
             .env("WSLENV", "N2N_BRIDGE/u")
@@ -389,8 +393,8 @@ check "$partial" enabled "$partial:$win:$sys:$ps"
 
     #[test]
     fn the_monitor_and_hooks_run_the_helper() {
-        let script = script(LaunchPolicy::default());
-        let helper = crate::host::helper_path();
+        let script = script(LaunchPolicy::default(), &helper_path());
+        let helper = helper_path();
         assert!(script.contains("exec '%s' event \\\"\\$@\\\"\\n"));
         assert!(script.contains(&format!("{helper} monitor ")));
         for agent in Agent::ALL {
@@ -409,10 +413,13 @@ check "$partial" enabled "$partial:$win:$sys:$ps"
     #[test]
     fn bridge_registers_each_client_once_and_scopes_approval() {
         for selected in Agent::ALL {
-            let script = script(LaunchPolicy {
-                auto_approve: Agent::ALL.map(|agent| agent == selected),
-                ..Default::default()
-            });
+            let script = script(
+                LaunchPolicy {
+                    auto_approve: Agent::ALL.map(|agent| agent == selected),
+                    ..Default::default()
+                },
+                &helper_path(),
+            );
             for agent in Agent::ALL {
                 let name = agent.command();
                 assert!(script.contains(&format!(r#"{name}) [ -z "#)));
@@ -431,7 +438,7 @@ check "$partial" enabled "$partial:$win:$sys:$ps"
                     .launch
                     .wrapper
                     .replace("@AUTO@", if agent == selected { "1" } else { "0" })
-                    .replace("@HELPER@", &crate::host::helper_path())
+                    .replace("@HELPER@", &helper_path())
                     .replace("@ISOLATE_EXTENSIONS@", "0")
                     .replace("\r\n", "\n");
                 let check = if cfg!(windows) {

@@ -22,14 +22,14 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
 - `src/dirs.rs` lists folders with `host::list_directory`. In WSL it runs GNU `find -printf`. On macOS, whose BSD `find` has no `-printf`, n2n-server's `list-directory` helper command prints the same records (tested). On macOS N2N installs n2n-server in `~/.n2n-server` as it does in WSL.
 - `src/workspace/preview_content.rs` reads a previewed file with `host::read_file`. In WSL, n2n-server (`server/`, installed in `~/.n2n-server`) pins the file with `O_PATH` and reads it through `/proc/self/fd`. On macOS the file is on this machine, so N2N reads it directly: it checks that the path is a regular file, opens it without blocking and checks the opened file again (tested).
 - `src/cli.rs` finds AI launchers with a login-shell probe. `host::time_limit` bounds it with `/usr/bin/timeout` inside WSL. macOS has no `timeout`, so n2n-server's `time-limit` helper command (`server/src/tools.rs`) does the same: it runs the command in a new process group and kills the group at the deadline.
-- `host::check_session` sends the check to n2n-server, which verifies resume records with `server/src/session.rs`, in WSL and on macOS alike (tested). On macOS a check with a launcher fails without asking the server (tested). A check that gets no reply within 6 seconds fails, and the next one starts another server (tested). Launch shells run the same binary for its helper commands, such as the OpenCode config overlay, through `host::helper_path`, which names the installed copy, so a moved N2N leaves them working (tested).
+- `host::check_session` sends the check to n2n-server, which verifies resume records with `server/src/session.rs`, in WSL and on macOS alike (tested). On macOS a check with a launcher in a local shell fails without asking the server (tested). A check that gets no reply within 6 seconds fails, and the next one starts another server (tested). Launch shells run the same binary for its helper commands, such as the OpenCode config overlay, through `host::helper_path`, which names the installed copy, so a moved N2N leaves them working (tested).
 - `src/ui/drop_files/paths.rs` converts dropped Windows paths with `wslpath` and accepts only `\\wsl$` and `\\wsl.localhost` paths for the current distribution. On macOS it inserts the local paths unchanged (tested).
 - `src/tabs.rs` treats a title ending in `wsl.exe` as a default title, not a session title.
 
 ### SSH hosts
 
 - `src/host/ssh.rs` connects with russh on both systems. `src/platform/*/paths.rs` names the `ssh` program that reads the configuration and the agent: the `openssh-ssh-agent` pipe on Windows, or `SSH_AUTH_SOCK` on macOS.
-- `src/host/ssh/process.rs` runs n2n-server on the SSH host through `src/host/server.rs`. N2N sends the binary it embeds: the x86-64 Linux build on Windows. The macOS build embeds only the Mac binary, so its SSH windows open plain shells until it embeds the Linux one too.
+- `src/host/ssh/process.rs` runs n2n-server on the SSH host through `src/host/server.rs`. N2N sends the x86-64 Linux build, which both systems embed. The macOS build also embeds the one for this Mac. From a Mac, browsing, previews, client detection and restoring Claude and Codex work on such a host (tested).
 - Each window is a process of its own. `platform::start_independent` starts it. On Windows it leaves the job object of the window that opened it.
 
 ### Desktop integration
@@ -53,9 +53,9 @@ Status: phases 0 to 5 done. N2N builds on Windows, where every shell runs in WSL
 ### Shell integration
 
 - `src/foreground.sh` defines the client wrappers for Bash and zsh. Bash imports them as `BASH_FUNC_…` variables. zsh starts with a per-terminal `ZDOTDIR` whose `.zshenv` (`src/integration/zshenv.zsh`) defines them, restores the user's `ZDOTDIR` and then reads the user's own `.zshenv`, so zsh goes on to read the user's `.zprofile`, `.zshrc` and `.zlogin`. A restore runs only a wrapper that `functions_source` places in that file. A system `/etc/zshenv` that sets `ZDOTDIR` itself runs before that file and bypasses it, so such a shell gets no wrappers. Only adapters with `LaunchSpec::zsh` have a zsh wrapper: Claude and Codex. The Pi, Antigravity and OpenCode wrappers still use Bash-only syntax.
-- `src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_path`: the installed n2n-server, in WSL and on macOS. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
+- `src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_path`: the installed n2n-server, in WSL and on macOS. For SSH hosts, `host::ssh_helper_path` names the Linux build. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
 - Codex threads are bound by the device and inode of the thread writer lock file. Linux matches the flock write leases in `/proc/locks`. macOS has no list of flock owners and matches the files the foreground Codex has open, which is weaker. Codex's own OSC 7577 report is not enough on macOS, because Codex sends it only after the first saved turn and never in the default auto-approve (YOLO) mode.
-- `server/src/process.rs` (in n2n-server) and `src/ai/foreground.ts` still read `/proc`. On macOS, the hibernation check fails closed before reaching n2n-server, so idle AI tabs are not hibernated, and Pi and OpenCode report no cursor position.
+- `server/src/process.rs` (in n2n-server) and `src/ai/foreground.ts` still read `/proc`. In local shells on macOS, the hibernation check fails closed before reaching n2n-server, so idle AI tabs are not hibernated, and Pi and OpenCode report no cursor position.
 - The same helper signs the reports with SHA-256 and merges the Antigravity settings (`server/src/agy.rs`).
 
 ### Tests
@@ -124,18 +124,18 @@ These have not been tested on a Mac unless stated.
 
 ## Building and testing on the Mac
 
-The Mac keeps a clone at `~/_projects/n2n-terminal`. Rust is installed with rustup in `~/.cargo`, at the same version as Windows, without changing the shell startup files, so commands add `~/.cargo/bin` to `PATH` themselves. GPUI compiles Metal shaders and needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`).
+The Mac keeps a clone at `~/_projects/n2n-terminal`. Rust is installed with rustup in `~/.cargo`, at the same version as Windows, without changing the shell startup files, so commands add `~/.cargo/bin` to `PATH` themselves. GPUI compiles Metal shaders and needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`). The build also compiles n2n-server for Linux, as on Windows, and needs `rustup target add x86_64-unknown-linux-musl` and [Zig](https://ziglang.org/) on `PATH`.
 
 Bring the clone to the Windows checkout's commit with a `git bundle`, then copy the changed and untracked files over SSH. The clone sets `core.fileMode false`, because files copied from Windows appear executable.
 
 ```sh
-export PATH="$HOME/.cargo/bin:$PATH"
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
-sudo -n launchctl asuser $(id -u) sudo -n -u "$USER" zsh -c 'cd ~/_projects/n2n-terminal && PATH=$HOME/.cargo/bin:$PATH cargo run --locked --features window-test'
+sudo -n launchctl asuser $(id -u) sudo -n -u "$USER" zsh -c 'cd ~/_projects/n2n-terminal && PATH=$HOME/.cargo/bin:$HOME/.local/bin:$PATH cargo run --locked --features window-test'
 sh macos/bundle.sh --debug
 ```
 
-Start the bundle with `open "target/debug/N2N Terminal.app"`. The first notification asks for permission.
+Start the bundle with `open "target/debug/N2N Terminal.app"`. The first notification asks for permission. The window test needs an unlocked screen, because GPUI does not draw windows behind the lock screen (tested).
