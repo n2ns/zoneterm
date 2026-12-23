@@ -1,5 +1,6 @@
 //! Questions that logging in asks the user.
 use std::sync::LazyLock;
+use zeroize::Zeroizing;
 
 pub enum Kind {
     /// The server is not known yet. Any answer trusts its key.
@@ -19,7 +20,7 @@ pub struct Question {
     pub kind: Kind,
     /// Why the previous answer to the same question did not work.
     pub note: Option<&'static str>,
-    reply: async_channel::Sender<String>,
+    reply: async_channel::Sender<Zeroizing<String>>,
 }
 
 type Queue = (
@@ -35,18 +36,21 @@ pub fn questions() -> async_channel::Receiver<Question> {
 
 impl Question {
     /// A question and where its answer arrives.
-    pub fn new(kind: Kind, note: Option<&'static str>) -> (Self, async_channel::Receiver<String>) {
+    pub fn new(
+        kind: Kind,
+        note: Option<&'static str>,
+    ) -> (Self, async_channel::Receiver<Zeroizing<String>>) {
         let (reply, answer) = async_channel::bounded(1);
         (Self { kind, note, reply }, answer)
     }
 
-    pub fn answer(self, text: String) {
+    pub fn answer(self, text: Zeroizing<String>) {
         let _ = self.reply.try_send(text);
     }
 }
 
 /// The user's answer, or `None` when they cancel.
-pub(super) async fn ask(kind: Kind, note: Option<&'static str>) -> Option<String> {
+pub(super) async fn ask(kind: Kind, note: Option<&'static str>) -> Option<Zeroizing<String>> {
     let (question, answer) = Question::new(kind, note);
     QUESTIONS.0.send(question).await.ok()?;
     answer.recv().await.ok()

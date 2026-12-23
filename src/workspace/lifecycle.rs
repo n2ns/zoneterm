@@ -220,6 +220,16 @@ impl Workspace {
                 self.host.directory.clone_from(&tab.cwd);
             }
         }
+        // A choice for a pane that is gone would do nothing.
+        if let Some((target, _)) = &self.overlays.launcher
+            && match target {
+                LaunchTarget::Split { id, .. } => !self.tabs.contains(*id),
+                LaunchTarget::Arrange(_) => self.tabs.active.is_none(),
+                LaunchTarget::Current(_) | LaunchTarget::Workspace(_) => false,
+            }
+        {
+            self.overlays.launcher = None;
+        }
         self.sync_visible_tabs(cx);
         cx.notify();
     }

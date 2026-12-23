@@ -114,8 +114,20 @@ fn hash_matches(hashed: &str, name: &str) -> Option<bool> {
     Some(mac.chain_update(name).verify_slice(&hash).is_ok())
 }
 
-/// Record `key` for `name` at the end of `file`.
-pub(super) fn add(file: &Path, name: &str, key: &PublicKey) -> io::Result<()> {
+/// `name` as OpenSSH writes it with `HashKnownHosts`.
+fn hashed(name: &str) -> String {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use russh::keys::ssh_key::rand_core::Rng;
+    let mut salt = [0; 20];
+    russh::keys::key::safe_rng().fill_bytes(&mut salt);
+    let mac = Hmac::<sha1::Sha1>::new_from_slice(&salt).expect("HMAC takes a key of any length");
+    let hash = mac.chain_update(name).finalize().into_bytes();
+    format!("|1|{}|{}", STANDARD.encode(salt), STANDARD.encode(hash))
+}
+
+/// Record `key` for `name` at the end of `file`, with the name hashed if `hash`.
+pub(super) fn add(file: &Path, name: &str, key: &PublicKey, hash: bool) -> io::Result<()> {
+    let name = if hash { hashed(name) } else { name.to_owned() };
     let mut key = key.clone();
     key.set_comment("");
     let key = key.to_openssh().map_err(io::Error::other)?;
@@ -148,11 +160,10 @@ mod tests {
     }
 
     fn records(text: &str, name: &str) -> Records {
-        let file = std::env::temp_dir().join(format!("n2n-known-{}", uuid::Uuid::new_v4()));
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("known_hosts");
         std::fs::write(&file, text).unwrap();
-        let records = Records::read(&[file.with_extension("missing"), file.clone()], name);
-        std::fs::remove_file(file).unwrap();
-        records
+        Records::read(&[directory.path().join("missing"), file], name)
     }
 
     fn state(text: &str, name: &str, key: &PublicKey) -> &'static str {
@@ -227,14 +238,15 @@ mod tests {
 
     #[test]
     fn added_keys_are_known_and_keep_existing_lines() {
-        let directory = std::env::temp_dir().join(format!("n2n-known-{}", uuid::Uuid::new_v4()));
-        let file = directory.join("known_hosts");
+        let directory = tempfile::tempdir().unwrap();
+        // The directory of the file may not exist yet.
+        let file = directory.path().join(".ssh/known_hosts");
         let (first, second) = (key(Algorithm::Ed25519), key(Algorithm::Ed25519));
-        add(&file, "a", &first).unwrap();
+        add(&file, "a", &first, false).unwrap();
         // The last line of an edited file may have no line end.
         let text = std::fs::read_to_string(&file).unwrap();
         std::fs::write(&file, text.trim_end()).unwrap();
-        add(&file, "[b]:2200", &second).unwrap();
+        add(&file, "[b]:2200", &second, true).unwrap();
         let files = [file.clone()];
         assert!(matches!(
             Records::read(&files, "a").check(&first),
@@ -244,7 +256,15 @@ mod tests {
             Records::read(&files, "[b]:2200").check(&second),
             Trust::Known
         ));
-        assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 2);
-        std::fs::remove_dir_all(directory).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text.lines().count(), 2);
+        assert!(text.starts_with("a ") && !text.contains("2200"), "{text}");
+        // The system's own tool finds the hashed name.
+        let found = std::process::Command::new("ssh-keygen")
+            .args(["-F", "[b]:2200", "-f"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(found.status.success(), "{found:?}");
     }
 }

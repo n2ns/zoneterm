@@ -42,9 +42,8 @@ fn invalid_or_duplicate_conversations_do_not_break_sibling_panes() {
 
 #[test]
 fn refuse_unreadable_layouts_without_rewriting_and_allow_stale_paths_to_recover() {
-    let dir = std::env::temp_dir().join(format!("n2n-layout-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    let file = dir.join("layouts.json");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("layouts.json");
     let save = || {
         settings::update_file(&file, |layouts| {
             Snapshot::replace(
@@ -73,7 +72,6 @@ fn refuse_unreadable_layouts_without_rewriting_and_allow_stale_paths_to_recover(
             .prepare(1)
             .is_some()
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

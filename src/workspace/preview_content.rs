@@ -117,8 +117,8 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn reads_local_files_and_refuses_others() {
-        let directory = std::env::temp_dir().join(format!("n2n-preview-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        let directory = temporary.path();
         let file = directory.join("示例.txt");
         std::fs::write(&file, "hello\n").unwrap();
         let fifo = directory.join("fifo");
@@ -132,7 +132,7 @@ mod tests {
         let (_owner, query) = Query::cancellable();
         let read = |path: &std::path::Path| load(&query, host::LOCAL, path.to_str().unwrap());
         assert!(matches!(read(&file), Content::Text(lines) if lines == ["hello"]));
-        assert!(matches!(read(&directory), Content::Unsupported));
+        assert!(matches!(read(directory), Content::Unsupported));
         assert!(matches!(read(&fifo), Content::Unsupported));
         assert!(matches!(
             read(&directory.join("missing")),
@@ -141,7 +141,6 @@ mod tests {
         let large = directory.join("large.txt");
         std::fs::write(&large, vec![b'x'; MAX_BYTES + 1]).unwrap();
         assert!(matches!(read(&large), Content::TooLarge));
-        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

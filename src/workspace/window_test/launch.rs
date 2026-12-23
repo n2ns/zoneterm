@@ -30,7 +30,7 @@ fn ssh_host_key_prompt(t: Desktop, cx: &mut gpui::AsyncApp) {
             fingerprint: "SHA256:x".into(),
         };
         let (question, answer) = Question::new(kind, None);
-        let text = String::new();
+        let text = Default::default();
         t.handle
             .update(cx, |app, _, cx| {
                 app.overlays.prompt = Some(Prompt { question, text });
@@ -43,6 +43,19 @@ fn ssh_host_key_prompt(t: Desktop, cx: &mut gpui::AsyncApp) {
             .update(cx, |app, _, _| assert!(app.overlays.prompt.is_none()))
             .unwrap();
     }
+}
+
+fn launcher_closes_with_its_pane(t: Desktop, cx: &mut gpui::AsyncApp) {
+    t.handle
+        .update(cx, |app, win, cx| {
+            app.choose_launch_default(None, Some(LaunchDefault::Ask), cx);
+            let id = app.tabs.active.unwrap();
+            app.split_in_direction(id, false, win, cx);
+            assert!(app.overlays.launcher.is_some());
+            app.close_now(id, cx);
+            assert!(app.overlays.launcher.is_none());
+        })
+        .unwrap();
 }
 
 pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
@@ -105,6 +118,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs.active, Some(3));
         })
         .unwrap();
+    launcher_closes_with_its_pane(t, cx);
 }
 
 pub(super) async fn live_agent(t: Desktop, cx: &mut gpui::AsyncApp) {

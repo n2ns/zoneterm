@@ -36,7 +36,7 @@ fn answering<T: Send>(
                     Kind::Notice(text) => format!("notice {text}"),
                 });
                 match answers.next() {
-                    Some(Some(answer)) => question.answer((*answer).to_owned()),
+                    Some(Some(answer)) => question.answer((*answer).to_owned().into()),
                     Some(None) => drop(question),
                     None => panic!("unexpected question: {asked:?}"),
                 }
@@ -294,10 +294,11 @@ fn a_public_key_file_selects_a_key_of_the_agent() {
     });
     let file = server.directory.join("work.pub");
     std::fs::write(&file, key.public_key().to_openssh().unwrap()).unwrap();
+    let (agent, _directory) = start_agent(key);
     server.configure(&format!(
         "stricthostkeychecking accept-new\nidentitiesonly yes\nidentityfile {}\nidentityagent {}",
         file.display(),
-        start_agent(key).display()
+        agent.display()
     ));
     assert_eq!(answering(&[], || connect(&server.host())).0, Ok(()));
 }
@@ -360,7 +361,7 @@ fn a_silent_server_times_out_after_an_answer() {
         // The user may take longer than the server.
         std::thread::sleep(Duration::from_millis(3500));
         assert!(!login.is_finished());
-        question.answer(answer.into());
+        question.answer(answer.to_owned().into());
         let start = std::time::Instant::now();
         while !login.is_finished() {
             assert!(start.elapsed() < Duration::from_secs(10), "{policy}");

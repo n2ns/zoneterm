@@ -157,7 +157,10 @@ mod tests {
             num_cols: 50,
             ..SIZE
         });
-        questions().recv_blocking().unwrap().answer(PASSWORD.into());
+        questions()
+            .recv_blocking()
+            .unwrap()
+            .answer(PASSWORD.to_owned().into());
         for text in ["ready 60x10", "early", "size 50x10"] {
             wait_for(&session, text);
         }

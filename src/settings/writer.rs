@@ -237,11 +237,11 @@ fn apply_edits(current: &mut Value, previous: &Value, next: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Agent, settings::TestDir, shortcuts::Action};
+    use crate::{Agent, shortcuts::Action};
 
     fn with_settings(test: impl FnOnce(&Path)) {
-        let dir = TestDir::new(&format!("prefs-{:?}", thread::current().id()));
-        test(&dir.0.join(SETTINGS));
+        let dir = tempfile::tempdir().unwrap();
+        test(&dir.path().join(SETTINGS));
     }
 
     #[test]

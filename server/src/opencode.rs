@@ -47,8 +47,8 @@ mod tests {
 
     #[test]
     fn adds_the_plugin_and_keeps_user_settings() {
-        let root = std::env::temp_dir().join(format!("n2n-opencode-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
         let xdg = root.to_str().unwrap();
         let base = [("XDG_CONFIG_HOME", xdg), ("N2N_DIR", "/tmp/n2n-ai.x")];
         assert_eq!(
@@ -93,6 +93,5 @@ mod tests {
         );
         std::fs::write(root.join("opencode/cli.json"), "{").unwrap();
         assert_eq!(run(&base), None);
-        std::fs::remove_dir_all(&root).unwrap();
     }
 }

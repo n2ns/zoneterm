@@ -38,6 +38,7 @@ pub(crate) mod window_test;
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::term::TermMode;
 use gpui::{AppContext, Context, KeyDownEvent, Modifiers, Size, Window, px, size};
+use zeroize::Zeroizing;
 
 use crate::{Agent, Pixels, Session, Tab, keys, screen::Metrics, settings, shortcuts::Action};
 
@@ -344,7 +345,8 @@ impl Workspace {
     }
 
     pub(super) fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = clipboard::read(cx) {
+        // It can be a password for the SSH login.
+        if let Some(text) = clipboard::read(cx).map(Zeroizing::new) {
             self.paste_text(&text, cx);
         }
     }

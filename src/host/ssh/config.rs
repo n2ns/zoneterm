@@ -27,6 +27,8 @@ pub(super) struct Config {
     pub known_hosts: Vec<PathBuf>,
     /// The file for new host keys, unless the user wants none recorded.
     pub record: Option<PathBuf>,
+    /// Record the hash of a server's name instead of the name.
+    pub hash_names: bool,
     pub unknown: Unknown,
     /// How to log in, in order of preference.
     pub methods: Vec<MethodKind>,
@@ -296,6 +298,7 @@ fn parse(alias: &str, text: &str, home: &Path) -> Result<Config, String> {
         known_name,
         known_hosts,
         record,
+        hash_names: value("hashknownhosts").is_some_and(|v| matches!(v, "yes" | "true")),
         agent,
     })
 }
@@ -324,8 +327,8 @@ mod tests {
 
     #[test]
     fn lists_named_hosts_and_follows_includes() {
-        let root = std::env::temp_dir().join(format!("n2n-ssh-config-{}", uuid::Uuid::new_v4()));
-        let ssh = root.join(".ssh");
+        let root = tempfile::tempdir().unwrap();
+        let ssh = root.path().join(".ssh");
         std::fs::create_dir_all(ssh.join("conf.d")).unwrap();
         std::fs::write(
             ssh.join("config"),
@@ -345,7 +348,6 @@ mod tests {
         std::fs::write(ssh.join("extra"), "Host\textra\n").unwrap();
         let mut hosts = Vec::new();
         read_hosts(&ssh.join("config"), &ssh, 0, &mut hosts);
-        std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(
             hosts,
             ["one", "two", "four", "alpha", "beta", "extra", "five"]

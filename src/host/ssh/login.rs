@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
+use zeroize::Zeroizing;
 
 /// Attempts per password, passphrase or interactive login, as in OpenSSH.
 const ATTEMPTS: usize = 3;
@@ -27,7 +28,7 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 60
 pub(super) struct Secrets {
     /// The user and server they belong to. The configuration can change in the meantime.
     server: String,
-    password: Option<String>,
+    password: Option<Zeroizing<String>>,
     /// Decrypted private keys by file.
     keys: HashMap<PathBuf, Arc<PrivateKey>>,
     /// The server key accepted in this window, in case it could not be recorded.
@@ -177,7 +178,7 @@ impl client::Handler for Client {
         }
         // As in OpenSSH, a file that cannot be written does not end the login.
         if let Some(file) = &self.config.record {
-            let _ = known_hosts::add(file, &self.config.known_name, key);
+            let _ = known_hosts::add(file, &self.config.known_name, key, self.config.hash_names);
         }
         *self.accepted.lock().unwrap() = Some(key.clone());
         Ok(true)
@@ -345,7 +346,7 @@ async fn log_in(
                         }
                     };
                     let result =
-                        verdict(handle.authenticate_password(user, password.clone())).await?;
+                        verdict(handle.authenticate_password(user, password.as_str())).await?;
                     if matches!(
                         result,
                         AuthResult::Success
@@ -425,6 +426,8 @@ async fn interactive(
             let answer = ask(Kind::Secret { label, echo }, note.take()).await;
             answers.push(answer.ok_or_else(cancelled)?);
         }
+        let answers = answers.iter_mut().map(|a| std::mem::take(&mut **a));
+        let answers = answers.collect();
         step = verdict(handle.authenticate_keyboard_interactive_respond(answers)).await?;
     }
 }
@@ -455,7 +458,7 @@ enum Key {
     /// An encrypted file. Its passphrase is asked for once the server accepts the key.
     Locked {
         path: PathBuf,
-        text: String,
+        text: Zeroizing<String>,
         public: PublicKey,
     },
 }
@@ -486,7 +489,7 @@ impl Keys {
             // The agent may hold a key of which only the public half is a file.
             let public = read_public(path);
             named.extend(public.clone());
-            let Ok(text) = std::fs::read_to_string(path) else {
+            let Ok(text) = std::fs::read_to_string(path).map(Zeroizing::new) else {
                 continue;
             };
             if let Ok(public) = PublicKey::from_openssh(&text) {
@@ -553,7 +556,11 @@ fn read_public(path: &Path) -> Option<PublicKey> {
     PublicKey::from_openssh(&std::fs::read_to_string(file).ok()?).ok()
 }
 
-fn read_private(path: &Path, text: String, public: Option<PublicKey>) -> Result<Key, String> {
+fn read_private(
+    path: &Path,
+    text: Zeroizing<String>,
+    public: Option<PublicKey>,
+) -> Result<Key, String> {
     match decode_secret_key(&text, None) {
         Ok(key) => Ok(Key::File(key.into())),
         Err(russh::keys::Error::KeyIsEncrypted) => {
@@ -680,7 +687,7 @@ impl<S: russh::Signer + Send> russh::Signer for Unhurried<'_, S> {
 /// Signs with an encrypted key after asking for its passphrase.
 struct Locked<'a> {
     path: &'a Path,
-    text: String,
+    text: Zeroizing<String>,
     key: Option<Arc<PrivateKey>>,
 }
 

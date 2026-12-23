@@ -34,6 +34,7 @@ two-face = { version = "0.5.3", default-features = false, features = ["syntect-f
 unicode-width = "0.2.3"
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["serde"] }
+zeroize = "1.9.2"
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6.2"
@@ -54,6 +55,7 @@ window-test = ["gpui_platform/test-support", "dep:raw-window-handle"]
 
 [dev-dependencies]
 polling = "3.12.0"
+tempfile = "3.27.0"
 gpui_platform = { version = "0.3.0", features = ["test-support"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

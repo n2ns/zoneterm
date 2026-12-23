@@ -6,6 +6,7 @@ use gpui::{
 
 use crate::Workspace;
 use alacritty_terminal::grid::Scroll;
+use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Target {
@@ -104,7 +105,7 @@ impl TextInput {
         if self.marked.is_empty() {
             return;
         }
-        self.marked.clear();
+        self.marked.zeroize();
         self.marked_selection = 0..0;
         // All tabs share one HWND. Clearing GPUI preedit alone leaves the old
         // Pinyin buffer alive in Windows, where it joins the next field's input.
@@ -187,7 +188,7 @@ impl EntityInputHandler for Workspace {
         #[cfg(windows)]
         self.text.composition.take();
         if !self.text.marked.is_empty() {
-            self.text.marked.clear();
+            self.text.marked.zeroize();
             self.text.marked_selection = 0..0;
             window.notify_text_input_changed(&self.focus);
             cx.notify();
@@ -242,7 +243,7 @@ impl EntityInputHandler for Workspace {
     }
 
     fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = item.text() {
+        if let Some(text) = item.text().map(Zeroizing::new) {
             self.unmark_text(window, cx);
             self.paste_text(&text, cx);
         }

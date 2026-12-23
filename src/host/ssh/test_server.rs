@@ -380,12 +380,13 @@ impl Relay {
     }
 }
 
-/// A key agent that holds `key`, at the path that this returns.
-pub(super) fn start_agent(key: PrivateKey) -> PathBuf {
-    let id = uuid::Uuid::new_v4();
+/// A key agent that holds `key`, at the path that this returns. On Unix the path is in a
+/// directory to keep until the test ends.
+pub(super) fn start_agent(key: PrivateKey) -> (PathBuf, Option<tempfile::TempDir>) {
     let _runtime = super::RUNTIME.enter();
     #[cfg(windows)]
     {
+        let id = uuid::Uuid::new_v4();
         let path = PathBuf::from(format!(r"\\.\pipe\n2n-agent-{id}"));
         let pipe = tokio::net::windows::named_pipe::ServerOptions::new()
             .create(&path)
@@ -394,17 +395,19 @@ pub(super) fn start_agent(key: PrivateKey) -> PathBuf {
             pipe.connect().await.unwrap();
             serve_agent(pipe, key).await
         });
-        path
+        (path, None)
     }
     #[cfg(unix)]
     {
-        let path = PathBuf::from(format!("/tmp/n2n-agent-{id}"));
+        // The path of a socket must be short.
+        let directory = tempfile::tempdir_in("/tmp").unwrap();
+        let path = directory.path().join("agent");
         let listener = tokio::net::UnixListener::bind(&path).unwrap();
         super::RUNTIME.spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             serve_agent(stream, key).await
         });
-        path
+        (path, Some(directory))
     }
 }
 

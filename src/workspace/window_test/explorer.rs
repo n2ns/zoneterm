@@ -199,6 +199,7 @@ async fn check_line_numbers(t: Desktop, cx: &mut AsyncApp) {
 // The document opens at once. Its code gets colors when the background highlighter finishes.
 async fn check_code_colors(t: Desktop, cx: &mut AsyncApp) {
     let file = std::env::temp_dir().join(format!("n2n-code-{}.md", std::process::id()));
+    remove_at_exit(&file);
     std::fs::write(&file, "```ts\nconst text = \"████████\";\n```\n").unwrap();
     let path = files::wsl_path(&file);
     t.handle
@@ -209,7 +210,6 @@ async fn check_code_colors(t: Desktop, cx: &mut AsyncApp) {
         _ => panic!("expected Markdown"),
     })
     .await;
-    std::fs::remove_file(&file).unwrap();
     let left = t
         .handle
         .update(cx, |app, win, _| app.pane_area(win).left)

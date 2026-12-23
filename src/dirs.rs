@@ -213,9 +213,9 @@ mod tests {
     #[test]
     #[cfg(target_os = "macos")]
     fn lists_local_folders_and_files() {
-        let dir = std::env::temp_dir().join(format!("n2n-dirs-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("sub dir")).unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        let dir = temporary.path();
+        std::fs::create_dir(dir.join("sub dir")).unwrap();
         std::fs::write(dir.join("it's 图.txt"), "").unwrap();
         std::os::unix::fs::symlink(dir.join("sub dir"), dir.join("link")).unwrap();
         std::os::unix::fs::symlink(dir.join("missing"), dir.join("broken")).unwrap();
@@ -223,7 +223,6 @@ mod tests {
         let listed = entries(crate::host::TEST_HOST, path);
         let folders = list(crate::host::TEST_HOST, path);
         let file = list(crate::host::TEST_HOST, &format!("{path}/it's 图.txt"));
-        std::fs::remove_dir_all(&dir).unwrap();
         let entry = |name: &str, is_dir| Entry {
             name: name.into(),
             is_dir,

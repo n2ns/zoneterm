@@ -3717,6 +3717,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
 ]
 
 [[package]]
@@ -3745,12 +3746,14 @@ dependencies = [
  "sha2",
  "subtle",
  "syntect",
+ "tempfile",
  "tokio",
  "two-face",
  "unicode-width",
  "url",
  "uuid",
  "windows-sys 0.101.0",
+ "zeroize",
 ]
 
 [[package]]

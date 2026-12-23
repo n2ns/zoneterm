@@ -97,9 +97,9 @@ mod tests {
 
     #[test]
     fn lists_folders_links_and_files() {
-        let dir = std::env::temp_dir().join(format!("n2n-tools-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("sub dir")).unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        let dir = temporary.path();
+        std::fs::create_dir(dir.join("sub dir")).unwrap();
         std::fs::write(dir.join("it's 图\n.txt"), "").unwrap();
         std::os::unix::fs::symlink(dir.join("sub dir"), dir.join("link")).unwrap();
         std::os::unix::fs::symlink(dir.join("missing"), dir.join("broken")).unwrap();
@@ -114,7 +114,6 @@ mod tests {
         let all = list(true);
         let folders = list(false);
         let missing = list_directory(&format!("{path}none/"), true, &mut Vec::new());
-        std::fs::remove_dir_all(&dir).unwrap();
         let records = |names: &[&str]| names.iter().map(|n| n.as_bytes().to_vec()).collect();
         assert_eq!(
             all,

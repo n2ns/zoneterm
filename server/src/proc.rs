@@ -275,9 +275,8 @@ mod tests {
     #[test]
     fn cwd_names_a_replaced_directory_by_its_path() {
         use std::os::unix::ffi::OsStrExt;
-        let root = std::env::temp_dir().join(format!("n2n-cwd-{}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let root = root.canonicalize().unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().canonicalize().unwrap();
         for (name, replaced) in [("replaced", true), ("kept (deleted)", false)] {
             let dir = root.join(name);
             std::fs::create_dir(&dir).unwrap();
@@ -295,20 +294,17 @@ mod tests {
             child.wait().unwrap();
             assert_eq!(found.unwrap(), dir.as_os_str().as_bytes());
         }
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
     fn held_files_include_a_flock() {
         use std::os::fd::AsRawFd;
         use std::os::unix::fs::MetadataExt;
-        let path = std::env::temp_dir().join(format!("n2n-flock-{}", std::process::id()));
-        let file = std::fs::File::create(&path).unwrap();
+        let file = tempfile::tempfile().unwrap();
         // SAFETY: a valid descriptor.
         assert_eq!(unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) }, 0);
         let info = file.metadata().unwrap();
         let held = held_files(std::process::id() as i64);
-        std::fs::remove_file(&path).unwrap();
         assert!(held.contains(&(info.dev(), info.ino())), "{held:?}");
     }
 
@@ -318,17 +314,14 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         // The kernel cuts a name at 15 bytes, which may split a character.
         let name = std::ffi::OsStr::from_bytes("a我的克劳德代码".as_bytes());
-        let link = std::env::temp_dir()
-            .join(format!("n2n-{}", std::process::id()))
-            .join(name);
-        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join(name);
         std::os::unix::fs::symlink("/bin/sleep", &link).unwrap();
         let mut child = std::process::Command::new(&link).arg("5").spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(200));
         let found = stat(child.id() as i64);
         child.kill().unwrap();
         child.wait().unwrap();
-        std::fs::remove_dir_all(link.parent().unwrap()).unwrap();
         assert_eq!(found.unwrap().name, &"a我的克劳德代码".as_bytes()[..15]);
     }
 

@@ -5,6 +5,7 @@ use n2n_terminal::{
     host::ssh::{self, Kind, Question},
     platform,
 };
+use zeroize::Zeroizing;
 
 /// The hosts of the user's SSH configuration.
 pub(crate) struct HostPicker {
@@ -18,7 +19,7 @@ pub(crate) struct HostPicker {
 /// A question of the SSH login and the answer typed so far.
 pub(crate) struct Prompt {
     pub question: Question,
-    pub text: String,
+    pub text: Zeroizing<String>,
 }
 
 impl Prompt {
@@ -130,7 +131,8 @@ impl Workspace {
                     app.focus.focus(window, cx);
                     app.overlays.prompt = Some(Prompt {
                         question,
-                        text: String::new(),
+                        // Growing would leave a copy of a password behind.
+                        text: Zeroizing::new(String::with_capacity(1024)),
                     });
                     cx.notify();
                 });
@@ -244,7 +246,7 @@ impl Workspace {
 fn a_prompt_hides_secrets_and_takes_text_only_for_an_answer() {
     let prompt = |kind| {
         let (question, answer) = Question::new(kind, None);
-        let text = String::new();
+        let text = Default::default();
         (Prompt { question, text }, answer)
     };
     let secret = |echo| Kind::Secret {
@@ -256,7 +258,7 @@ fn a_prompt_hides_secrets_and_takes_text_only_for_an_answer() {
     password.insert("p\u{e4}ss\r\n");
     assert_eq!(password.shown(&password.text), "••••");
     password.question.answer(password.text);
-    assert_eq!(answer.try_recv().unwrap(), "p\u{e4}ss");
+    assert_eq!(*answer.try_recv().unwrap(), "p\u{e4}ss");
     assert_eq!(prompt(secret(true)).0.shown("code"), "code");
 
     let (mut key, answer) = prompt(Kind::HostKey {

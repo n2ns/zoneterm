@@ -62,24 +62,23 @@ mod tests {
 
     #[test]
     fn slots_are_exclusive_and_reuse_the_lowest_free_pair() {
-        let dir = std::env::temp_dir().join(format!("n2n-slots-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        let dir = temporary.path();
         {
-            let first = Slot::claim(&dir).unwrap();
-            let second = Slot::claim(&dir).unwrap();
+            let first = Slot::claim(dir).unwrap();
+            let second = Slot::claim(dir).unwrap();
             assert_eq!(first.window, "window.json");
             assert_eq!(first.layouts, "layouts.json");
             assert_eq!(second.window, "window-2.json");
             assert_eq!(second.layouts, "layouts-2.json");
             drop(first);
-            let reopened = Slot::claim(&dir).unwrap();
+            let reopened = Slot::claim(dir).unwrap();
             assert_eq!(reopened.window, "window.json");
             assert_eq!(reopened.layouts, "layouts.json");
             drop(second);
-            let next = Slot::claim(&dir).unwrap();
+            let next = Slot::claim(dir).unwrap();
             assert_eq!(next.window, "window-2.json");
             assert_eq!(next.layouts, "layouts-2.json");
         }
-        fs::remove_dir_all(dir).unwrap();
     }
 }

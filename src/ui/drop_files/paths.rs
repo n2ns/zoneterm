@@ -170,15 +170,14 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn local_files_are_quoted_and_missing_ones_refused() {
-        let dir = std::env::temp_dir().join(format!("n2n-drop-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        let dir = temporary.path().to_owned();
         let file = dir.join("it's 图.png");
         std::fs::write(&file, "").unwrap();
         let query = n2n_terminal::host::Query::default();
         let host = n2n_terminal::host::LOCAL;
         let quoted = convert(&query, host, &[file.clone(), dir.clone()]);
         let missing = convert(&query, host, &[dir.join("missing")]);
-        std::fs::remove_dir_all(&dir).unwrap();
         let path = dir.to_str().unwrap();
         assert_eq!(
             quoted.unwrap(),
