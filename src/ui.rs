@@ -417,7 +417,7 @@ impl Workspace {
                             .child(if value.is_empty() && self.text().marked.is_empty() {
                                 tr!("终端名称", "Terminal name").to_owned()
                             } else {
-                                format!("{}{}▏", value, self.composed())
+                                format!("{}{}▏", value, self.composed().as_str())
                             }),
                     ),
             )

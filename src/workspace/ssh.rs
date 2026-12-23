@@ -23,12 +23,18 @@ pub(crate) struct Prompt {
 }
 
 impl Prompt {
+    /// Whether the field shows the answer itself.
+    pub fn echoes(&self) -> bool {
+        matches!(self.question.kind, Kind::Secret { echo: true, .. })
+    }
+
     /// `text` as the field shows it.
-    pub fn shown(&self, text: &str) -> String {
-        match self.question.kind {
-            Kind::Secret { echo: true, .. } => text.to_owned(),
-            _ => "•".repeat(text.chars().count()),
-        }
+    pub fn shown(&self, text: &str) -> Zeroizing<String> {
+        Zeroizing::new(if self.echoes() {
+            text.to_owned()
+        } else {
+            "•".repeat(text.chars().count())
+        })
     }
 
     pub(super) fn insert(&mut self, text: &str) {
@@ -282,10 +288,10 @@ fn a_prompt_hides_secrets_and_takes_text_only_for_an_answer() {
     let (mut password, answer) = prompt(secret(false));
     // A pasted password often ends with a line break.
     password.insert("p\u{e4}ss\r\n");
-    assert_eq!(password.shown(&password.text), "••••");
+    assert_eq!(*password.shown(&password.text), "••••");
     password.question.answer(password.text);
     assert_eq!(*answer.try_recv().unwrap(), "p\u{e4}ss");
-    assert_eq!(prompt(secret(true)).0.shown("code"), "code");
+    assert_eq!(*prompt(secret(true)).0.shown("code"), "code");
 
     let (mut key, answer) = prompt(Kind::HostKey {
         server: "host".into(),

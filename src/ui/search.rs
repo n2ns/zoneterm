@@ -1,6 +1,7 @@
 use super::*;
-use crate::{SessionId, history::Conversation};
+use crate::{SessionId, history::Conversation, workspace::ssh::Prompt};
 use gpui::ScrollHandle;
+use zeroize::Zeroizing;
 
 #[derive(PartialEq, Eq)]
 pub(crate) enum Target {
@@ -145,10 +146,10 @@ impl Search {
 
 impl Workspace {
     /// The input method's composition as text fields show it. It may be part of a password.
-    pub(super) fn composed(&self) -> String {
+    pub(super) fn composed(&self) -> Zeroizing<String> {
         match &self.overlays().prompt {
             Some(prompt) => prompt.shown(&self.text().marked),
-            None => self.text().marked.clone(),
+            None => self.text().marked.clone().into(),
         }
     }
 
@@ -164,6 +165,16 @@ impl Workspace {
         let (marked, caret) =
             crate::workspace::input::marked_text(&composed, self.text().marked_selection.end);
         let (before, after) = marked.split_at(caret);
+        // GPUI copies the text that it draws and does not erase it. An answer that a login
+        // shows, such as a one-time code, is drawn by character, so no copy holds all of it.
+        let apart = self.overlays().prompt.as_ref().is_some_and(Prompt::echoes);
+        let pieces = |a: &str, b: &str| -> Vec<String> {
+            if apart {
+                a.chars().chain(b.chars()).map(String::from).collect()
+            } else {
+                vec![format!("{a}{b}")]
+            }
+        };
         row()
             .flex_1()
             .min_w_0()
@@ -174,7 +185,8 @@ impl Workspace {
                     .text_ellipsis_start()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .child(format!("{query}{before}")),
+                    .when(apart, |s| s.flex().justify_end())
+                    .children(pieces(query, before)),
             )
             .child(
                 canvas(
@@ -198,7 +210,7 @@ impl Workspace {
                 .h(self.settings().ui_px(18.))
                 .flex_none(),
             )
-            .when(!after.is_empty(), |s| s.child(after.to_owned()))
+            .when(!after.is_empty(), |s| s.children(pieces(after, "")))
             .when(query.is_empty() && marked.is_empty(), |s| {
                 s.child(div().text_color(ink.rgb(QUIET)).ml(px(5.)).child(hint))
             })
