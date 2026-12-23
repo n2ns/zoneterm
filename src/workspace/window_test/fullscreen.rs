@@ -27,6 +27,10 @@ pub(super) async fn round_trip(
         })
         .unwrap();
     for (enabled, expected) in [(true, screen), (false, original)] {
+        // It works over a dialog too.
+        handle
+            .update(cx, |app, win, cx| app.set_about(true, win, cx))
+            .unwrap();
         // macOS gives F11 to the desktop.
         press(
             if cfg!(target_os = "macos") {
@@ -65,6 +69,8 @@ pub(super) async fn round_trip(
         };
         let bounds = handle
             .update(cx, |app, win, cx| {
+                assert!(app.overlays.about);
+                app.set_about(false, win, cx);
                 assert_eq!(win.display(cx).unwrap().id(), display);
                 // macOS keeps the title bar and sidebar in full screen.
                 assert_eq!(app.fullscreen(), enabled && cfg!(windows));

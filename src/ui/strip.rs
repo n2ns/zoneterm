@@ -33,6 +33,7 @@ pub(super) enum Strip {
         count: usize,
         menu: Option<Menu>,
         unread: bool,
+        host: String,
         path: Option<gpui::SharedString>,
     },
 }

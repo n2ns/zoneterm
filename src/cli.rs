@@ -72,10 +72,11 @@ fn run_installer(host: &str, agent: Agent, script: &str) -> bool {
         limited(host, "600", &install, timeout)
     } else {
         host::command(host, "~").and_then(|mut command| {
-            command
-                .args(["/usr/bin/setsid", "--wait"])
-                .args(["/usr/bin/timeout", "-k", "10", "600"])
-                .args(install);
+            if cfg!(windows) {
+                // Vendor scripts must not find a terminal to ask in.
+                command.args(["/usr/bin/setsid", "--wait"]);
+            }
+            host::time_limit(&mut command, &["-k", "10", "600"]).args(install);
             let output = host::Query::default().run_for(&mut command, timeout).ok()?;
             output.status.success().then_some(output.stdout)
         })
@@ -99,8 +100,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(windows)]
-    #[ignore = "requires WSL"]
+    #[cfg_attr(windows, ignore = "requires WSL")]
     fn installer_uses_adapter_arguments_without_accessing_the_network() {
         let host = crate::host::default_host().unwrap();
         // Substitute the download in a disposable home after the login shell starts.

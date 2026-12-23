@@ -49,6 +49,7 @@ macro_rules! shortcut {
 mod activity;
 mod appearance;
 mod cases;
+mod dialogs;
 mod dragging;
 mod explorer;
 mod files;

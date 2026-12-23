@@ -2,11 +2,13 @@
 use super::{Agent, LaunchPolicy, SessionId, adapter::ResumeSpec};
 use std::io;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Launch {
     New(Agent),
     Resume(Agent, SessionId),
     Restore(Agent, SessionId),
+    /// The Command Prompt instead of PowerShell, on Windows itself.
+    Cmd,
 }
 
 impl Launch {
@@ -20,6 +22,7 @@ impl Launch {
         let (agent, id) = match self {
             Self::New(agent) => return Ok(vec![mode.into(), agent.command().into()]),
             Self::Resume(agent, id) | Self::Restore(agent, id) => (*agent, id),
+            Self::Cmd => return Err(io::ErrorKind::Unsupported.into()),
         };
         let mut args = vec![mode.into(), agent.command().into()];
         if restore {

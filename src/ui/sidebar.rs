@@ -1,5 +1,7 @@
 use super::*;
-use crate::{settings::FontTarget, shortcuts::Action, tabs::activity};
+use crate::{
+    settings::FontTarget, shortcuts::Action, tabs::activity, workspace::hosts::HostContext,
+};
 
 pub(super) const RAIL_WIDTH: f32 = 48.;
 const TOOL_ICON: f32 = 26.;
@@ -18,6 +20,8 @@ pub(super) fn over_layout_button(p: gpui::Point<gpui::Pixels>, height: gpui::Pix
 }
 
 pub(super) enum SidebarRow<'a> {
+    /// The workspaces below are on this host.
+    Location(&'a HostContext),
     Folder(ProjectRow<'a>),
     Session(&'a Tab),
 }
@@ -43,9 +47,20 @@ impl Workspace {
         &self,
         include_collapsed: bool,
     ) -> impl Iterator<Item = SidebarRow<'_>> {
+        // Workspaces of one host are next to each other. One location needs no heading.
+        let mut previous = self.project_roots().next().map(root::host);
+        let grouped = self
+            .project_roots()
+            .any(|root| Some(root::host(root)) != previous);
+        if grouped {
+            previous = None;
+        }
         self.project_roots()
             .enumerate()
             .flat_map(move |(index, root)| {
+                let host = root::host(root);
+                let heading = (previous.replace(host) != Some(host))
+                    .then(|| SidebarRow::Location(self.host().of(root)));
                 let tabs = self.project_tabs(root);
                 let collapsed = !include_collapsed && self.sidebar_state().collapsed.contains(root);
                 let folder = ProjectRow {
@@ -55,7 +70,9 @@ impl Workspace {
                     collapsed,
                 };
                 let visible = if collapsed { &tabs[..0] } else { tabs };
-                std::iter::once(SidebarRow::Folder(folder))
+                heading
+                    .into_iter()
+                    .chain(std::iter::once(SidebarRow::Folder(folder)))
                     .chain(self.pinned_first(visible).map(SidebarRow::Session))
             })
     }
@@ -76,6 +93,7 @@ impl Workspace {
 
     pub(crate) fn reveal_tab(&self, id: usize) {
         if let Some(index) = self.sidebar_rows(false).position(|item| match item {
+            SidebarRow::Location(_) => false,
             SidebarRow::Session(t) => t.id == id,
             SidebarRow::Folder(folder) => {
                 folder.collapsed && folder.tabs.iter().any(|t| t.id == id)
@@ -232,9 +250,12 @@ impl Workspace {
                             .group_hover("session-line", |s| s.opacity(1.))
                             .hover(move |s| s.bg(rgb(ink.tool_hover("close"))))
                             .tooltip(|_, cx| cx.new(|_| Tip(panes::close_label().into())).into())
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                                 cx.stop_propagation();
-                                this.close(id, cx);
+                                // The next row moves under the second click of a double click.
+                                if e.click_count() <= 1 {
+                                    this.close(id, cx);
+                                }
                             }))
                             .child(ink.tool_icon("close", CLOSE_GLYPH, ink.color(MUTED))),
                     ),
@@ -330,6 +351,33 @@ impl Workspace {
             )
     }
 
+    fn location_heading(&self, host: &HostContext, compact: bool) -> Div {
+        let ink = self.ink();
+        let font_size = self.settings().sidebar_size as f32 - 1.;
+        row()
+            .flex_none()
+            .h(px((font_size + 12.).max(28.)))
+            .px(px(if compact { 3. } else { 6. }))
+            .gap(px(6.))
+            .text_size(px(font_size))
+            .text_color(ink.rgb(QUIET))
+            .child(ink.glyph(host.icon(), 14., QUIET))
+            .child(div().min_w_0().truncate().child(host.label().to_owned()))
+            .children(self.connection_dot(host))
+    }
+
+    /// Whether the connection to an SSH host is open.
+    pub(super) fn connection_dot(&self, host: &HostContext) -> Option<Div> {
+        let color = if host.connected()? { MINT } else { QUIET };
+        Some(
+            div()
+                .flex_none()
+                .size(px(6.))
+                .rounded_full()
+                .bg(self.ink().rgb(color)),
+        )
+    }
+
     fn directory_row(
         &self,
         project: ProjectRow<'_>,
@@ -397,6 +445,7 @@ impl Workspace {
             .when(!compact, |s| {
                 s.child(ink.glyph("folder", 15., if active { MINT } else { QUIET }))
             });
+        let hint: gpui::SharedString = root::label(root).into();
         let close = path.clone();
         line.pr(px(2.))
             .child(
@@ -407,22 +456,25 @@ impl Workspace {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
                             .text_size(px(font_size))
                             .line_height(px(font_size + 6.))
-                            .child(folder_name(root).to_owned()),
+                            .truncate()
+                            .child(folder_name(root::path(root)).to_owned()),
                     )
                     .when_some(summary, |s, status| s.child(ink.dot(status)))
-                    .tooltip(move |_, cx| cx.new(|_| Tip(path.clone())).into()),
+                    .tooltip(move |_, cx| cx.new(|_| Tip(hint.clone())).into()),
             )
             .child(
                 ink.tool(index, "close", tr!("关闭工作区", "Close Workspace"))
                     .size(px(22.))
                     .opacity(0.)
                     .group_hover("project-line", |s| s.opacity(1.))
-                    .on_click(cx.listener(move |this, _, win, cx| {
+                    .on_click(cx.listener(move |this, e: &gpui::ClickEvent, win, cx| {
                         this.focus().focus(win, cx);
-                        this.request_close_project(&close, cx);
+                        // The next row moves under the second click of a double click.
+                        if e.click_count() <= 1 {
+                            this.request_close_project(&close, cx);
+                        }
                     })),
             )
             .child(self.directory_launch_button(index, root, 24., cx))
@@ -542,16 +594,15 @@ impl Workspace {
             );
         let mut list = div()
             .id("sessions")
-            .track_scroll(self.scroll())
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
             .gap(px(2.))
-            .overflow_y_scroll()
             .px(px(inset));
         for item in self.sidebar_rows(false) {
             list = match item {
+                SidebarRow::Location(host) => list.child(self.location_heading(host, compact)),
                 SidebarRow::Folder(folder) => list.child(self.directory_row(folder, compact, cx)),
                 // The insertion line depends on the current row order,
                 // so let GPUI hit-test each frame during a drag.
@@ -589,7 +640,7 @@ impl Workspace {
             .flex_col()
             .size_full()
             .child(header)
-            .child(list)
+            .child(scrollbar::scrolled(ink, list).track(self.scroll()))
     }
 
     pub(super) fn sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -614,6 +665,13 @@ impl Workspace {
                     .border_color(ink.rgb(BORDER));
                 s.child(if self.sidebar_state().activity {
                     panel.child(self.activity_panel(panel_width, cx))
+                } else if self.sidebar_state().tree.is_some() && self.project_root().is_none() {
+                    panel.child(
+                        div()
+                            .p(px(10.))
+                            .text_color(ink.rgb(MUTED))
+                            .child(tr!("没有打开的工作区", "No open workspace")),
+                    )
                 } else if let Some(tree) = &self.sidebar_state().tree {
                     panel.child(self.directory_tree(tree, panel_width, cx))
                 } else {

@@ -11,6 +11,7 @@ mod inbox;
 mod keys;
 mod notifications;
 mod placement;
+mod root;
 mod screen;
 mod settings;
 mod shortcuts;

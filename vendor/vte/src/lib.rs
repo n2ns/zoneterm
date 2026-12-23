@@ -472,7 +472,10 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 self.reset_params();
                 self.state = State::PrivateOscEscape;
             },
-            b' '..=b'~' if !self.osc_raw.is_empty() && self.osc_raw.len() < limit as usize => {
+            // Paths in a record can be UTF-8. Only control characters are refused.
+            b' '..=b'~' | 0x80..=0xFF
+                if !self.osc_raw.is_empty() && self.osc_raw.len() < limit as usize =>
+            {
                 #[cfg(not(feature = "std"))]
                 if self.osc_raw.is_full() {
                     self.osc_raw.clear();

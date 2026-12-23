@@ -43,7 +43,7 @@ impl Inbox {
             status: tab.status,
             unread: background,
         });
-        background && !is_muted(muted, host, &tab.directory)
+        background && !is_muted(muted, host, crate::root::path(&tab.directory))
     }
 
     fn push(&mut self, notice: Notice) {

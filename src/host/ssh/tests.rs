@@ -1,6 +1,7 @@
 //! Logging in and opening terminals against a server on this machine.
 use super::test_server::{CHANNELS, CODE, PASSWORD, Policy, Relay, Server, new_key, start_agent};
 use super::*;
+use russh::keys::{Algorithm, EcdsaCurve, PrivateKey, key::safe_rng};
 use std::sync::MutexGuard;
 
 const SIZE: WindowSize = WindowSize {
@@ -32,6 +33,10 @@ fn answering<T: Send>(
                 let note = question.note.map_or("", |_| " (again)");
                 asked.push(match &question.kind {
                     Kind::HostKey { server, .. } => format!("key of {server}{note}"),
+                    Kind::ChangedKey { server, old, new } => {
+                        assert!(old.1 != new.1 && new.1.starts_with("SHA256:"));
+                        format!("changed key of {server}{note}")
+                    }
                     Kind::Secret { label, echo } => format!("{label} {echo}{note}"),
                     Kind::Notice(text) => format!("notice {text}"),
                 });
@@ -99,23 +104,195 @@ fn a_changed_or_unrecorded_key_never_receives_a_password() {
     let line = format!("[127.0.0.1]:{} {other}\n", server.port());
 
     std::fs::write(server.known_hosts(), &line).unwrap();
+    let question = format!("changed key of [127.0.0.1]:{}", server.port());
+    // Accepting every unknown key does not accept a changed one.
+    for option in ["", "stricthostkeychecking no"] {
+        server.configure(option);
+        let (result, asked) = answering(&[None], || connect(&host));
+        assert!(result.is_err());
+        assert_eq!(asked, [question.as_str()]);
+        assert_eq!(std::fs::read_to_string(server.known_hosts()).unwrap(), line);
+    }
+
+    // The configuration rules a new key out. The message names the line to delete.
+    server.configure("stricthostkeychecking yes");
     let (result, _) = answering(&[], || connect(&host));
-    // The message names the line to delete.
     assert!(result.unwrap_err().contains("known_hosts:1"));
     assert_eq!(std::fs::read_to_string(server.known_hosts()).unwrap(), line);
 
-    // Accepting every unknown key does not accept a changed one.
-    server.configure("stricthostkeychecking no");
-    assert!(answering(&[], || connect(&host)).0.is_err());
-
     std::fs::remove_file(server.known_hosts()).unwrap();
-    server.configure("stricthostkeychecking yes");
     assert!(answering(&[], || connect(&host)).0.is_err());
     assert!(server.log.lock().unwrap().passwords.is_empty());
 
     server.configure("stricthostkeychecking accept-new");
     assert!(answering(&[Some(PASSWORD)], || connect(&host)).0.is_ok());
     assert!(server.known_hosts().exists());
+}
+
+#[test]
+fn a_changed_key_is_replaced_once_the_user_agrees() {
+    let _turn = turn();
+    let server = password_server();
+    let host = server.host();
+    let old = new_key().public_key().to_openssh().unwrap();
+    let name = format!("[127.0.0.1]:{}", server.port());
+    std::fs::write(
+        server.known_hosts(),
+        format!("{name},lab {old}\nother {old}\n"),
+    )
+    .unwrap();
+    // The login goes on by itself.
+    let (result, asked) = answering(&[Some(""), Some(PASSWORD)], || connect(&host));
+    assert_eq!(result, Ok(()));
+    assert_eq!(asked[0], format!("changed key of {name}"));
+    let recorded = std::fs::read_to_string(server.known_hosts()).unwrap();
+    let kept = format!("lab {old}\nother {old}\n{name} ssh-ed25519 ");
+    assert!(recorded.starts_with(&kept), "{recorded}");
+}
+
+#[test]
+fn a_login_goes_on_when_the_server_did_not_wait_for_the_decision() {
+    let _turn = turn();
+    let server = Server::start(Policy {
+        password: true,
+        patience: Some(Duration::from_secs(1)),
+        ..Default::default()
+    });
+    let host = server.host();
+    let old = new_key().public_key().to_openssh().unwrap();
+    let line = format!("[127.0.0.1]:{} {old}\n", server.port());
+    std::fs::write(server.known_hosts(), line).unwrap();
+    let questions = questions();
+    let login = std::thread::spawn(move || connect(&host));
+    let question = questions.recv_blocking().unwrap();
+    assert!(matches!(question.kind, Kind::ChangedKey { .. }));
+    std::thread::sleep(Duration::from_secs(2));
+    question.answer(Default::default());
+    // The key is not asked again.
+    while !login.is_finished() {
+        if let Ok(question) = questions.try_recv() {
+            assert!(matches!(question.kind, Kind::Secret { .. }));
+            question.answer(PASSWORD.to_owned().into());
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(login.join().unwrap(), Ok(()));
+    assert_eq!(server.log.lock().unwrap().connections, 2);
+}
+
+#[test]
+fn a_changed_key_in_a_file_of_the_system_is_refused() {
+    let _turn = turn();
+    let server = password_server();
+    let host = server.host();
+    let old = new_key().public_key().to_openssh().unwrap();
+    // The message names the line there.
+    let global = server.known_hosts().with_file_name("global");
+    let line = format!("[127.0.0.1]:{} {old}\n", server.port());
+    std::fs::write(&global, &line).unwrap();
+    server.configure(&format!("globalknownhostsfile {}", global.display()));
+    let (result, _) = answering(&[], || connect(&host));
+    assert!(result.unwrap_err().contains("global:1"));
+    assert_eq!(std::fs::read_to_string(&global).unwrap(), line);
+}
+
+#[test]
+fn a_key_recorded_without_the_port_is_trusted() {
+    let _turn = turn();
+    let key = new_key();
+    let known = key.public_key().to_openssh().unwrap();
+    let other = new_key().public_key().to_openssh().unwrap();
+    let policy = Policy {
+        password: true,
+        ..Default::default()
+    };
+    let server = Server::with_key(policy, key);
+    let host = server.host();
+    let question = format!("key of [127.0.0.1]:{}", server.port());
+
+    // Another key without the port may belong to another server at this address.
+    std::fs::write(server.known_hosts(), format!("127.0.0.1 {other}\n")).unwrap();
+    let (result, asked) = answering(&[None], || connect(&host));
+    assert!(result.is_err());
+    assert_eq!(asked, [question.as_str()]);
+
+    // An alias replaces the address, so the address alone does not count.
+    let line = format!("127.0.0.1 {known}\n");
+    std::fs::write(server.known_hosts(), &line).unwrap();
+    server.configure("hostkeyalias lab");
+    let (result, asked) = answering(&[None], || connect(&host));
+    assert!(result.is_err());
+    assert_eq!(asked, ["key of lab"]);
+
+    // A record with the port comes first.
+    let changed = format!("{line}[127.0.0.1]:{} {other}\n", server.port());
+    std::fs::write(server.known_hosts(), changed).unwrap();
+    server.configure("");
+    let (result, asked) = answering(&[None], || connect(&host));
+    assert!(result.is_err());
+    assert_eq!(asked, [format!("changed {question}")]);
+
+    std::fs::write(server.known_hosts(), &line).unwrap();
+    server.configure("stricthostkeychecking yes");
+    let (result, _) = answering(&[Some(PASSWORD)], || connect(&host));
+    assert_eq!(result, Ok(()));
+    assert_eq!(std::fs::read_to_string(server.known_hosts()).unwrap(), line);
+}
+
+#[test]
+fn a_revoked_key_is_refused_even_if_it_is_known() {
+    let _turn = turn();
+    let key = new_key();
+    let known = key.public_key().to_openssh().unwrap();
+    let other = new_key().public_key().to_openssh().unwrap();
+    let policy = Policy {
+        password: true,
+        ..Default::default()
+    };
+    let server = Server::with_key(policy, key);
+    let host = server.host();
+    let line = format!("[127.0.0.1]:{} {known}\n", server.port());
+    std::fs::write(server.known_hosts(), &line).unwrap();
+    let file = server.known_hosts().with_file_name("revoked");
+    server.configure(&format!("revokedhostkeys {}", file.display()));
+
+    let refused = |text: Option<&[u8]>| {
+        if let Some(text) = text {
+            std::fs::write(&file, text).unwrap();
+        }
+        let (result, _) = answering(&[], || connect(&host));
+        assert!(result.unwrap_err().contains("revoked"));
+    };
+    // A list that is missing or in a form that cannot be checked lets no server through.
+    refused(None);
+    refused(Some(b"SSHKRL\n\0\0\0"));
+    // Windows PowerShell writes text files like these.
+    refused(Some(format!("\u{feff}{other}\n").as_bytes()));
+    let wide: Vec<u8> = other.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    refused(Some(&wide));
+    refused(Some(format!("{other}\n{known} old laptop\n").as_bytes()));
+    let certificate = "ssh-ed25519-cert-v01@openssh.com AAAA";
+    let text = format!("# {known}\n\n{certificate}\n{other}\n");
+    std::fs::write(&file, text).unwrap();
+    let (result, _) = answering(&[Some(PASSWORD)], || connect(&host));
+    assert_eq!(result, Ok(()));
+}
+
+#[test]
+fn a_server_shows_the_key_that_is_recorded_without_the_port() {
+    let _turn = turn();
+    let curve = EcdsaCurve::NistP256;
+    let ecdsa = PrivateKey::random(&mut safe_rng(), Algorithm::Ecdsa { curve }).unwrap();
+    let known = ecdsa.public_key().to_openssh().unwrap();
+    let policy = Policy {
+        password: true,
+        ..Default::default()
+    };
+    let server = Server::with_keys(policy, vec![new_key(), ecdsa]);
+    std::fs::write(server.known_hosts(), format!("127.0.0.1 {known}\n")).unwrap();
+    server.configure("stricthostkeychecking yes");
+    let (result, _) = answering(&[Some(PASSWORD)], || connect(&server.host()));
+    assert_eq!(result, Ok(()));
 }
 
 #[test]
@@ -200,6 +377,19 @@ fn key_files_log_in_and_encrypted_ones_ask_for_the_passphrase() {
     save(&server, &locked);
     let answers = [Some("1"), Some("2"), Some("3"), Some(PASSWORD)];
     assert_eq!(answering(&answers, || connect(&server.host())).0, Ok(()));
+
+    // N2N cannot sign with the file of a hardware key, so the next method follows.
+    use russh::keys::ssh_key::{private, public};
+    let signer = new_key();
+    let point = *signer.public_key().key_data().ed25519().unwrap();
+    let hardware = public::SkEd25519::new(point, "ssh:");
+    let hardware = private::SkEd25519::new(hardware, 1, vec![7; 64]).unwrap();
+    let hardware = russh::keys::PrivateKey::new(hardware.into(), "").unwrap();
+    let server = Server::start(policy(&hardware));
+    save(&server, &hardware);
+    let (result, asked) = answering(&[Some(PASSWORD)], || connect(&server.host()));
+    assert_eq!(result, Ok(()));
+    assert!(asked[0].contains("tester@127.0.0.1"), "{asked:?}");
 
     // Cancelling the passphrase ends the login.
     let server = Server::start(policy(&key));
@@ -324,7 +514,7 @@ fn a_reconnect_never_sends_the_password_to_another_server() {
     assert_eq!(login("hostkeyalias lab", password), Ok(()));
     assert_eq!(login("hostkeyalias lab", &[]), Ok(()));
     // The same name with a key that could not be recorded.
-    assert!(login(&format!("hostkeyalias lab\n{changed}"), &[]).is_err());
+    assert!(login(&format!("hostkeyalias lab\n{changed}"), &[None]).is_err());
     assert!(other.log.lock().unwrap().passwords.is_empty());
     // The configuration now names another server, so everything is asked again.
     assert_eq!(login(&changed, password), Ok(()));
@@ -494,6 +684,21 @@ fn a_request_that_timed_out_frees_its_place_on_the_connection() {
     std::thread::sleep(Duration::from_millis(500));
     let _terminals = [(); CHANNELS].map(|()| open(&host, "/", "", SIZE).unwrap());
     assert_eq!(server.log.lock().unwrap().connections, 1);
+}
+
+#[test]
+fn an_address_that_does_not_answer_leaves_time_for_the_next() {
+    // Windows tries a closed port for two seconds.
+    let closed = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let dead = closed.local_addr().unwrap();
+    drop(closed);
+    let open = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addresses = [dead, open.local_addr().unwrap()];
+    let limit = Duration::from_millis(500);
+    let stream = RUNTIME.block_on(login::connect_any(addresses, limit));
+    assert_eq!(stream.unwrap().unwrap().peer_addr().unwrap(), addresses[1]);
+    let stream = RUNTIME.block_on(login::connect_any([dead], limit));
+    assert!(!matches!(stream, Some(Ok(_))));
 }
 
 #[test]

@@ -26,28 +26,30 @@ impl Entry {
             .agent
             .map_or(tr!("普通终端 shell", "terminal shell"), Agent::label);
         let command = tab.agent.map_or("", Agent::command);
-        let keywords =
-            format!("{title} {kind} {command} {} {}", tab.directory, tab.cwd).to_lowercase();
+        let host = root::host(&tab.directory).unwrap_or_default();
+        let path = root::label(&root::join(host, &tab.cwd));
+        let keywords = format!("{title} {kind} {command} {} {path}", tab.directory).to_lowercase();
         Self {
             target: Target::Tab(tab.id, tab.agent),
             title,
-            path: tab.cwd.clone(),
+            path,
             root: None,
             keywords,
         }
     }
 
+    /// The folder at a workspace root.
     pub(crate) fn directory(path: &str) -> Self {
         Self {
             target: Target::Directory,
-            title: path
+            title: root::path(path)
                 .rsplit('/')
                 .find(|s| !s.is_empty())
                 .unwrap_or("/")
                 .to_owned(),
             path: path.to_owned(),
             root: None,
-            keywords: path.to_lowercase(),
+            keywords: format!("{path} {}", root::label(path)).to_lowercase(),
         }
     }
 
@@ -247,11 +249,9 @@ impl Workspace {
             );
         let list = div()
             .id("search-list")
-            .track_scroll(&search.scroll)
             .max_h(px(
                 (f32::from(win.viewport_size().height) - 140.).clamp(44., 360.)
             ))
-            .overflow_y_scroll()
             .when(search.visible.is_empty(), |s| {
                 s.child(div().p_3().text_color(ink.rgb(MUTED)).child(
                     if search.history && search.entries.is_empty() {
@@ -281,7 +281,7 @@ impl Workspace {
                             Target::Directory => (
                                 ink.glyph("folder", 16., MUTED).into_any_element(),
                                 tr!("新建终端", "New Terminal"),
-                                entry.path.clone(),
+                                root::label(&entry.path),
                             ),
                             Target::History(agent, ref id) => (
                                 ink.session_icon(Some(agent)),
@@ -358,7 +358,9 @@ impl Workspace {
                             item.into_any_element()
                         }
                     }),
-            );
+            )
+            .map(|area| scrollbar::scrolled(ink, area))
+            .track(&search.scroll);
         div()
             .absolute()
             .inset_0()
@@ -368,13 +370,10 @@ impl Workspace {
             .justify_center()
             .items_start()
             .pt(px(TITLE + 6.))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, win, cx| {
-                    cx.stop_propagation();
-                    this.finish_search(None, win, cx);
-                }),
-            )
+            .on_any_mouse_down(cx.listener(|this, _, win, cx| {
+                cx.stop_propagation();
+                this.finish_search(None, win, cx);
+            }))
             .child(
                 div()
                     .w(self
@@ -387,10 +386,11 @@ impl Workspace {
                     .shadow_lg()
                     .border_1()
                     .border_color(ink.rgb(0x393a40))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     .child(field)
                     .child(div().p(px(6.)).child(list)),
             )
+            .child(dialogs::press_guard(cx))
     }
 }
 
@@ -477,4 +477,11 @@ pub(crate) fn filter_matches_multiple_terms_and_resets_selection() {
     search.query.clear();
     search.filter();
     assert_eq!(search.visible, [0, 1]);
+}
+
+#[test]
+fn the_top_folder_of_a_host_is_named_by_its_path() {
+    for (root, title) in [("ssh:dev:/", "/"), ("ssh:dev:/srv/app", "app"), ("/", "/")] {
+        assert_eq!(Entry::directory(root).title, title);
+    }
 }

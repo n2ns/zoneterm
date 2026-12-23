@@ -5,6 +5,7 @@ pub(crate) mod activity;
 
 use crate::session::LaunchPolicy;
 use gpui::{Bounds, Pixels};
+use n2n_terminal::host::windows;
 use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
 
@@ -31,6 +32,8 @@ pub(crate) struct Tab {
     pub shell: Option<Box<crate::workspace::restart::ParkedShell>>,
     /// Used only to deduplicate history requests until the CLI reports its identity.
     pending_resume: Option<(Agent, SessionId)>,
+    /// The shell is the Command Prompt instead of PowerShell, on Windows itself.
+    pub cmd: bool,
     /// A manual name, which takes precedence over every automatic title.
     pub name: Option<String>,
     /// An explicit tab theme overrides the workspace directory's theme.
@@ -54,6 +57,7 @@ pub(crate) struct TabView {
     pub bounds: Bounds<Pixels>,
     pub wheel_remainder: f32,
     pub previews: ui::drop_files::Previews,
+    pub grip: ui::scrollbar::Grip,
 }
 
 impl Tab {
@@ -79,6 +83,7 @@ impl Tab {
             restart: None,
             shell: None,
             pending_resume: None,
+            cmd: false,
             name: None,
             theme: None,
             session,
@@ -91,6 +96,7 @@ impl Tab {
     }
 
     pub fn track_launch(&mut self, launch: Option<crate::session::Launch>) {
+        self.cmd |= launch == Some(crate::session::Launch::Cmd);
         self.pending_resume = match launch {
             Some(
                 crate::session::Launch::Resume(agent, id)
@@ -156,7 +162,7 @@ impl Tab {
                 )
             })
             .trim_start();
-        let text = agent.display_title(text, &self.directory);
+        let text = agent.display_title(text, crate::root::path(&self.directory));
         if text.is_empty() || text.len() == title.len() {
             title
         } else {
@@ -204,6 +210,11 @@ impl Tab {
                     .or_else(|| self.pending_resume.as_ref().map(|(a, _)| *a))
                 {
                     Some(agent) => agent.label().into(),
+                    None if crate::root::host(&self.directory) == Some(windows::NAME) => {
+                        // Short enough to show the number in a narrow sidebar.
+                        let shell = if self.cmd { "CMD" } else { "PS" };
+                        format!("{shell} {}", self.number)
+                    }
                     None => tr_fmt!("终端 {}", "Terminal {}", self.number),
                 }
             })
@@ -362,13 +373,20 @@ impl Tabs {
     }
 }
 
+/// A console without a title of its own has that of its program.
+const WINDOWS_SHELLS: [&str; 4] = ["wsl.exe", "powershell.exe", "pwsh.exe", "cmd.exe"];
+
 pub fn session_title(title: &str) -> Option<&str> {
+    // The Command Prompt adds the running command to its title.
+    let title = title.split_once("cmd.exe - ").map_or(title, |(_, t)| t);
     let title = title.trim();
     let shell_prompt = title.split_once(':').is_some_and(|(host, path)| {
         host.contains('@') && path.trim_start().starts_with(['~', '/'])
     });
     if shell_prompt
-        || title.to_ascii_lowercase().ends_with("wsl.exe")
+        || WINDOWS_SHELLS
+            .iter()
+            .any(|shell| title.to_ascii_lowercase().ends_with(shell))
         || matches!(
             title,
             "" | "WSL" | "bash" | "-bash" | "zsh" | "-zsh" | "sh" | "fish"
@@ -388,10 +406,15 @@ fn uses_application_titles_and_skips_shell_prompts() {
         "user@host: ~/_projects",
         "user@host:/src",
         r"C:\Windows\System32\wsl.exe",
+        r"C:\Windows\System32\cmd.exe",
     ] {
         assert_eq!(session_title(title), None);
     }
     assert_eq!(session_title("  修复登录流程  "), Some("修复登录流程"));
+    assert_eq!(
+        session_title(r"C:\Windows\System32\cmd.exe - ping host"),
+        Some("ping host")
+    );
     assert_eq!(session_title("Codex · n2n"), Some("Codex · n2n"));
 }
 

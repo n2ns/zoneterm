@@ -4,7 +4,7 @@ mod storage;
 use crate::theme::{DirectoryThemes, TerminalDefault, Theme};
 pub(crate) use storage::Storage;
 mod writer;
-use crate::{Agent, i18n::LanguagePreference};
+use crate::{Agent, i18n::LanguagePreference, root};
 pub(crate) use fonts::FontTarget;
 #[cfg(test)]
 use gpui::WindowAppearance;
@@ -44,6 +44,9 @@ pub(crate) struct Settings {
     pub sidebar_hidden: bool,
     #[serde(default)]
     pub show_hidden_directories: bool,
+    #[serde(default)]
+    pub show_ignored_files: bool,
+    /// The size of all large dialogs, the folder picker among them.
     #[serde(default)]
     pub picker_size: Option<gpui::Size<gpui::Pixels>>,
     pub hibernate: bool,
@@ -124,6 +127,7 @@ impl Default for Settings {
             sidebar_size: FontTarget::Sidebar.defaults().1,
             sidebar_hidden: true,
             show_hidden_directories: false,
+            show_ignored_files: false,
             picker_size: None,
             hibernate: false,
             restore_ai: Self::default_enabled(),
@@ -240,6 +244,12 @@ impl Settings {
         true
     }
 
+    /// Whether the file panel and the folder picker list `entry`.
+    pub(crate) fn shows(&self, entry: &crate::dirs::Entry) -> bool {
+        (self.show_hidden_directories || !entry.name.starts_with('.'))
+            && (self.show_ignored_files || !entry.ignored)
+    }
+
     pub(crate) fn auto_allow(&self, agent: Agent) -> bool {
         self.unreadable.is_none()
             && self
@@ -317,24 +327,27 @@ impl Settings {
 }
 
 type History = std::collections::BTreeMap<String, Vec<String>>;
-const RECENT_LIMIT: usize = 5;
+const PINNED_LIMIT: usize = 5;
 
 #[derive(Clone, Copy)]
 pub(crate) enum DirectoryEdit {
     Visit,
+    Forget,
     Pin(bool),
 }
 
 impl DirectoryEdit {
-    pub fn apply(self, dirs: &mut Vec<String>, path: &str) {
+    pub fn apply(self, host: &str, dirs: &mut Vec<String>, path: &str) {
+        let known = dirs.iter().find(|dir| root::same_folder(host, dir, path));
+        let path = &known.map_or(path, |dir| dir).to_owned();
         match self {
             Self::Visit => {
                 dirs.retain(|p| p != path);
                 dirs.insert(0, path.to_owned());
                 dirs.truncate(12);
             }
-            Self::Pin(false) => dirs.retain(|p| p != path),
-            Self::Pin(true) if dirs.len() < RECENT_LIMIT && !dirs.iter().any(|p| p == path) => {
+            Self::Forget | Self::Pin(false) => dirs.retain(|p| p != path),
+            Self::Pin(true) if dirs.len() < PINNED_LIMIT && !dirs.iter().any(|p| p == path) => {
                 dirs.insert(0, path.to_owned());
             }
             Self::Pin(true) => (),
@@ -343,14 +356,22 @@ impl DirectoryEdit {
 
     pub fn save(self, host: String, path: String, initial: Vec<String>) -> io::Result<Vec<String>> {
         let file = match self {
-            Self::Visit => RECENT,
+            Self::Visit | Self::Forget => RECENT,
             Self::Pin(_) => PINNED,
         };
-        update(file, |history: &mut History| {
-            let dirs = history.entry(host).or_insert(initial);
-            self.apply(dirs, &path);
-            Ok(dirs.clone())
-        })
+        update(file, |history| Ok(self.edit(history, host, &path, initial)))
+    }
+
+    fn edit(
+        self,
+        history: &mut History,
+        host: String,
+        path: &str,
+        initial: Vec<String>,
+    ) -> Vec<String> {
+        let dirs = history.entry(host.clone()).or_insert(initial);
+        self.apply(&host, dirs, path);
+        dirs.clone()
     }
 }
 
@@ -358,13 +379,69 @@ impl DirectoryEdit {
 fn queued_directory_edits_merge_with_other_windows_by_intent() {
     let mut dirs = vec!["/other".into()];
     for _ in 0..2 {
-        DirectoryEdit::Pin(true).apply(&mut dirs, "/local");
+        DirectoryEdit::Pin(true).apply("Ubuntu", &mut dirs, "/local");
     }
     assert_eq!(dirs, ["/local", "/other"]);
-    DirectoryEdit::Visit.apply(&mut dirs, "/other");
+    DirectoryEdit::Visit.apply("Ubuntu", &mut dirs, "/other");
     assert_eq!(dirs, ["/other", "/local"]);
-    DirectoryEdit::Pin(false).apply(&mut dirs, "/local");
+    DirectoryEdit::Pin(false).apply("Ubuntu", &mut dirs, "/local");
     assert_eq!(dirs, ["/other"]);
+    DirectoryEdit::Forget.apply("Ubuntu", &mut dirs, "/other");
+    assert!(dirs.is_empty());
+    // Windows ignores case, so the folder keeps the name it has in the list.
+    use n2n_terminal::host::windows::NAME;
+    let mut dirs = vec!["/D:/x".into(), "/D:/_Dev/\u{c4}b".into()];
+    DirectoryEdit::Visit.apply(NAME, &mut dirs, "/D:/_dev/\u{e4}B");
+    assert_eq!(dirs, ["/D:/_Dev/\u{c4}b", "/D:/x"]);
+    DirectoryEdit::Forget.apply(NAME, &mut dirs, "/D:/X");
+    assert_eq!(dirs, ["/D:/_Dev/\u{c4}b"]);
+}
+
+/// Drop the recent and pinned folders of `host`.
+pub(crate) fn forget_host(host: &str) -> io::Result<()> {
+    for file in [RECENT, PINNED] {
+        update(file, |history| {
+            forget_folders(history, host);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+fn forget_folders(history: &mut History, host: &str) {
+    // Without an entry, another window would save its own list again.
+    history.entry(host.to_owned()).or_default().clear();
+}
+
+#[test]
+fn a_removed_host_does_not_return_with_the_folders_of_another_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(RECENT);
+    write_file(&path, br#"{"ssh:dev":["/a","/b"],"Ubuntu":["/keep"]}"#).unwrap();
+    update_file(&path, |history| {
+        forget_folders(history, "ssh:dev");
+        Ok(())
+    })
+    .unwrap();
+    let saved = read_file::<History>(&path).unwrap();
+    assert_eq!(saved["Ubuntu"], ["/keep"]);
+    assert!(saved["ssh:dev"].is_empty());
+    // Another window still shows the old folders and opens one of them.
+    let dirs = update_file(&path, |history: &mut History| {
+        Ok(DirectoryEdit::Visit.edit(history, "ssh:dev".into(), "/b", vec!["/a".into()]))
+    });
+    assert_eq!(dirs.unwrap(), ["/b"]);
+}
+
+/// The names of the hosts that have recent or pinned folders.
+pub(crate) fn hosts_with_folders() -> std::collections::BTreeSet<String> {
+    [RECENT, PINNED]
+        .into_iter()
+        .filter_map(read_shared::<History>)
+        .flatten()
+        .filter(|(_, dirs)| !dirs.is_empty())
+        .map(|(host, _)| host)
+        .collect()
 }
 
 pub(crate) fn recent_dirs(host: &str) -> Vec<String> {
@@ -381,40 +458,6 @@ pub(crate) fn shared_dirs(file: &str, host: &str) -> Option<Vec<String>> {
             .remove(host)
             .unwrap_or_default(),
     )
-}
-
-pub(crate) fn home_dirs<'a>(
-    pinned: &'a [String],
-    current: &'a str,
-    recent: &'a [String],
-) -> Vec<&'a str> {
-    let mut dirs = Vec::with_capacity(RECENT_LIMIT);
-    for path in pinned
-        .iter()
-        .map(String::as_str)
-        .chain(std::iter::once(current))
-        .chain(recent.iter().map(String::as_str))
-    {
-        if !dirs.contains(&path) {
-            dirs.push(path);
-            if dirs.len() == RECENT_LIMIT {
-                break;
-            }
-        }
-    }
-    dirs
-}
-
-#[test]
-fn home_keeps_pins_and_shell_directory_without_duplicate_recent_rows() {
-    let recent = ["B", "C", "B", "D", "E", "F"].map(String::from);
-    assert_eq!(
-        home_dirs(&["A".into(), "C".into()], "D", &recent),
-        ["A", "C", "D", "B", "E"]
-    );
-    assert_eq!(home_dirs(&[], "B", &recent), ["B", "C", "D", "E", "F"]);
-    let full = ["1", "2", "3", "4", "5"].map(String::from);
-    assert_eq!(home_dirs(&full, "B", &recent), ["1", "2", "3", "4", "5"]);
 }
 
 // Windows can open a file with no sharing, which makes it unreadable to others.
@@ -562,6 +605,36 @@ fn windows_system_path_defaults_on_and_persists_when_disabled() {
     let saved = serde_json::to_vec(&settings).unwrap();
     let loaded: Settings = serde_json::from_slice(&saved).unwrap();
     assert!(!loaded.launch_policy().append_windows_system_path);
+}
+
+#[test]
+fn hidden_and_ignored_entries_have_a_switch_each() {
+    let entry = |name: &str, ignored| crate::dirs::Entry {
+        name: name.into(),
+        is_dir: true,
+        ignored,
+    };
+    let entries = [
+        entry("src", false),
+        entry(".config", false),
+        entry("target", true),
+        entry(".cache", true),
+    ];
+    for (hidden, ignored, expected) in [
+        (false, false, &[0][..]),
+        (true, false, &[0, 1]),
+        (false, true, &[0, 2]),
+        (true, true, &[0, 1, 2, 3]),
+    ] {
+        let settings = Settings {
+            show_hidden_directories: hidden,
+            show_ignored_files: ignored,
+            ..Default::default()
+        };
+        let shown = (0..4).filter(|&i| settings.shows(&entries[i]));
+        assert_eq!(shown.collect::<Vec<_>>(), expected);
+    }
+    assert!(!Settings::default().show_ignored_files);
 }
 
 #[test]

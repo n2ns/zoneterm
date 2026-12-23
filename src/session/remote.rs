@@ -26,7 +26,7 @@ impl Session {
             ..Default::default()
         });
         let token = protocol::token()?;
-        let script = script(&token, args, policy);
+        let script = script(&token, args, policy, &host::ssh_helper_path(host));
         proxy.state.lock().binding = Binding::new(token);
         let (host, directory) = (host.to_owned(), directory.to_owned());
         std::thread::Builder::new()
@@ -47,14 +47,14 @@ impl Session {
 }
 
 /// The bridge that `monitored` runs on a local host, with its environment and `args`.
-fn script(token: &str, args: &[String], policy: LaunchPolicy) -> String {
+fn script(token: &str, args: &[String], policy: LaunchPolicy, helper: &str) -> String {
     let policy = LaunchPolicy {
         // Only WSL has them.
         #[cfg(windows)]
         append_windows_system_path: false,
         ..policy
     };
-    let bridge = crate::ai::launch::script(policy, &host::ssh_helper_path());
+    let bridge = crate::ai::launch::script(policy, helper);
     let args = args.iter().map(|arg| ssh::quote(arg)).collect::<Vec<_>>();
     format!(
         "export N2N_PTY_TOKEN={token}\nset -- {}\n{bridge}",
@@ -246,6 +246,8 @@ pub(super) mod tests {
         fn log_in(home: &str, route: impl FnOnce(u16) -> u16) -> Self {
             let server = Server::start(Policy {
                 password: true,
+                // As small as that of Dropbear.
+                window: Some(24 * 1024),
                 linux: Some(home.to_owned()),
                 ..Default::default()
             });
@@ -277,7 +279,9 @@ pub(super) mod tests {
     fn an_ssh_helper_command_can_run_longer_than_other_requests() {
         let _turn = turn();
         let home = wsl("mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX");
-        let linux = Linux::start(home.trim());
+        let linux = Linux::log_in(home.trim(), |port| port);
+        // The alias led to a Mac before.
+        host::remember_mac(&linux.server.host());
         let command = ["time-limit", "60", "/bin/sh", "-c", "sleep 31; echo done"];
         let (query, timeout) = (host::Query::default(), Duration::from_secs(60));
         let output = host::run_helper(&query, &linux.server.host(), &command, timeout).unwrap();
@@ -292,7 +296,8 @@ pub(super) mod tests {
         // The helper cannot be installed in place of a file.
         let home =
             wsl("d=$(mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX) && touch $d/.n2n-server && echo $d");
-        let linux = Linux::start(home.trim());
+        // The installation fails while N2N is still sending the helper.
+        let linux = Linux::log_in(home.trim(), slow_link);
         let host = linux.server.host();
         let id = SessionId::parse(Agent::Claude, "00000000-0000-0000-0000-000000000005").unwrap();
         let check = || {
@@ -303,6 +308,7 @@ pub(super) mod tests {
         // Terminals open anyway.
         let (session, _rx) = launch(&host);
         wait_for(&session, "$");
+        drop(session);
         let offline = Server::start(Policy::default());
         let query = host::Query::default();
         let error = crate::ai::recovery::check_session(
@@ -317,35 +323,37 @@ pub(super) mod tests {
         assert_ne!(error.kind(), io::ErrorKind::NotFound);
     }
 
+    /// A port that forwards 40 KB/s from N2N to `target`.
+    #[cfg(windows)]
+    fn slow_link(target: u16) -> u16 {
+        use std::io::{Read, Write};
+        use std::net::{Shutdown, TcpListener, TcpStream};
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut near, _) = listener.accept().unwrap();
+            let mut far = TcpStream::connect(("127.0.0.1", target)).unwrap();
+            let (mut back, mut reply) = (near.try_clone().unwrap(), far.try_clone().unwrap());
+            std::thread::spawn(move || io::copy(&mut reply, &mut back));
+            let mut data = [0; 4096];
+            while let Ok(size @ 1..) = near.read(&mut data) {
+                if far.write_all(&data[..size]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let _ = far.shutdown(Shutdown::Both);
+        });
+        port
+    }
+
     #[test]
     #[cfg(windows)]
     #[ignore = "requires the Ubuntu_26 WSL distribution with Python"]
     fn the_helper_installs_over_a_slow_link() {
-        use std::io::{Read, Write};
-        use std::net::{Shutdown, TcpListener, TcpStream};
         let _turn = turn();
         let home = wsl("mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX");
-        // 40 KB/s from N2N to the host.
-        let slow = |target| {
-            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-            let port = listener.local_addr().unwrap().port();
-            std::thread::spawn(move || {
-                let (mut near, _) = listener.accept().unwrap();
-                let mut far = TcpStream::connect(("127.0.0.1", target)).unwrap();
-                let (mut back, mut reply) = (near.try_clone().unwrap(), far.try_clone().unwrap());
-                std::thread::spawn(move || io::copy(&mut reply, &mut back));
-                let mut data = [0; 4096];
-                while let Ok(size @ 1..) = near.read(&mut data) {
-                    if far.write_all(&data[..size]).is_err() {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                let _ = far.shutdown(Shutdown::Both);
-            });
-            port
-        };
-        let linux = Linux::log_in(home.trim(), slow);
+        let linux = Linux::log_in(home.trim(), slow_link);
         let host = linux.server.host();
         let begin = Instant::now();
         host::start_helper(&host);

@@ -2,6 +2,7 @@
 
 use super::{
     Workspace,
+    dialog_size::DialogResize,
     folder::FolderPicker,
     handoff::Handoff,
     ssh::{HostPicker, Prompt},
@@ -11,6 +12,8 @@ use crate::{
     ui::{LaunchTarget, Menu, Preferences, Search, overlays::FullscreenPanel},
 };
 use gpui::{Bounds, Context, Pixels, Point, Window};
+use n2n_terminal::host::ssh::Question;
+use std::collections::VecDeque;
 
 pub(crate) enum ContextMenu {
     Tab(usize),
@@ -36,10 +39,16 @@ pub(crate) struct Overlays {
     pub launcher: Option<(LaunchTarget, Bounds<Pixels>)>,
     pub menu: Option<Menu>,
     pub picker: Option<FolderPicker>,
+    pub resize: Option<DialogResize>,
+    /// A click began since the last dialog, search or context menu opened. Before that, the
+    /// second click of a double click still belongs to the button that opened it.
+    pub clicked: bool,
     /// The SSH hosts to choose from.
     pub hosts: Option<HostPicker>,
     /// What the SSH login asks. It covers everything else.
     pub prompt: Option<Prompt>,
+    /// Questions of other logins that wait for that answer.
+    pub questions: VecDeque<Question>,
 }
 
 impl Overlays {
@@ -107,6 +116,8 @@ impl Workspace {
 
     pub(crate) fn set_about(&mut self, visible: bool, win: &mut Window, cx: &mut Context<Self>) {
         self.overlays.about = visible;
+        self.overlays.clicked = false;
+        self.text.cancel_composition();
         self.close_menu(cx);
         self.focus.focus(win, cx);
     }

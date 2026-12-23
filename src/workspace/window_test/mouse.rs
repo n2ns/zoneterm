@@ -281,7 +281,7 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
         .unwrap();
 }
 
-/// Copy on select and right-click paste belong to N2N only while no program reports the mouse.
+/// Right-click always pastes. Copy on select belongs to N2N only while no program reports the mouse.
 pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
     use gpui::Modifiers;
     let window: AnyWindowHandle = handle.into();
@@ -445,7 +445,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
     })
     .await;
 
-    // A program that reports the mouse keeps both buttons: N2N neither copies nor pastes.
+    // A program that reports the mouse copies itself, but N2N still pastes on right-click.
     input(
         "\x15 clear; echo COPYME_N2N tail; printf '\\e[?1000h\\e[?1006h'; cat -v\r",
         cx,
@@ -465,8 +465,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
         drag(first, last, MouseButton::Left, modifiers, cx);
         drag(last, last, MouseButton::Right, modifiers, cx);
     }
-    // Without Shift the program gets the right press. With Shift nobody does, and nothing is
-    // pasted. Later input arrives after any paste, so the marker shows every earlier echo.
+    // Later input arrives after any paste, so the marker shows every earlier echo.
     input("MARK_N2N", cx);
     wait(cx, "input after the presses", &|app| {
         flat(app).contains("MARK_N2N")
@@ -479,7 +478,8 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
                 .skip(1)
                 .filter(|report| report.split('^').next().is_some_and(|r| r.ends_with('M')))
                 .count();
-            assert_eq!(presses, 1, "{}", screen(app));
+            assert_eq!(presses, 0, "{}", screen(app));
+            assert_eq!(flat(app).matches("sentinel").count(), 2, "{}", screen(app));
         })
         .unwrap();
     assert_eq!(
@@ -487,9 +487,6 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
         Some("sentinel"),
         "mouse mode copy"
     );
-    handle
-        .update(cx, |app, _, _| assert!(!screen(app).contains("sentinel")))
-        .unwrap();
     input("\x03", cx);
     wait(cx, "prompt after cat", &|app| {
         screen(app)
@@ -714,8 +711,77 @@ pub(super) async fn scrolled_back(t: Desktop, cx: &mut gpui::AsyncApp) {
             let tab = app.tabs.current_mut().unwrap();
             tab.exited = false;
             tab.session.scroll_display(Scroll::Bottom);
+            // The program draws below the output above.
+            let program = " printf '\\e[?1000h\\e[?1006h'; cat -v\r";
+            tab.session.input(program.as_bytes().to_vec());
         })
         .unwrap();
+    live::until(handle, cx, "mouse reporting", |app| {
+        let term = app.current().unwrap().session.grid_lock();
+        term.mode().contains(TermMode::MOUSE_REPORT_CLICK)
+    })
+    .await;
+    // The program gets the row on its own screen, and nothing about the history above it.
+    let row = |row: f32, cx: &mut gpui::AsyncApp| {
+        handle
+            .update(cx, |app, _, _| {
+                let bounds = app.current().unwrap().view.bounds;
+                let cell = point(px(app.metrics.cell_w * 2.5), px(app.metrics.cell_h * row));
+                bounds.origin + cell
+            })
+            .unwrap()
+    };
+    let wheel = |position, lines, shift, cx: &mut gpui::AsyncApp| {
+        let wheel = gpui::ScrollEvent {
+            position,
+            delta: gpui::ScrollDelta::Lines(point(0., lines)),
+            modifiers: gpui::Modifiers {
+                shift,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        t.window
+            .update(cx, |_, win, cx| {
+                win.dispatch_event(PlatformInput::Scroll(wheel), cx);
+                win.draw(cx).clear(cx);
+            })
+            .unwrap();
+    };
+    let position = row(1.5, cx);
+    wheel(position, 5., true, cx);
+    t.gesture(position, position, cx);
+    wheel(position, 1., false, cx);
+    handle
+        .update(cx, |app, _, _| assert_eq!(offset(app), 6))
+        .unwrap();
+    let position = row(10.5, cx);
+    t.gesture(position, position, cx);
+    live::until(handle, cx, "the reports", |app| flat(app).contains("m")).await;
+    handle
+        .update(cx, |app, _, _| {
+            let text = flat(app);
+            let reports = &text[text.rfind("cat -v").unwrap() + 6..];
+            assert_eq!(reports.trim(), "^[[<0;3;5M^[[<0;3;5m");
+            let tab = app.current().unwrap();
+            tab.session.input(b"\x03".to_vec());
+        })
+        .unwrap();
+    live::until(handle, cx, "the prompt", |app| {
+        flat(app).trim_end().ends_with(PROMPT)
+    })
+    .await;
+    handle
+        .update(cx, |app, _, _| {
+            let end = b" printf '\\e[?1000l\\e[?1006l'; clear\r";
+            app.current().unwrap().session.input(end.to_vec());
+        })
+        .unwrap();
+    live::until(handle, cx, "the end of the reports", |app| {
+        let term = app.current().unwrap().session.grid_lock();
+        !term.mode().contains(TermMode::MOUSE_REPORT_CLICK)
+    })
+    .await;
 }
 
 /// Presses that a program reporting the mouse never sees: one beyond X10's columns, which still

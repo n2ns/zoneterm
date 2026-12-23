@@ -81,6 +81,8 @@ pub struct EndedAi {
 #[derive(Default)]
 struct State {
     pending_eof: bool,
+    /// A shell of Windows itself reports its folder without the N2N bridge.
+    windows: bool,
     /// An OSC 52 copy the UI has not yet written to the clipboard. Reads return it.
     pending_copy: Option<Arc<str>>,
     input_generation: u64,
@@ -251,6 +253,14 @@ impl EventListener for Proxy {
 
     fn private_osc(&self, payload: &[u8]) {
         let mut state = self.state.lock();
+        if state.windows
+            && let Some(path) = host::windows::reported_directory(payload)
+        {
+            state.update.cwd = Some(path);
+            drop(state);
+            let _ = self.wake.try_send(());
+            return;
+        }
         let State {
             binding, activity, ..
         } = &mut *state;
@@ -351,6 +361,12 @@ impl Session {
         policy: &LaunchPolicy,
         overlay: bool,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
+        if host == host::windows::NAME {
+            let directory = directory.to_owned();
+            let cmd = matches!(launch, Some(Launch::Cmd));
+            let shell = move || host::windows::shell(&directory, cmd);
+            return Self::start(shell, size, None, None);
+        }
         let mut args = Vec::new();
         if let Some(launch) = launch {
             if overlay {
@@ -364,7 +380,7 @@ impl Session {
         let mut shell = monitored(host::shell(host, directory), &[]);
         shell.args.extend(args);
         host::check_command_size(shell.program, &shell.args)?;
-        Self::start(shell, size, *policy, Some(host.to_owned()))
+        Self::start(move || shell, size, Some(*policy), Some(host.to_owned()))
     }
 
     fn pending(size: WindowSize) -> (Self, async_channel::Receiver<()>) {
@@ -389,27 +405,16 @@ impl Session {
         )
     }
 
-    /// Start `shell`. With a `host`, its helper commands are made available first.
+    /// Start `shell`, which may read the disk. With a `host`, its helper commands are made
+    /// available first. Without a `policy`, it is a shell of Windows itself, which has no N2N
+    /// bridge.
     fn start(
-        shell: host::Shell,
+        shell: impl FnOnce() -> host::Shell + Send + 'static,
         size: WindowSize,
-        policy: LaunchPolicy,
+        policy: Option<LaunchPolicy>,
         host: Option<String>,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
         Self::prepare_processes()?;
-        let options = tty::Options {
-            shell: Some(tty::Shell::new(shell.program.into(), shell.args)),
-            working_directory: shell.directory,
-            #[cfg(windows)]
-            escape_args: true,
-            // WSL sets these on Windows. A local PTY inherits only N2N's own environment,
-            // which has no TERM when the app starts from the Dock.
-            #[cfg(unix)]
-            env: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]
-                .map(|(key, value)| (key.to_owned(), value.to_owned()))
-                .into(),
-            ..Default::default()
-        };
         let (session, rx) = Self::pending(size);
         let proxy = session.proxy.clone();
         let term = session.term.clone();
@@ -419,6 +424,24 @@ impl Session {
                 if let Some(host) = host {
                     host::start_helper(&host);
                 }
+                let shell = shell();
+                let options = tty::Options {
+                    shell: Some(tty::Shell::new(shell.program.into(), shell.args)),
+                    working_directory: shell.directory,
+                    #[cfg(windows)]
+                    escape_args: true,
+                    #[cfg(windows)]
+                    leave_job: policy.is_none(),
+                    // WSL sets these on Windows. A local PTY inherits only N2N's own environment,
+                    // which has no TERM when the app starts from the Dock.
+                    #[cfg(unix)]
+                    env: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]
+                        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                        .into(),
+                    #[cfg(windows)]
+                    env: shell.env.into_iter().collect(),
+                    ..Default::default()
+                };
                 if let Err(error) = Self::connect(term, &proxy, options, policy) {
                     proxy.fail(error.to_string());
                 }
@@ -430,7 +453,7 @@ impl Session {
         term: Arc<FairMutex<Term<Proxy>>>,
         proxy: &Proxy,
         mut options: tty::Options,
-        policy: LaunchPolicy,
+        policy: Option<LaunchPolicy>,
     ) -> io::Result<()> {
         let size = {
             let endpoint = proxy.endpoint.lock();
@@ -441,14 +464,24 @@ impl Session {
         };
         // Creating and releasing ConPTY can block. Hold no locks shared with the UI.
         #[cfg(windows)]
-        let job = job::Job::new()?;
-        let token = protocol::configure(&mut options, policy)?;
+        let job = match policy {
+            Some(_) => job::Job::new()?,
+            None => job::Job::for_windows_shell()?,
+        };
+        let token = match policy {
+            Some(policy) => protocol::configure(&mut options, policy)?,
+            None => String::new(),
+        };
         let pty = std::panic::catch_unwind(|| tty::new(&options, size, 0)).map_err(|_| {
             io::Error::other(tr!("无法创建伪终端", "Could not create a pseudoterminal"))
         })??;
         #[cfg(windows)]
         job.attach(&pty)?;
-        proxy.state.lock().binding = Binding::new(token);
+        {
+            let mut state = proxy.state.lock();
+            state.windows = policy.is_none();
+            state.binding = Binding::new(token);
+        }
         let mut io = EventLoop::new(term, proxy.clone(), pty, true, false)?;
         // On early return, stop session processes before dropping ConPTY, which may wait
         // for output to drain.
@@ -759,8 +792,10 @@ mod tests {
             program: r"C:\<>\invalid.exe",
             args: Vec::new(),
             directory: None,
+            env: Vec::new(),
         };
-        let (session, rx) = Session::start(shell, size, LaunchPolicy::default(), None).unwrap();
+        let (session, rx) =
+            Session::start(move || shell, size, Some(LaunchPolicy::default()), None).unwrap();
         wait_for_update(&session, &rx, |update| {
             update.exited && update.start_error.is_some()
         });
@@ -768,6 +803,114 @@ mod tests {
             session.proxy.endpoint.lock().writer,
             Writer::Closed
         ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires Windows ConPTY"]
+    fn windows_shells_start_in_their_folder_and_report_the_next_one() {
+        use host::windows::{NAME, from_native};
+        let size = WindowSize {
+            num_cols: 100,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let temporary = tempfile::tempdir().unwrap();
+        // The temporary directory can be a short name, which PowerShell reports as it is.
+        let first = temporary.path().join("it's 目录 1");
+        std::fs::create_dir_all(first.join("next")).unwrap();
+        let first = from_native(first.to_str().unwrap()).unwrap();
+        for launch in [None, Some(Launch::Cmd)] {
+            let cmd = launch.is_some();
+            let (session, rx) =
+                Session::launch(NAME, &first, size, launch, &Default::default()).unwrap();
+            let reported = |path: &str| {
+                wait_for_update(&session, &rx, |update| update.cwd.as_deref() == Some(path));
+            };
+            reported(&first);
+            session.input(b"cd next\r".to_vec());
+            reported(&format!("{first}/next"));
+            session.input(b"echo %OS%\r".to_vec());
+            wait_for(&session, if cmd { "Windows_NT" } else { "PS " });
+            session.input(b"exit\r".to_vec());
+            wait_for_update(&session, &rx, |update| update.exited);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires Windows ConPTY"]
+    fn closing_a_windows_shell_spares_the_programs_with_a_window_of_their_own() {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+            TerminateProcess, WaitForSingleObject,
+        };
+        let size = WindowSize {
+            num_cols: 100,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let temporary = tempfile::tempdir().unwrap();
+        let folder = host::windows::from_native(temporary.path().to_str().unwrap()).unwrap();
+        let (session, rx) = Session::launch(
+            host::windows::NAME,
+            &folder,
+            size,
+            None,
+            &Default::default(),
+        )
+        .unwrap();
+        wait_for_update(&session, &rx, |update| update.cwd.is_some());
+        // Each process writes its ID and waits.
+        let script = |file: &str| format!("Set-Content {file} $PID; Start-Sleep 60");
+        let own = script("own.txt").replace('$', "`$");
+        session.input(
+            format!(
+                "Start-Process powershell.exe -WindowStyle Hidden \"-NoProfile -Command {own}\"\r"
+            )
+            .into(),
+        );
+        session.input(format!("powershell.exe -NoProfile {{ {} }}\r", script("tab.txt")).into());
+        let process = |file: &str| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let id = std::fs::read_to_string(temporary.path().join(file));
+                if let Some(id) = id.ok().and_then(|id| id.trim().parse().ok()) {
+                    let rights =
+                        PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+                    let handle = unsafe { OpenProcess(rights, 0, id) };
+                    assert!(!handle.is_null(), "{file} ended");
+                    // SAFETY: The new handle has no other owner.
+                    return unsafe { OwnedHandle::from_raw_handle(handle) };
+                }
+                assert!(Instant::now() < deadline, "{file} did not start");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let (own, tab) = (process("own.txt"), process("tab.txt"));
+        drop(session);
+        let wait = |process: &OwnedHandle, limit| unsafe {
+            WaitForSingleObject(process.as_raw_handle(), limit)
+        };
+        let ended = wait(&tab, 10_000);
+        let spared = wait(&own, 1_000);
+        // It must not end with N2N either.
+        let bound = job::Job::owns(own.as_raw_handle());
+        unsafe { TerminateProcess(own.as_raw_handle(), 0) };
+        wait(&own, 10_000);
+        assert_eq!(
+            ended, WAIT_OBJECT_0,
+            "a program of the closed terminal runs on"
+        );
+        assert_eq!(
+            spared, WAIT_TIMEOUT,
+            "a program with its own window was ended"
+        );
+        assert!(!bound);
     }
 
     const KEY: &str = "test-monitor-key";
@@ -1932,7 +2075,8 @@ mod tests {
                 "-i",
             ],
         );
-        let (session, rx) = Session::start(shell, size, LaunchPolicy::default(), None).unwrap();
+        let (session, rx) =
+            Session::start(move || shell, size, Some(LaunchPolicy::default()), None).unwrap();
         // Send chunks before the prompt appears to verify that startup preserves their order.
         session.input(b"printf 'n2n-%s".to_vec());
         session.input(b"\\n' started\r".to_vec());
@@ -2217,7 +2361,8 @@ mod tests {
                 "trap '' HUP; printf '@ready'; while read -r line; do :; done",
             ],
         );
-        let (session, rx) = Session::start(shell, size, LaunchPolicy::default(), None).unwrap();
+        let (session, rx) =
+            Session::start(move || shell, size, Some(LaunchPolicy::default()), None).unwrap();
         wait_for(&session, "@ready");
         // A later terminal must not keep the earlier one open.
         let _later = test_session(size);

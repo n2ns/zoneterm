@@ -41,6 +41,10 @@ pub struct Options {
     /// - When `false`: Arguments will be passed raw without additional escaping.
     #[cfg(target_os = "windows")]
     pub escape_args: bool,
+
+    /// N2N: start the shell outside the job of this process.
+    #[cfg(target_os = "windows")]
+    pub leave_job: bool,
 }
 
 /// Shell options.

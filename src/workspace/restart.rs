@@ -92,8 +92,14 @@ impl Tab {
     pub(super) fn lose(&mut self, agent: Agent, thread: SessionId) {
         self.track_launch(None);
         self.note_lost(agent, thread);
+        self.cut_off();
+    }
+
+    /// The host could not be reached to start this terminal.
+    pub(super) fn cut_off(&mut self) {
         self.idle.touch();
         self.idle.sleeping = false;
+        self.idle.start = None;
         self.exited = true;
         self.disconnected = true;
     }
@@ -248,11 +254,7 @@ impl Workspace {
                 {
                     return;
                 }
-                if app
-                    .tabs
-                    .iter()
-                    .any(|tab| tab.matches_history(agent, &thread))
-                {
+                if app.tabs.iter().any(|tab| app.is_open(tab, agent, &thread)) {
                     app.restore_history(cwd, agent, thread, cx);
                 } else if valid {
                     app.start_restart(id, Launch::Restore(agent, thread), cx);
@@ -291,7 +293,7 @@ impl Workspace {
         let cwd = offer.cwd.clone();
         let overlay = !tab.exited;
         let (session, rx) = match Session::launch_in_tab(
-            &self.host.name,
+            self.host.name_of(&tab.directory),
             &cwd,
             size,
             Some(launch.clone()),
@@ -300,11 +302,7 @@ impl Workspace {
         ) {
             Ok(result) => result,
             Err(e) => {
-                self.error = Some(if cfg!(windows) {
-                    tr_fmt!("WSL 启动失败 · {e}", "Could not start WSL · {e}")
-                } else {
-                    tr_fmt!("shell 启动失败 · {e}", "Could not start the shell · {e}")
-                });
+                self.error = Some(self.host.of(&tab.directory).start_error(e));
                 return;
             }
         };

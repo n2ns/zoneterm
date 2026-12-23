@@ -173,7 +173,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         if cancel {
             t.press("escape", cx);
         } else {
-            t.click(100., 193., cx);
+            // The longer menu of Windows moves up to fit.
+            t.click(100., if cfg!(windows) { 193. } else { 231. }, cx);
         }
     }
     handle

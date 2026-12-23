@@ -74,12 +74,7 @@ impl Tree {
         None
     }
 
-    pub(crate) fn finish(
-        &mut self,
-        path: &str,
-        result: Result<Vec<Entry>, String>,
-        show_hidden: bool,
-    ) {
+    pub(crate) fn finish(&mut self, path: &str, result: Result<Vec<Entry>, String>) {
         // Other branches may have inserted or removed rows since the read began.
         let Some(index) = self.rows.iter().position(|n| n.loading && n.path == path) else {
             return;
@@ -98,7 +93,6 @@ impl Tree {
         let parent = path.trim_end_matches('/');
         let children = entries
             .into_iter()
-            .filter(|entry| show_hidden || !entry.name.starts_with('.'))
             .map(|entry| Node::new(format!("{parent}/{}", entry.name), depth, entry.is_dir));
         self.rows.splice(index + 1..index + 1, children);
     }
@@ -112,6 +106,7 @@ mod tests {
         Entry {
             name: name.into(),
             is_dir: true,
+            ignored: false,
         }
     }
 
@@ -119,26 +114,18 @@ mod tests {
         Entry {
             name: name.into(),
             is_dir: false,
+            ignored: false,
         }
     }
 
     #[test]
-    fn files_are_leaves_and_share_the_hidden_filter() {
+    fn files_are_leaves() {
         let mut tree = Tree::new("/root".into());
-        for hidden in [false, true] {
-            tree.toggle(0);
-            tree.finish(
-                "/root",
-                Ok(vec![dir(".git"), file(".env"), file("README.md")]),
-                hidden,
-            );
-            assert_eq!(tree.rows.len(), if hidden { 4 } else { 2 });
-            let index = tree.rows.len() - 1;
-            assert_eq!(tree.rows[index].path, "/root/README.md");
-            assert_eq!(tree.toggle(index), None);
-            assert!(!tree.rows[index].expanded && !tree.rows[index].loading);
-            tree.toggle(0);
-        }
+        tree.toggle(0);
+        tree.finish("/root", Ok(vec![dir("src"), file("README.md")]));
+        assert_eq!(tree.rows[2].path, "/root/README.md");
+        assert_eq!(tree.toggle(2), None);
+        assert!(!tree.rows[2].expanded && !tree.rows[2].loading);
     }
 
     #[test]
@@ -150,15 +137,14 @@ mod tests {
         tree.finish(
             "/",
             Ok(vec![dir("a"), dir("b"), dir("c"), file("README.md")]),
-            false,
         );
         tree.toggle(3);
-        tree.finish("/c", Err("denied".into()), false);
+        tree.finish("/c", Err("denied".into()));
         tree.toggle(2);
         tree.toggle(1);
-        tree.finish("/a", Ok(vec![dir("src"), file("Cargo.toml")]), false);
+        tree.finish("/a", Ok(vec![dir("src"), file("Cargo.toml")]));
         tree.collapse_all();
-        tree.finish("/b", Ok(vec![file("late")]), false);
+        tree.finish("/b", Ok(vec![file("late")]));
         assert!(tree.rows[0].expanded);
         assert!(
             tree.rows[1..]
@@ -176,22 +162,22 @@ mod tests {
     fn collapsing_removes_only_descendants_and_ignores_late_reads() {
         let mut tree = Tree::new("/".into());
         assert_eq!(tree.toggle(0).as_deref(), Some("/"));
-        tree.finish("/", Ok(vec![dir("a"), dir(".hidden"), dir("b")]), false);
+        tree.finish("/", Ok(vec![dir("a"), dir("b")]));
         assert_eq!(tree.rows.len(), 3);
         assert_eq!(tree.toggle(2).as_deref(), Some("/b"));
         tree.toggle(1);
-        tree.finish("/a", Ok(vec![dir("child")]), false);
-        tree.finish("/b", Ok(vec![dir(".visible")]), true);
+        tree.finish("/a", Ok(vec![dir("child")]));
+        tree.finish("/b", Ok(vec![dir("visible")]));
         assert_eq!(tree.toggle(2).as_deref(), Some("/a/child"));
         assert_eq!(tree.toggle(1), None);
-        tree.finish("/a/child", Ok(vec![dir("late")]), false);
+        tree.finish("/a/child", Ok(vec![dir("late")]));
         assert_eq!(tree.rows.len(), 4);
-        assert_eq!(tree.rows[3].path, "/b/.visible");
+        assert_eq!(tree.rows[3].path, "/b/visible");
         assert_eq!(tree.rows[3].depth, 2);
         tree.toggle(0);
         tree.toggle(0);
         tree.toggle(0);
-        tree.finish("/", Err("late".into()), false);
+        tree.finish("/", Err("late".into()));
         assert_eq!(tree.rows.len(), 1);
         assert!(tree.rows[0].error.is_none());
     }
@@ -202,11 +188,11 @@ mod tests {
         let mut tree = Tree::new(path.into());
         assert_eq!(tree.rows[0].label(), path);
         tree.toggle(0);
-        tree.finish(path, Err("denied".into()), false);
+        tree.finish(path, Err("denied".into()));
         assert_eq!(tree.rows[0].error.as_deref(), Some("denied"));
         assert_eq!(tree.toggle(0).as_deref(), Some(path));
         assert!(tree.rows[0].error.is_none());
-        tree.finish(path, Ok(vec![dir("项目 2"), dir("项目 10")]), false);
+        tree.finish(path, Ok(vec![dir("项目 2"), dir("项目 10")]));
         assert_eq!(tree.rows[1].label(), "项目 2");
         assert_eq!(tree.rows[2].label(), "项目 10");
     }

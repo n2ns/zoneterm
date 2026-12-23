@@ -90,7 +90,7 @@ gpui::actions!(
 
 /// Handle the commands that act on the whole application. Call once at startup.
 pub(crate) fn register(cx: &mut App) {
-    crate::desktop::hide_system_full_screen_item();
+    crate::desktop::set_defaults();
     // Quit also works while the window is minimized and has no focus. A focused window
     // dispatches the action during its own update, so the windows are updated afterwards.
     cx.on_action(|_: &Quit, cx| {

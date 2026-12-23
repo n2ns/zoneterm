@@ -15,10 +15,16 @@ install_script() {
 }
 
 download_release() {
-    local base="https://github.com/$1/releases/latest/download" asset="$name-linux-$arch.tar.gz"
+    local base="https://github.com/$1/releases/latest/download" asset="$name-$os-$arch.${2:-tar.gz}"
     download "$base/$asset" "$asset"
     download "$base/SHA256SUMS" SHA256SUMS
-    awk -v file="$asset" '$2 == file { print $1 "  " file }' SHA256SUMS | sha256sum --check --strict -
+    awk -v file="$asset" '$2 == file { print $1 "  " file }' SHA256SUMS >expected
+    if [[ $os == darwin ]]; then
+        shasum -a 256 --check --strict expected
+    else
+        sha256sum --check --strict expected
+    fi
+    # The tar of macOS also reads ZIP files.
     tar -xzf "$asset" --no-same-owner
 }
 
@@ -26,7 +32,13 @@ install_cli() {
     # Serialize writes across N2N windows and recheck the executable under the lock.
     mkdir -p "$HOME/.local/bin"
     exec 9<"$HOME/.local/bin"
-    flock -w 300 9
+    os=$(uname -s | tr DL dl)
+    if [[ $os == darwin ]]; then
+        # Older versions of macOS have no command that locks an open file.
+        perl -MFcntl=:flock -e 'open(my $file, "<&=", 9) or die; alarm 300; flock($file, LOCK_EX) or die'
+    else
+        flock -w 300 9
+    fi
     if type -P "$name" >/dev/null; then return 0; fi
     case "$(uname -m)" in
         x86_64) arch=x64 ;;

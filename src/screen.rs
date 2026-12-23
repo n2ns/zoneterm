@@ -440,6 +440,11 @@ impl Snapshot {
 }
 
 impl FrameCache {
+    /// The lines above the screen, and how many of them the view is scrolled back.
+    pub(crate) fn scroll(&self) -> (usize, usize) {
+        self.view.as_ref().map_or((0, 0), |v| (v.history, v.offset))
+    }
+
     pub(crate) fn highlight_matches(
         &self,
         bounds: Bounds<Pixels>,

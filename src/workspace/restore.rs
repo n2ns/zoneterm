@@ -9,7 +9,7 @@ use super::projects::Project;
 use crate::{
     Workspace,
     panes::{Groups, PaneLayout, Panes},
-    placement, settings,
+    placement, root, settings,
 };
 use ai::SavedAi;
 use gpui::Context;
@@ -36,6 +36,8 @@ struct Terminal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     theme: Option<crate::theme::Theme>,
     pinned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cmd: bool,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -118,6 +120,7 @@ impl Snapshot {
                         name: tab.name.clone(),
                         theme: tab.theme,
                         pinned: app.tabs.is_pinned(tab.id),
+                        cmd: tab.cmd,
                         resume,
                     }
                 })
@@ -153,7 +156,7 @@ impl Snapshot {
         }
         let mut roots = HashMap::new();
         for (index, project) in self.projects.iter().enumerate() {
-            if !path(&project.root)
+            if !path(root::path(&project.root))
                 || !path(&project.cwd)
                 || roots.insert(project.root.as_str(), index).is_some()
             {
@@ -212,14 +215,14 @@ impl Snapshot {
 
 impl Workspace {
     pub(crate) fn save_layout(&self) {
-        if self.host.name.is_empty() {
+        if self.host.own().name.is_empty() {
             return;
         }
         let Some(slot) = placement::slot() else {
             return;
         };
         let snapshot = Snapshot::capture(self);
-        let host = self.host.name.clone();
+        let host = self.host.own().name.clone();
         self.storage.submit(move || {
             if let Err(e) = settings::update(&slot.layouts, |layouts| {
                 Snapshot::replace(layouts, host, snapshot)
@@ -248,22 +251,30 @@ impl Workspace {
         self.sidebar.activity = saved.activity_selected && !saved.tree_selected;
         self.sidebar.width = saved.sidebar_width;
         let Some(current) = saved.current else {
-            self.open(self.host.directory.clone(), cx);
+            self.open(root::join(&self.host.name, &self.host.directory), cx);
             if saved.tree_selected {
                 self.open_project_tree(cx);
             }
             return true;
         };
+        for project in &saved.projects {
+            if let Some(host) = root::host(&project.root) {
+                self.host.ensure(host);
+            }
+        }
         // Read the final project's directory only after all shells have been installed.
         for t in saved.tabs {
             let id = match t.resume.filter(|_| self.settings.restore_ai) {
                 Some(resume) => Some(self.defer_ai(t.directory, t.cwd, resume)),
-                None => self.register_session(t.directory, t.cwd, None, cx),
+                None => {
+                    let launch = t.cmd.then_some(crate::session::Launch::Cmd);
+                    self.register_session(t.directory, t.cwd, launch, cx)
+                }
             };
             let Some(id) = id else {
                 // Keep successful launches but never install a partial pane mapping.
                 let error = self.error.take();
-                self.rebuild_projects(cx);
+                self.rebuild_projects(&saved.projects[current].root, cx);
                 self.error = error;
                 return !self.tabs.is_empty();
             };

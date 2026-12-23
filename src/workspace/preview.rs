@@ -7,6 +7,7 @@ use super::{
 use crate::{session::InputTarget, ui::drop_files::paths};
 use alacritty_terminal::term::TermMode;
 use gpui::{AppContext, Context, Pixels, Point, SharedString, Task, Window};
+use n2n_terminal::host::windows;
 use std::sync::Arc;
 use unicode_width::UnicodeWidthStr;
 
@@ -20,6 +21,8 @@ pub(crate) struct FilePreview {
     pub content: Option<gpui::Entity<Content>>,
     pub widest: Option<usize>,
     pub markdown: std::cell::RefCell<Option<crate::ui::markdown::Layout>>,
+    pub scroll: gpui::UniformListScrollHandle,
+    pub grip: crate::ui::scrollbar::Grip,
     _load: Task<()>,
 }
 
@@ -94,6 +97,8 @@ impl Workspace {
             content: None,
             widest: None,
             markdown: Default::default(),
+            scroll: Default::default(),
+            grip: Default::default(),
             _load: load,
         });
         cx.notify();
@@ -115,12 +120,18 @@ impl Workspace {
         let destination = self.tabs.active.and_then(|id| {
             let tab = self.tabs.live(id)?;
             let target = tab.session.input_target(tab.agent, tab.thread.clone())?;
-            Some((id, target, paths::reference(&path, tab.agent.is_some())?))
+            let text = if self.host.name == windows::NAME {
+                paths::windows_reference(&path, tab.cmd)
+            } else {
+                paths::reference(&path, tab.agent.is_some())?
+            };
+            Some((id, target, text))
         });
         self.text.cancel_composition();
         self.pointer.pressed.clear();
         self.overlays.menu = None;
         self.overlays.context_menu = Some((ContextMenu::File(FileMenu { destination }), position));
+        self.overlays.clicked = false;
         self.focus.focus(win, cx);
         cx.notify();
     }

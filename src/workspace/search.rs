@@ -1,8 +1,8 @@
 //! Terminal and history search: opening, filtering, keys and results.
 
 use super::*;
-use crate::SessionId;
 use crate::ui::search::{Entry, Search, Target};
+use crate::{SessionId, root};
 use gpui::{KeyDownEvent, Modifiers};
 
 impl Workspace {
@@ -12,18 +12,12 @@ impl Workspace {
                 .tabs
                 .iter()
                 .map(Entry::session)
-                .chain(
-                    self.host
-                        .pinned
+                .chain(self.host.iter().flat_map(|host| {
+                    host.pinned
                         .iter()
-                        .chain(
-                            self.host
-                                .recent
-                                .iter()
-                                .filter(|p| !self.host.pinned.contains(p)),
-                        )
-                        .map(|path| Entry::directory(path)),
-                )
+                        .chain(host.unpinned())
+                        .map(|path| Entry::directory(&root::join(&host.name, path)))
+                }))
                 .collect(),
             ..Default::default()
         }
@@ -49,17 +43,20 @@ impl Workspace {
     }
 
     pub(super) fn record_history(&mut self, id: usize) {
-        if let Some(tab) = self.tabs.get(id)
-            && self.history.record(tab)
-        {
+        let Some(tab) = self.tabs.get(id) else {
+            return;
+        };
+        let host = self.host.name_of(&tab.directory).to_owned();
+        let host = self.host.named_mut(&host);
+        if host.is_some_and(|host| host.history.record(tab)) {
             self.refresh_shared_search(false, true);
         }
     }
 
     fn history_search(&self) -> Search {
         Search::history(
-            self.history.entries(),
-            self.project_root().unwrap_or(&self.host.directory),
+            self.host.history.entries(),
+            self.project_root().map_or(&self.host.directory, root::path),
         )
     }
 
@@ -100,6 +97,7 @@ impl Workspace {
     ) {
         search.filter();
         self.overlays.search = Some(search);
+        self.overlays.clicked = false;
         self.overlays.menu = None;
         self.text.cancel_composition();
         self.pointer.pressed.clear();
@@ -140,7 +138,7 @@ impl Workspace {
         let mut running = self
             .tabs
             .iter()
-            .filter(|t| t.matches_history(agent, &id))
+            .filter(|t| self.is_open(t, agent, &id))
             .map(|t| t.id);
         match (running.next(), running.next()) {
             (Some(tab), None) => {
@@ -167,6 +165,7 @@ impl Workspace {
             }
             _ => {
                 let root = self
+                    .host
                     .history
                     .entries()
                     .iter()
@@ -175,9 +174,14 @@ impl Workspace {
                     })
                     .map_or(directory.as_str(), |entry| entry.project_root())
                     .to_owned();
-                self.resume_ai(root, directory, agent, id, cx);
+                self.resume_ai(root::join(&self.host.name, &root), directory, agent, id, cx);
             }
         }
+    }
+
+    /// Whether `tab` holds this session of the current host.
+    pub(super) fn is_open(&self, tab: &Tab, agent: Agent, id: &SessionId) -> bool {
+        self.host.name_of(&tab.directory) == self.host.name && tab.matches_history(agent, id)
     }
     pub(crate) fn search_input(&mut self, text: &str, cx: &mut Context<Self>) {
         if let Some(search) = &mut self.overlays.search {

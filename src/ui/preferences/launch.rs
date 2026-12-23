@@ -38,10 +38,14 @@ impl Workspace {
                 tr!("全局默认", "Global default").to_owned(),
                 Some(self.settings().launch_default(host, None)),
             ),
-            Some(path) => (
+            Some(root) => (
                 "launch-workspace",
-                tr_fmt!("当前工作区 · {path}", "Current workspace · {path}"),
-                self.settings().launch_override(host, path),
+                tr_fmt!(
+                    "当前工作区 · {}",
+                    "Current workspace · {}",
+                    root::label(root)
+                ),
+                self.settings().launch_override(host, root::path(root)),
             ),
         };
         let fixed = [

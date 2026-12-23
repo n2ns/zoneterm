@@ -3,6 +3,10 @@
 # the repository root. The bundle is signed ad hoc, which runs on this Mac only.
 set -eu
 profile=release
+# The program names source files in panic messages. Leave the user name and local folders out.
+CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s' \
+    "--remap-path-prefix=$HOME=~" "--remap-path-prefix=$PWD=n2n-terminal")
+export CARGO_ENCODED_RUSTFLAGS
 case "${1:-}" in
 --debug) profile=debug ;;
 "") cargo build --locked --release ;;
@@ -18,6 +22,10 @@ cp "target/$profile/n2n-terminal" "$app/Contents/MacOS/"
 cp assets/n2n-terminal.icns "$app/Contents/Resources/"
 cp LICENSE "$licenses/N2N-Terminal.txt"
 cp assets/LICENSE-lobe-icons "$licenses/lobe-icons.txt"
+cp assets/LICENSE-pi "$licenses/pi-logo.txt"
+cp assets/LICENSE-opencode "$licenses/opencode-logo.txt"
+# Only a release build collects these.
+[ "$profile" = debug ] || cp target/release/licenses/* "$licenses/"
 cp vendor/alacritty_terminal/LICENSE-APACHE "$licenses/alacritty-terminal.txt"
 cp vendor/vte/LICENSE-MIT "$licenses/vte.txt"
 sed "s/@VERSION@/$version/g" macos/Info.plist >"$app/Contents/Info.plist"

@@ -4,7 +4,7 @@ if [[ ! -e "$target" ]]; then
     download_release earendil-works/pi
     test -x pi/pi
     mkdir -p "$HOME/.local/lib"
-    mv -Tn pi "$target"
+    mv pi "$target"
 fi
 test -x "$target/pi"
-ln -sT "$target/pi" "$HOME/.local/bin/pi"
+ln -s "$target/pi" "$HOME/.local/bin/pi"

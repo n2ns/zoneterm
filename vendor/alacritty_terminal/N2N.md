@@ -13,6 +13,11 @@ loads the API once. In `child.rs`, the watcher owns the process handle and
 waits for pending callbacks before releasing its context. If the child exits
 before IOCP registration, the watcher posts the pending exit on registration.
 
+With `Options::leave_job`, `conpty.rs` starts the shell outside the job of the
+application. N2N sets it for PowerShell and the Command Prompt, so that programs
+with a window of their own outlive the terminal. The application test
+`closing_a_windows_shell_spares_the_programs_with_a_window_of_their_own` covers it.
+
 On Windows, `event_loop.rs` uses 64 KiB per read buffer or pipe ring.
 Each PTY drains up to 32 IOCP completions per poll instead of reserving 1024 slots.
 After a full read it schedules another drain because piper only registers

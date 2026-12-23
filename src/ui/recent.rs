@@ -1,19 +1,53 @@
 use super::*;
+use crate::workspace::hosts::HostContext;
+use n2n_terminal::host::windows;
+
+const LIMIT: usize = 8;
+
+/// The recent folders of all locations. Those of one location stay in order, and the first ones
+/// of each come first, because only their order within a location is known.
+fn merged<'a>(
+    hosts: impl Iterator<Item = &'a HostContext>,
+) -> Vec<(&'a HostContext, &'a str, bool)> {
+    let mut rows = Vec::new();
+    for host in hosts {
+        let pinned = host.pinned.iter().map(String::as_str);
+        rows.extend(
+            pinned
+                .enumerate()
+                .map(|(rank, dir)| (false, rank, host, dir)),
+        );
+        rows.extend(
+            host.unpinned()
+                .enumerate()
+                .map(|(rank, dir)| (true, rank, host, dir.as_str())),
+        );
+    }
+    rows.sort_by_key(|(unpinned, rank, ..)| (*unpinned, *rank));
+    rows.truncate(LIMIT);
+    rows.into_iter()
+        .map(|(unpinned, _, host, dir)| (host, dir, !unpinned))
+        .collect()
+}
+
+/// The folder that `dir` is in, as the user reads it. The name of `dir` stands before it.
+fn parent(host: &str, dir: &str) -> String {
+    match dir.trim_end_matches('/').rsplit_once('/') {
+        Some(("", _)) if host == windows::NAME => String::new(),
+        Some(("", _)) => "/".into(),
+        Some((parent, _)) => root::folder(host, parent),
+        None => String::new(),
+    }
+}
 
 impl Workspace {
-    pub(super) fn recent_list(&self, width: f32, cx: &Context<Self>) -> Div {
+    pub(super) fn recent_list(&self, cx: &Context<Self>) -> Div {
         let ink = self.ink();
-        let dirs = crate::settings::home_dirs(
-            &self.host().pinned,
-            &self.host().directory,
-            &self.host().recent,
-        );
+        let rows = merged(self.host().locations());
         div()
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h_0()
-            .w(px(width - 32.).min(self.settings().ui_extent(432.)))
+            .w_full()
             .child(
                 row()
                     .flex_none()
@@ -23,25 +57,32 @@ impl Workspace {
                     .text_color(ink.rgb(MUTED))
                     .text_size(self.settings().ui_px(12.))
                     .child(ink.glyph("recent", 14., MUTED))
-                    .child(tr!("最近目录", "Recent Folders"))
+                    .child(tr!("最近打开", "Recent Folders"))
                     .child(div().flex_1().h(px(1.)).bg(ink.rgb(BORDER))),
             )
-            .child(
-                div()
-                    .id("home-folders")
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .children(dirs.into_iter().enumerate().map(|(i, dir)| {
-                        let current = dir == self.host().directory;
-                        let pinned = self.host().pinned.iter().any(|p| p == dir);
-                        let target = dir.to_owned();
-                        let pin_path = target.clone();
+            .when(rows.is_empty(), |s| {
+                s.child(
+                    div()
+                        .px(px(10.))
+                        .py(px(8.))
+                        .text_size(self.settings().ui_px(13.))
+                        .text_color(ink.rgb(MUTED))
+                        .child(tr!("还没有打开过目录", "No folders opened yet")),
+                )
+            })
+            .children(
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(i, (host, dir, pinned))| {
+                        let target = root::join(&host.name, dir);
+                        let pin = (host.name.clone(), dir.to_owned());
+                        let forget = pin.clone();
+                        let shown = parent(&host.name, dir);
                         row()
+                            .id(("recent", i))
+                            .group("recent")
                             .flex_none()
-                            .h(px(34.))
+                            .h(px(40.))
                             .w_full()
                             .rounded(px(6.))
                             .pr(px(4.))
@@ -53,33 +94,62 @@ impl Workspace {
                                     .min_w_0()
                                     .h_full()
                                     .px(px(10.))
-                                    .gap_2()
+                                    .gap(px(12.))
                                     .cursor_pointer()
                                     .text_size(self.settings().ui_px(13.))
-                                    .text_color(ink.rgb(if current { MINT } else { TEXT }))
+                                    .text_color(ink.rgb(TEXT))
                                     .on_click(cx.listener(move |this, _, win, cx| {
                                         this.focus().focus(win, cx);
                                         this.open_recent(target.clone(), win, cx);
                                     }))
                                     .child(ink.glyph("folder", 15., MUTED))
                                     .child(
+                                        // The widths depend on the list alone, so the columns
+                                        // of all rows line up.
+                                        div()
+                                            .flex_none()
+                                            .w(gpui::relative(0.3))
+                                            .truncate()
+                                            .child(sidebar::folder_name(dir).to_owned()),
+                                    )
+                                    .child(
                                         div()
                                             .min_w_0()
                                             .flex_1()
-                                            .text_ellipsis_start()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .child(dir.to_owned()),
+                                            .truncate()
+                                            .text_size(self.settings().ui_px(12.))
+                                            .text_color(ink.rgb(MUTED))
+                                            .child(shown),
                                     )
-                                    .when(current, |s| {
-                                        s.child(
-                                            div()
-                                                .flex_none()
-                                                .text_size(self.settings().ui_px(12.))
-                                                .text_color(ink.rgb(MUTED))
-                                                .child(tr!("上次目录", "Last opened")),
-                                        )
-                                    }),
+                                    .child(
+                                        row()
+                                            .flex_none()
+                                            .w(gpui::relative(0.24))
+                                            .min_w(self.settings().ui_extent(70.))
+                                            .max_w(self.settings().ui_extent(110.))
+                                            .gap(px(5.))
+                                            .text_size(self.settings().ui_px(12.))
+                                            .text_color(ink.rgb(MUTED))
+                                            .child(ink.glyph(host.icon(), 13., MUTED))
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .child(host.label().to_owned()),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                ink.tool(i, "close", tr!("从列表移除", "Remove from List"))
+                                    .opacity(0.)
+                                    .group_hover("recent", |s| s.opacity(1.))
+                                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                                        // The next folder moves under the second click of a
+                                        // double click.
+                                        if e.click_count() <= 1 {
+                                            this.forget_dir(&forget.0, &forget.1, cx);
+                                        }
+                                    })),
                             )
                             .child(
                                 row()
@@ -90,8 +160,11 @@ impl Workspace {
                                     .rounded(px(5.))
                                     .cursor_pointer()
                                     .hover(move |s| s.bg(ink.rgb(0x20332f)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.toggle_pin(&pin_path, cx);
+                                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                                        // As above, because pinned folders come first.
+                                        if e.click_count() <= 1 {
+                                            this.toggle_pin(&pin.0, &pin.1, cx);
+                                        }
                                     }))
                                     .child(if pinned {
                                         ink.glyph("pinned", 15., MINT)
@@ -99,7 +172,62 @@ impl Workspace {
                                         ink.glyph("pin", 15., QUIET)
                                     }),
                             )
-                    })),
+                    }),
             )
+    }
+}
+
+#[test]
+fn recent_folders_of_all_locations_share_one_list() {
+    let host = |name: &str, pinned: &[&str], recent: &[&str]| {
+        let mut host = HostContext::default();
+        host.name = name.into();
+        host.pinned = pinned.iter().map(|s| s.to_string()).collect();
+        host.recent = recent.iter().map(|s| s.to_string()).collect();
+        host
+    };
+    let hosts = [
+        host("Ubuntu", &[], &["/a", "/b", "/c"]),
+        host("ssh:dev", &["/pin"], &["/a", "/pin"]),
+    ];
+    let rows: Vec<_> = merged(hosts.iter())
+        .into_iter()
+        .map(|(host, dir, pinned)| (host.label(), dir, pinned))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("dev", "/pin", true),
+            ("Ubuntu", "/a", false),
+            ("dev", "/a", false),
+            ("Ubuntu", "/b", false),
+            ("Ubuntu", "/c", false),
+        ]
+    );
+    // Pins of a location neither hide its recent folders nor put them behind those of others.
+    let hosts = [
+        host("Ubuntu", &["/1", "/2", "/3", "/4", "/5"], &["/a", "/b"]),
+        host("ssh:dev", &[], &["/x", "/y", "/z"]),
+    ];
+    let rows = merged(hosts.iter());
+    let recent: Vec<_> = rows.iter().skip(5).map(|(_, dir, _)| *dir).collect();
+    assert_eq!(recent, ["/a", "/x", "/b"]);
+    assert_eq!(
+        merged([host("Mac", &[], &["1", "2", "3", "4", "5", "6"])].iter()).len(),
+        6
+    );
+}
+
+#[test]
+fn a_recent_folder_stands_beside_the_one_it_is_in() {
+    for (host, dir, expected) in [
+        ("Ubuntu", "/home/me/a b", "/home/me"),
+        ("Ubuntu", "/srv", "/"),
+        ("Ubuntu", "/", ""),
+        (windows::NAME, "/D:/work/app", r"D:\work"),
+        (windows::NAME, "/D:/work", r"D:\"),
+        (windows::NAME, "/D:", ""),
+    ] {
+        assert_eq!(parent(host, dir), expected, "{dir}");
     }
 }

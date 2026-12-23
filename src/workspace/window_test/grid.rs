@@ -225,7 +225,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             );
         })
         .unwrap();
-    t.click(555., 313., cx);
+    t.click(625., 326., cx);
     handle
         .update(cx, |app, win, _| {
             assert_eq!(&*app.panes, [keep.0, keep.1]);
@@ -261,7 +261,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             );
         })
         .unwrap();
-    t.click(width - 100., 96., cx);
+    t.click(width - 100., 122., cx);
     handle
         .update(cx, |app, win, _| {
             assert!(app.overlays.launcher.is_none());

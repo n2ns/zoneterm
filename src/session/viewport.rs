@@ -103,6 +103,14 @@ impl Session {
         self.anchor.take();
         self.term.lock().scroll_display(scroll);
     }
+
+    /// Show the lines that are `offset` lines back.
+    pub fn scroll_to(&self, offset: usize) {
+        self.anchor.take();
+        let mut term = self.term.lock();
+        let lines = offset as i32 - term.grid().display_offset() as i32;
+        term.scroll_display(Scroll::Delta(lines));
+    }
 }
 
 #[cfg(test)]

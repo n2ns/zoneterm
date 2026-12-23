@@ -1,6 +1,6 @@
 //! Restore only an exact conversation in its original terminal, never the latest in a folder.
 use super::Terminal;
-use crate::{Agent, Session, SessionId, Tab, Workspace, session::Launch};
+use crate::{Agent, Session, SessionId, Tab, Workspace, root, session::Launch};
 use gpui::{AppContext, Context};
 use n2n_terminal::{ai::recovery::check_session, host::ssh};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -51,7 +51,10 @@ pub(super) fn reject_duplicates(tabs: &mut [Terminal]) {
     let mut duplicates = Vec::new();
     for (index, tab) in tabs.iter().enumerate() {
         if let Some(s) = &tab.resume
-            && let Some(previous) = seen.insert((s.agent.command(), &s.id), index)
+            && let Some(previous) = seen.insert(
+                (root::host(&tab.directory), s.agent.command(), &s.id),
+                index,
+            )
         {
             duplicates.extend([previous, index]);
         }
@@ -82,11 +85,26 @@ impl Workspace {
         launch: Launch,
         manual: bool,
     ) -> usize {
+        let id = self.queue(root, cwd, policy, Some(launch));
+        self.tabs.get_mut(id).unwrap().idle.manual_resume = manual;
+        id
+    }
+
+    /// Add a terminal that starts when it is shown.
+    pub(in crate::workspace) fn queue(
+        &mut self,
+        root: String,
+        cwd: String,
+        policy: crate::session::LaunchPolicy,
+        launch: Option<Launch>,
+    ) -> usize {
         let id = self.tabs.insert(root, Session::dormant(), policy);
         let tab = self.tabs.get_mut(id).unwrap();
         tab.cwd = cwd;
-        tab.track_launch(Some(launch));
-        tab.idle.manual_resume = manual;
+        if let Some(Launch::New(agent)) = launch {
+            tab.idle.start = Some(agent);
+        }
+        tab.track_launch(launch);
         tab.idle.sleeping = true;
         id
     }
@@ -98,15 +116,15 @@ impl Workspace {
         thread: SessionId,
         cx: &mut Context<Self>,
     ) {
-        if !self.host.clients.probed() {
+        let root = &self.tabs[index].directory;
+        let host = self.host.of(root);
+        if !host.clients.probed() {
             return;
         }
         let requested = self.tabs[index].idle.manual_resume;
-        // The connection may have been lost before the clients could be detected. The check
-        // tells.
-        let undetected = self.host.clients.unavailable() && self.ssh_alias().is_some();
-        if !(self.settings.restore_ai || requested)
-            || !(undetected || self.host.agents.contains(&agent))
+        // The login shell was too slow, or the connection was lost. The check tells.
+        let undetected = host.clients.unavailable();
+        if !(self.settings.restore_ai || requested) || !(undetected || host.agents.contains(&agent))
         {
             self.start_sleeping_tab(index, None, cx);
             if requested {
@@ -114,13 +132,14 @@ impl Workspace {
             }
             return;
         }
+        let host = host.name.clone();
         let tab = &mut self.tabs[index];
         let Some((token, query)) = tab.idle.begin_restore() else {
             return;
         };
         let id = tab.id;
         let cwd = tab.cwd.clone();
-        let host = self.host.name.clone();
+        let name = host.clone();
         let check = cx.background_spawn(async move {
             let check = || check_session(&host, &cwd, agent, &thread, &query, None);
             let valid = if ssh::alias(&host).is_some() {
@@ -152,11 +171,12 @@ impl Workspace {
                         return;
                     }
                 };
-                app.retry_clients(cx);
-                let already_open = app
-                    .tabs
-                    .iter()
-                    .any(|tab| tab.id != id && tab.matches_history(agent, &thread));
+                app.retry_clients(&name, cx);
+                let already_open = app.tabs.iter().any(|tab| {
+                    tab.id != id
+                        && app.host.name_of(&tab.directory) == name
+                        && tab.matches_history(agent, &thread)
+                });
                 let launch = (valid
                     && (app.settings.restore_ai || app.tabs[index].idle.manual_resume)
                     && !already_open)

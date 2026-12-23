@@ -15,6 +15,8 @@ pub(crate) struct Idle {
     checking: Option<Arc<()>>,
     pub sleeping: bool,
     pub(super) manual_resume: bool,
+    /// The client to start in a new terminal that waits for a login.
+    pub(super) start: Option<Agent>,
 }
 
 impl Default for Idle {
@@ -27,6 +29,7 @@ impl Default for Idle {
             checking: None,
             sleeping: false,
             manual_resume: false,
+            start: None,
         }
     }
 }
@@ -175,7 +178,6 @@ impl Workspace {
             })
             .detach();
         }
-        let host = self.host.name.clone();
         cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor()
@@ -188,15 +190,15 @@ impl Workspace {
                         if let Some(candidate) = app.candidate(&app.tabs[index]) {
                             let (owner, query) = Query::cancellable();
                             app.tabs[index].idle.checking = Some(owner);
-                            work.push((candidate, query));
+                            let host = app.host.name_of(&app.tabs[index].directory);
+                            work.push((host.to_owned(), candidate, query));
                         }
                     }
                     work
                 }) else {
                     return;
                 };
-                for (candidate, query) in candidates {
-                    let host = host.clone();
+                for (host, candidate, query) in candidates {
                     let checked = cx
                         .background_spawn(async move {
                             candidate.check(&host, &query).then_some(candidate)
@@ -233,12 +235,19 @@ impl Workspace {
         if !tab.idle.sleeping {
             return;
         }
-        if let Some((agent, thread)) = tab.pending_resume() {
+        let host = self.host.of(&tab.directory);
+        if !host.ready() {
+            let host = host.name.clone();
+            self.connect_host(&host, cx);
+        } else if let Some((agent, thread)) = tab.pending_resume() {
             self.verify_resume(index, agent, thread, cx);
         } else if let Some((agent, thread)) = tab.agent.zip(tab.thread.clone()) {
             // Waking an existing terminal is independent of the startup restore preference.
             self.tabs[index].idle.manual_resume = true;
             self.verify_resume(index, agent, thread, cx);
+        } else {
+            let launch = self.tabs[index].idle.start.take().map(Launch::New);
+            self.start_sleeping_tab(index, launch, cx);
         }
     }
 
@@ -263,7 +272,7 @@ impl Workspace {
                 .restrict_approval(agent, self.settings.auto_allow(agent));
         }
         match Session::launch_in_tab(
-            &self.host.name,
+            self.host.name_of(&tab.directory),
             &tab.cwd,
             size,
             launch.clone(),

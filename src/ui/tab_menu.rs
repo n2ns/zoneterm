@@ -52,7 +52,6 @@ impl Workspace {
             .id("context-popup")
             .w(self.tab_popup_width())
             .max_h(window.viewport_size().height - px(12.))
-            .overflow_y_scroll()
             .p(px(4.))
             .rounded(px(8.))
             .border_1()
@@ -254,7 +253,8 @@ impl Workspace {
                 gpui::anchored()
                     .position(pos)
                     .snap_to_window_with_margin(gpui::Edges::all(px(6.)))
-                    .child(popup),
+                    .child(scrollbar::scrolled(ink, popup)),
             )
+            .child(dialogs::press_guard(cx))
     }
 }

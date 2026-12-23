@@ -14,6 +14,8 @@ impl Workspace {
 
     pub(crate) fn ask_close(&mut self, target: CloseTarget) {
         self.overlays.pending_close = Some(target);
+        self.overlays.clicked = false;
+        self.text.cancel_composition();
         self.overlays.menu = None;
         self.overlays.context_menu = None;
         self.pointer.pressed.clear();

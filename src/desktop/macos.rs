@@ -86,25 +86,51 @@ pub(crate) fn perform_close(window: &gpui::Window) {
     }
 }
 
-/// Stop AppKit from adding its own Enter Full Screen item, which it places only in a menu named
-/// "View". The View menu has a full-screen command in every language. The default lives in
-/// memory for this run and is not saved.
-pub(crate) fn hide_system_full_screen_item() {
+/// End the composition in the input method, which otherwise goes on in the next text target.
+pub(crate) fn discard_composition() {
+    // SAFETY: GPUI calls this on the main thread, and each message matches its Objective-C
+    // signature. A message to nil does nothing.
+    unsafe {
+        let send: unsafe extern "C" fn(Id, Id) -> Id =
+            std::mem::transmute(objc_msgSend as *const ());
+        let context = send(
+            objc_getClass(c"NSTextInputContext".as_ptr()),
+            sel_registerName(c"currentInputContext".as_ptr()),
+        );
+        // The input method can answer through GPUI, which is busy with the current update.
+        let queue: unsafe extern "C" fn(Id, Id, Id, Id, bool) =
+            std::mem::transmute(objc_msgSend as *const ());
+        queue(
+            context,
+            sel_registerName(c"performSelectorOnMainThread:withObject:waitUntilDone:".as_ptr()),
+            sel_registerName(c"discardMarkedText".as_ptr()),
+            std::ptr::null_mut(),
+            false,
+        );
+    }
+}
+
+/// Turn off two functions of AppKit. It adds its own Enter Full Screen item, but only to a menu
+/// named "View", while the View menu has a full-screen command in every language. And it offers
+/// accents for a held letter key, which repeats in a terminal. The defaults live in memory for
+/// this run and are not saved.
+pub(crate) fn set_defaults() {
     // SAFETY: Each message matches its Objective-C signature. The CF dictionary is toll-free
     // bridged to NSDictionary, which registerDefaults: copies, so it is released afterwards.
     unsafe {
-        let key = CFStringCreateWithCString(
-            std::ptr::null(),
-            c"NSFullScreenMenuItemEverywhere".as_ptr(),
-            0x0800_0100,
-        );
-        let keys = [key.cast_const()];
-        let values = [kCFBooleanFalse];
+        let keys = [
+            c"NSFullScreenMenuItemEverywhere",
+            c"ApplePressAndHoldEnabled",
+        ]
+        .map(|key| {
+            CFStringCreateWithCString(std::ptr::null(), key.as_ptr(), 0x0800_0100).cast_const()
+        });
+        let values = [kCFBooleanFalse; 2];
         let defaults = CFDictionaryCreate(
             std::ptr::null(),
             keys.as_ptr(),
             values.as_ptr(),
-            1,
+            2,
             &raw const kCFTypeDictionaryKeyCallBacks,
             &raw const kCFTypeDictionaryValueCallBacks,
         );
@@ -122,6 +148,8 @@ pub(crate) fn hide_system_full_screen_item() {
             defaults,
         );
         CFRelease(defaults);
-        CFRelease(key);
+        for key in keys {
+            CFRelease(key);
+        }
     }
 }

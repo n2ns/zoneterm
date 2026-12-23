@@ -130,14 +130,15 @@ impl Workspace {
                 let (name, detail) = if status == Status::Waiting {
                     let agent = tab.agent.expect("live agent");
                     (
-                        format!("{} · {}", agent.label(), tab.directory),
+                        format!("{} · {}", agent.label(), root::label(&tab.directory)),
                         tab.reply_preview
                             .as_deref()
                             .map(str::to_owned)
                             .unwrap_or_else(|| task_name(tab)),
                     )
                 } else {
-                    (task_name(tab), tab.cwd.clone())
+                    let host = self.host().name_of(&tab.directory);
+                    (task_name(tab), root::folder(host, &tab.cwd))
                 };
                 self.task_line(tab.agent, status, name, detail)
                     .when(status == Status::Waiting, |s| {
@@ -237,8 +238,8 @@ impl Workspace {
                 div()
                     .id(scroll_id)
                     .max_h(px(max))
-                    .overflow_y_scroll()
-                    .child(list),
+                    .child(list)
+                    .map(|area| scrollbar::scrolled(self.ink(), area)),
             )
     }
 }

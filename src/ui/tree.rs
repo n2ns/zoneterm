@@ -40,7 +40,7 @@ impl Workspace {
         };
         // Leave room for the icon, label and launch button even on deep paths.
         let font_size = self.settings().sidebar_size as f32;
-        let max_indent = (width - 34. - TOOL_SIZE - 4. * font_size).max(0.);
+        let max_indent = (width - 30. - scrollbar::WIDTH - TOOL_SIZE - 4. * font_size).max(0.);
         let indent = (node.depth.saturating_sub(1) as f32 * 14.).min(max_indent);
         row()
             .id(("branch", index))
@@ -48,7 +48,8 @@ impl Workspace {
             .h(px((font_size + 11.).max(26.)))
             .w_full()
             .pl(px(8. + indent))
-            .pr(px(4.))
+            // The scrollbar must not cover the button.
+            .pr(px(scrollbar::WIDTH))
             .rounded(px(4.))
             .when(!node.is_dir, |s| {
                 let path = gpui::SharedString::from(node.path.clone());
@@ -90,9 +91,14 @@ impl Workspace {
             )
             .when(node.is_dir, |s| {
                 s.child(
-                    self.directory_launch_button(index, &node.path, TOOL_SIZE, cx)
-                        .opacity(0.)
-                        .group_hover("branch-row", |s| s.opacity(1.)),
+                    self.directory_launch_button(
+                        index,
+                        &root::join(&self.host().name, &node.path),
+                        TOOL_SIZE,
+                        cx,
+                    )
+                    .opacity(0.)
+                    .group_hover("branch-row", |s| s.opacity(1.)),
                 )
             })
     }
@@ -117,7 +123,12 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::MEDIUM)
-                    .child(sidebar::folder_name(&root.path).to_owned()),
+                    // The list of drives has no name of its own.
+                    .child(if root.path == "/" {
+                        root::folder(&self.host().name, "/")
+                    } else {
+                        sidebar::folder_name(&root.path).to_owned()
+                    }),
             )
             .when(root.path != "/", |s| {
                 s.child(
@@ -125,7 +136,18 @@ impl Workspace {
                         .on_click(cx.listener(|app, _, _, cx| app.tree_up(cx))),
                 )
             })
-            .child(self.directory_launch_button(0, &root.path, TOOL_SIZE, cx))
+            // The list of drives is not a folder.
+            .when(
+                root.path != "/" || self.host().name != n2n_terminal::host::windows::NAME,
+                |s| {
+                    s.child(self.directory_launch_button(
+                        0,
+                        &root::join(&self.host().name, &root.path),
+                        TOOL_SIZE,
+                        cx,
+                    ))
+                },
+            )
             .child(
                 tool("refresh", tr!("刷新", "Refresh"))
                     .on_click(cx.listener(|app, _, _, cx| app.refresh_tree(cx))),
@@ -163,21 +185,26 @@ impl Workspace {
             })
             .when(count > 0, |s| {
                 s.child(
-                    div().flex_1().min_h_0().overflow_hidden().child(
-                        gpui::uniform_list(
-                            "directory-tree",
-                            count,
-                            cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
-                                let Some(tree) = &app.sidebar_state().tree else {
-                                    return Vec::new();
-                                };
-                                range
-                                    .map(|i| app.branch_row(tree, i + 1, width, cx))
-                                    .collect::<Vec<_>>()
-                            }),
-                        )
-                        .size_full(),
-                    ),
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .child(scrollbar::rows(
+                            ink,
+                            "directory-tree-rows",
+                            gpui::uniform_list(
+                                "directory-tree",
+                                count,
+                                cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                                    let Some(tree) = &app.sidebar_state().tree else {
+                                        return Vec::new();
+                                    };
+                                    range
+                                        .map(|i| app.branch_row(tree, i + 1, width, cx))
+                                        .collect::<Vec<_>>()
+                                }),
+                            ),
+                        )),
                 )
             })
     }

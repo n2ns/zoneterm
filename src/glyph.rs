@@ -33,6 +33,7 @@ pub(super) fn glyph(name: &'static str, side: f32, color: u32) -> gpui::Svg {
         ),
         "moon" => path!("M20.5 14.5A9 9 0 0 1 9.5 3.5 9 9 0 1 0 20.5 14.5Z"),
         "system" => path!("M4 4h16q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM12 17v4m-5 0h10"),
+        "server" => path!("M4 4h16q2 0 2 2v3q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM4 13h16q2 0 2 2v3q0 2-2 2H4q-2 0-2-2v-3q0-2 2-2ZM6 7.5h.2M6 16.5h.2"),
         "minus" => path!("M5 12h14"),
         "down" => path!("M6 9l6 6 6-6"),
         "chevron-up" => path!("M6 15l6-6 6 6"),

@@ -323,7 +323,13 @@ impl Workspace {
                         .items_center()
                         .justify_center()
                         .text_color(ink.rgb(MUTED))
-                        .child(tr!("正在恢复会话…", "Restoring session…")),
+                        .child(match self.host().of(&tab.directory) {
+                            host if host.connecting || !host.loaded => {
+                                let alias = host.label();
+                                tr_fmt!("正在连接 {alias}…", "Connecting to {alias}…")
+                            }
+                            _ => tr!("正在恢复会话…", "Restoring session…").into(),
+                        }),
                 )
             })
     }
@@ -387,10 +393,14 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, win, cx| this.zoom_pane(id, win, cx))),
                 )
             })
-            .child(
-                button("close", close_label())
-                    .on_click(cx.listener(move |this, _, _, cx| this.close(id, cx))),
-            )
+            .child(button("close", close_label()).on_click(cx.listener(
+                move |this, event: &ClickEvent, _, cx| {
+                    // The next tab moves under the second click of a double click.
+                    if event.click_count() <= 1 {
+                        this.close(id, cx);
+                    }
+                },
+            )))
             .child(Self::measured_button(|bounds| {
                 button("more", tr!("更多操作", "More Actions")).on_click(cx.listener(
                     move |this, _, win, cx| {
@@ -566,14 +576,18 @@ impl Workspace {
 
     fn terminal(&self, id: usize, cx: &Context<Self>) -> Div {
         let view = cx.entity();
+        let tab = self.tabs().get(id).unwrap();
+        // The scrollbar is in it, so it covers no text.
+        let padding = if self.panes().len() > 2 { 10. } else { 16. };
         let mut panel = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
             .w_full()
+            .relative()
             .py(px(12.))
-            .px(px(if self.panes().len() > 2 { 10. } else { 16. }))
+            .px(px(padding))
             .overflow_hidden()
             .cursor(self.terminal_cursor(id))
             .on_any_mouse_down(cx.listener(move |this, e, w, cx| this.mouse_down(id, e, w, cx)))
@@ -585,7 +599,7 @@ impl Workspace {
                 }
             }))
             .on_scroll(cx.listener(move |this, e, w, cx| this.wheel(id, e, w, cx)));
-        for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
+        for button in [MouseButton::Left, MouseButton::Middle] {
             panel = panel
                 .on_mouse_up(
                     button,
@@ -596,44 +610,54 @@ impl Workspace {
                     cx.listener(move |this, e, w, cx| this.mouse_up(id, e, w, cx)),
                 );
         }
-        panel.child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, cx| {
-                    let app = view.read(cx);
-                    let active = app.tabs().active == Some(id)
+        let bar = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right_0()
+            .w(px(padding).min(px(scrollbar::WIDTH)))
+            .child(scrollbar::scrollbar(
+                self.tab_ink(tab),
+                scrollbar::Scroller::Terminal(view.clone(), id),
+                tab.view.grip.clone(),
+            ));
+        panel
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        let app = view.read(cx);
+                        let active = app.tabs().active == Some(id)
+                        && !app.overlays().blocks_chrome()
+                        // Its keys must not go to an input method.
+                        && app.overlays().menu.is_none()
                         && app.overlays().search.is_none()
                         && app.overlays().find.is_none()
-                        && app.overlays().context_menu.is_none()
-                        && app.overlays().picker.is_none()
-                        && app.overlays().preferences.is_none()
-                        && app.overlays().launcher.is_none()
-                        && app.overlays().hosts.is_none()
-                        && app.overlays().prompt.is_none()
-                        && app.overlays().pending_close.is_none();
-                    let drag = view.clone();
-                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                        #[cfg(any(test, feature = "window-test"))]
-                        crate::workspace::window_test::session_alerts::isolate_move(
-                            e, phase, window, cx,
-                        );
-                        if phase == DispatchPhase::Bubble && e.pressed_button.is_some() {
-                            drag.update(cx, |this, cx| this.mouse_move(id, e, window, cx));
+                        && app.overlays().preferences.is_none();
+                        let drag = view.clone();
+                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                            #[cfg(any(test, feature = "window-test"))]
+                            crate::workspace::window_test::session_alerts::isolate_move(
+                                e, phase, window, cx,
+                            );
+                            if phase == DispatchPhase::Bubble && e.pressed_button.is_some() {
+                                drag.update(cx, |this, cx| this.mouse_move(id, e, window, cx));
+                            }
+                        });
+                        if active {
+                            window.handle_input(
+                                app.focus(),
+                                ElementInputHandler::new(bounds, view.clone()),
+                                cx,
+                            );
                         }
-                    });
-                    if active {
-                        window.handle_input(
-                            app.focus(),
-                            ElementInputHandler::new(bounds, view.clone()),
-                            cx,
-                        );
-                    }
-                    view.update(cx, |this, cx| {
-                        this.paint_terminal(id, bounds, active, window, cx)
-                    });
-                },
+                        view.update(cx, |this, cx| {
+                            this.paint_terminal(id, bounds, active, window, cx)
+                        });
+                    },
+                )
+                .size_full(),
             )
-            .size_full(),
-        )
+            .child(bar)
     }
 }

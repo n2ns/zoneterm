@@ -20,6 +20,7 @@ pub(super) fn completed() {
 #[derive(Clone, Copy)]
 pub(super) enum Case {
     Launch,
+    Dialogs,
     Navigation,
     Settings,
     Drag,
@@ -38,6 +39,7 @@ use Case::*;
 
 const CASES: &[(&str, Case)] = &[
     ("launch", Launch),
+    ("dialogs", Dialogs),
     ("navigation", Navigation),
     ("settings", Settings),
     ("drag", Drag),
@@ -97,7 +99,17 @@ impl Case {
     pub(super) async fn exercise(self, desktop: Desktop, cx: &mut gpui::AsyncApp) {
         let handle = desktop.handle;
         match self {
-            Launch => launch::exercise(desktop, cx),
+            Launch => {
+                launch::exercise(desktop, cx).await;
+                launch::ssh_hosts(desktop, cx).await;
+                launch::lost_ssh_host(desktop, cx).await;
+                launch::missing_own_host(desktop, cx);
+            }
+            Dialogs => {
+                dialogs::exercise(desktop, cx).await;
+                explorer::scrollbar(desktop, cx).await;
+                explorer::other_scrollbars(desktop, cx).await;
+            }
             Navigation => {
                 files::drop_image(handle, cx).await;
                 two_tabs(desktop, cx);
@@ -131,7 +143,9 @@ impl Case {
                 picker::exercise(desktop, cx).await;
                 workspaces::exercise(desktop, cx);
                 tab_actions::exercise(desktop, cx).await;
-                recent::exercise(desktop, cx);
+                recent::exercise(desktop, cx).await;
+                #[cfg(windows)]
+                recent::windows_location(desktop, cx).await;
             }
             Grid => {
                 compact(desktop, cx).await;
@@ -209,15 +223,54 @@ async fn exit(desktop: Desktop, cx: &mut gpui::AsyncApp) {
         !app.tabs.contains(shell) && app.tabs.live(previous).is_some()
     })
     .await;
+    // The files of a closed workspace go with it.
+    handle
+        .update(cx, |app, _, cx| {
+            assert_eq!(app.host.directory, PROJECTS.as_str());
+            app.new_in_project("/usr", cx);
+            app.open_project_tree(cx);
+            assert_eq!(app.host.directory, "/usr");
+            // The shell went to another folder.
+            app.host.directory = "/usr/share".into();
+        })
+        .unwrap();
     handle
         .update(cx, |app, win, cx| {
             while let Some(index) = app.current_project_index() {
                 app.preview_file("/etc/hosts".into(), win, cx);
                 assert!(app.overlays.preview.is_some());
+                // So does the find bar of its terminal.
+                if app.project_roots().count() == 1 {
+                    app.close_preview(win, cx);
+                    app.activate(app.tabs[0].id, cx);
+                    app.run_shortcut(Action::Find, win, cx);
+                    assert!(app.overlays.find.is_some());
+                }
                 app.close_project(index, cx);
                 assert!(app.overlays.preview.is_none());
             }
             assert!(app.project_root().is_none());
+            assert!(app.overlays.find.is_none());
+            assert_eq!(app.host.directory, "/usr");
+            assert_eq!(app.status_path(), None);
+            let tree = app.sidebar.tree.as_ref().unwrap();
+            assert_eq!(tree.model.rows.len(), 1);
+            assert!(tree.model.rows[0].path.is_empty() && !tree.model.rows[0].loading);
+        })
+        .unwrap();
+    // A new terminal needs a folder.
+    desktop.press(shortcut!("n"), cx);
+    live::until(handle, cx, "the last opened folder", |app| {
+        let picker = app.overlays.picker.as_ref().unwrap();
+        assert_eq!(picker.path, "/usr");
+        assert!(app.tabs.is_empty() && app.overlays.launcher.is_none());
+        app.picker_ready()
+    })
+    .await;
+    desktop.press("escape", cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.overlays.picker.is_none() && app.tabs.is_empty())
         })
         .unwrap();
 }

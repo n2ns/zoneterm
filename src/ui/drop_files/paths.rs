@@ -36,6 +36,54 @@ fn shell_word(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 
+/// A Windows path as one word of the Command Prompt if `cmd`, or else of PowerShell, which also
+/// ends a string at a typographic quote.
+fn windows_word(path: &str, cmd: bool) -> String {
+    if cmd {
+        let mut word = String::from("\"");
+        for (i, c) in path.char_indices() {
+            // The Command Prompt puts the value of a variable in place of `%NAME%`, also in
+            // quotes. Outside of them, a caret makes this another name and then goes away. After
+            // a backslash, the quote would not end the string for the program that gets it.
+            if c == '%' && path[..i].contains('%') && !path[..i].ends_with('\\') {
+                word += "\"^%\"";
+            } else {
+                word.push(c);
+            }
+        }
+        return word + "\"";
+    }
+    let mut word = String::from("'");
+    for c in path.chars() {
+        if matches!(c, '\'' | '\u{2018}'..='\u{201b}') {
+            word.push(c);
+        }
+        word.push(c);
+    }
+    word + "'"
+}
+
+/// Insert a file of Windows itself into one of its shells as a draft.
+pub(crate) fn windows_reference(path: &str, cmd: bool) -> String {
+    let path = n2n_terminal::host::windows::native(path);
+    format!("{} ", windows_word(&path, cmd))
+}
+
+/// Dropped files as words for a shell of Windows itself.
+pub(crate) fn windows_words(files: &[PathBuf], cmd: bool) -> Result<String, &'static str> {
+    let words: Option<Vec<_>> = files
+        .iter()
+        .map(|file| {
+            let path = file.to_str().filter(|p| !p.contains(char::is_control))?;
+            Some(windows_word(path, cmd))
+        })
+        .collect();
+    words.map(|words| words.join(" ")).ok_or(tr!(
+        "无法读取拖入的文件",
+        "Could not read the dropped files."
+    ))
+}
+
 /// Insert a reference as a draft, without submitting it or accepting a CLI suggestion.
 pub(crate) fn reference(path: &str, ai: bool) -> Option<String> {
     if !valid_path(path) {
@@ -134,6 +182,24 @@ pub(crate) fn convert(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_shells_get_a_quoted_windows_path() {
+        assert_eq!(
+            windows_reference("/D:/a %TEMP% %b", true),
+            r#""D:\a %TEMP"^%" "^%"b" "#
+        );
+        assert_eq!(
+            windows_reference("/D:/a b/x.rs", true),
+            "\"D:\\a b\\x.rs\" "
+        );
+        assert_eq!(windows_reference("/D:/it's.rs", false), r"'D:\it''s.rs' ");
+        let files = [r"D:\a\1.txt", "C:\\\u{2019}2"].map(PathBuf::from);
+        assert_eq!(
+            windows_words(&files, false).unwrap(),
+            "'D:\\a\\1.txt' 'C:\\\u{2019}\u{2019}2'"
+        );
+    }
 
     #[test]
     fn references_preserve_the_path_and_never_submit_input() {

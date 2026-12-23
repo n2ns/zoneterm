@@ -69,6 +69,8 @@ impl Handoff {
 impl Workspace {
     pub(crate) fn open_handoff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlays.menu = None;
+        self.overlays.resize = None;
+        self.overlays.clicked = false;
         self.overlays.context_menu = None;
         self.pointer.pressed.clear();
         self.text.cancel_composition();
@@ -128,7 +130,8 @@ impl Workspace {
             }
             let mut draft = self.overlays.handoff.take().unwrap();
             let id = self.tabs.next_id();
-            self.launch_at(draft.directory.clone(), None, Some(draft.agent), cx);
+            let launch = Some(crate::session::Launch::New(draft.agent));
+            self.launch_at(draft.directory.clone(), None, launch, cx);
             if self.tabs.active == Some(id) {
                 draft.target = Some(id);
                 self.overlays.handoff = Some(draft);

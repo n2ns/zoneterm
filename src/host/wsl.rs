@@ -1,9 +1,11 @@
-use super::{Shell, query};
+use super::{Shell, query, windows};
 use std::io;
 use std::process::Command;
 
 /// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
-/// a folder or a link to one, and `f` and the name for anything else when `include_files`.
+/// a folder or a link to one, and `f` and the name for anything else when `include_files`. An
+/// empty record follows, then `./` and the name for each entry that Git ignores, and `.` if it
+/// ignores the folder itself.
 pub(crate) fn list_directory<'a>(
     command: &'a mut Command,
     directory: &str,
@@ -15,7 +17,10 @@ pub(crate) fn list_directory<'a>(
     command.args([
         "/bin/sh",
         "-c",
-        r#"cd -- "$1" && [ -r . ] || exit 1; shift; /usr/bin/find . "$@"; exit 0"#,
+        // See server/src/ignored.rs for what this keeps Git from running.
+        r#"cd -- "$1" && [ -r . ] || exit 1; shift; /usr/bin/find . "$@"; printf '\0'
+        /usr/bin/find . -maxdepth 1 -print0 |
+            GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none timeout 5 git -c core.fsmonitor=false check-ignore -z --stdin; exit 0"#,
         "sh",
         directory,
     ]);
@@ -34,32 +39,44 @@ pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mu
     command.arg("/usr/bin/timeout").args(limit)
 }
 
+/// `program` without a console window.
+fn hidden(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 /// Share distribution and working directory arguments between background queries and interactive PTYs.
 pub fn command(distro: &str, directory: &str) -> Option<std::process::Command> {
     if distro.is_empty() || distro.starts_with('-') || distro.contains(['/', '\\', '\0']) {
         return None;
     }
     let shell = shell(distro, directory);
-    let mut cmd = std::process::Command::new(shell.program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    let mut cmd = hidden(shell.program);
     cmd.args(shell.args);
     Some(cmd)
 }
 
-/// The distribution `wsl.exe` uses when none is named, or `None` when WSL lists none.
-pub fn default_distro() -> Option<String> {
-    let mut cmd = std::process::Command::new("wsl.exe");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+/// The distribution `wsl.exe` uses when none is named, or Windows itself when none is
+/// installed. `None` when WSL does not answer.
+pub fn default_host() -> Option<String> {
+    if !installed() {
+        return Some(windows::NAME.into());
     }
-    let output = query(cmd.env("WSL_UTF8", "1").args(["--list", "--verbose"]))?;
-    parse_default(&output)
+    let mut cmd = hidden("wsl.exe");
+    parse_default(&query(
+        cmd.env("WSL_UTF8", "1").args(["--list", "--verbose"]),
+    )?)
+}
+
+/// Whether WSL has a distribution. Without WSL, `wsl.exe` offers to install it and waits.
+fn installed() -> bool {
+    const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss";
+    query(hidden("reg.exe").args(["query", KEY, "/v", "DefaultDistribution"])).is_some()
 }
 
 /// Find the row marked `*` in `wsl.exe --list --verbose` output, which is UTF-16LE
@@ -96,6 +113,7 @@ pub fn shell(distro: &str, directory: &str) -> Shell {
             .map(str::to_owned)
             .into(),
         directory: None,
+        env: Vec::new(),
     }
 }
 
@@ -152,7 +170,7 @@ mod tests {
     #[test]
     #[ignore = "requires WSL"]
     fn reads_default_distribution_from_wsl() {
-        let name = super::default_distro().expect("WSL lists a default distribution");
+        let name = super::default_host().expect("WSL lists a default distribution");
         assert!(!name.is_empty() && !name.contains(char::is_whitespace));
     }
 

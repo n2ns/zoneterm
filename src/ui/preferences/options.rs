@@ -179,6 +179,20 @@ impl Workspace {
                     .on_click(cx.listener(|app, _, _, cx| app.toggle_hidden_directories(cx))),
                 ),
             )
+            .child(
+                self.option(
+                    tr!("显示 Git 忽略的文件和目录", "Show files and folders ignored by Git"),
+                    tr!(
+                        "在目录树和目录选择器中显示被 .gitignore 等规则忽略的项目。",
+                        "Show entries that .gitignore and similar rules exclude in Explorer and the folder picker."
+                    ),
+                    compact,
+                )
+                .child(
+                    self.toggle("settings-ignored-files", self.settings().show_ignored_files)
+                        .on_click(cx.listener(|app, _, _, cx| app.toggle_ignored_files(cx))),
+                ),
+            )
             .child(self.theme_options(width, compact, scope, cx))
             .child(self.launch_options(cx));
         #[cfg(windows)]
@@ -208,6 +222,13 @@ impl Workspace {
         let installed = state == CliState::Installed;
         let (notice, action) = match state {
             CliState::Installed => (None, None),
+            CliState::Unsupported => (
+                Some(tr!(
+                    "Windows 终端暂不支持",
+                    "Not supported in Windows terminals yet"
+                )),
+                None,
+            ),
             CliState::Checking => (Some(tr!("检测中…", "Checking…")), None),
             CliState::Missing => (None, Some(tr!("安装", "Install"))),
             CliState::Installing => (Some(tr!("安装中…", "Installing…")), None),

@@ -244,10 +244,10 @@ impl Workspace {
             .child(
                 div()
                     .id("shortcut-list")
-                    .track_scroll(&editor.scroll)
+                    .mr(px(-scrollbar::WIDTH))
+                    .pr(px(scrollbar::WIDTH))
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .when(visible.is_empty(), |s| {
                         s.child(
                             div()
@@ -331,7 +331,9 @@ impl Workspace {
                                 )
                             })
                             .child(self.shortcut_controls(action, cx))
-                    })),
+                    }))
+                    .map(|area| scrollbar::scrolled(ink, area))
+                    .track(&editor.scroll),
             )
     }
 }

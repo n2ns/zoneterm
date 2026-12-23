@@ -60,7 +60,7 @@ impl Workspace {
     fn input_target(&self) -> Target {
         if self.overlays.prompt.is_some() {
             Target::Prompt
-        } else if self.overlays.blocks_text() {
+        } else if self.overlays.blocks_text() || self.overlays.menu.is_some() {
             Target::Blocked
         } else if let Some(search) = &self.overlays.search {
             Target::Search(search.history)
@@ -113,6 +113,8 @@ impl TextInput {
         if let Some(composition) = self.composition.take() {
             composition.cancel();
         }
+        #[cfg(target_os = "macos")]
+        crate::desktop::discard_composition();
         // Keep the old owner until a new composition begins or its late result arrives.
     }
 

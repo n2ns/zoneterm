@@ -10,7 +10,7 @@ fixture_download() {
     while [[ $1 != --output ]]; do shift; done
     [[ $3 == https://* ]] || return 1
     case "$3" in
-        https://github.com/*/releases/latest/download/*.tar.gz)
+        https://github.com/*/releases/latest/download/*-"$(uname -s | tr DL dl)"-*)
             if [[ $client == pi ]]; then
                 mkdir -p bundle/pi
                 touch bundle/pi/pi
@@ -20,8 +20,9 @@ fixture_download() {
                 touch bundle/opencode
                 chmod +x bundle/opencode
             fi
-            tar -czf "$2" -C bundle .
-            sha256sum "$2" >digest
+            # Only the tar of macOS writes and reads ZIP files.
+            tar -acf "$2" -C bundle .
+            if command -v sha256sum >/dev/null; then sha256sum "$2"; else shasum -a 256 "$2"; fi >digest
             if [[ $download_status == 2 ]]; then printf 'bad' >>"$2"; fi
             return 0 ;;
         https://github.com/*/releases/latest/download/SHA256SUMS)

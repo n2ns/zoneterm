@@ -51,14 +51,33 @@ type Checked = Result<bool, Box<dyn std::error::Error>>;
 type Row = serde_json::Map<String, serde_json::Value>;
 
 fn claude(home: &Path, id: &str, cwd: &str, _: bool) -> Checked {
-    let project: String = cwd
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+    // Claude replaces each UTF-16 unit of the folder that is no ASCII letter or digit.
+    let mut project: String = cwd
+        .encode_utf16()
+        .map(|unit| match u8::try_from(unit) {
+            Ok(byte) if byte.is_ascii_alphanumeric() => byte.into(),
+            _ => '-',
+        })
         .collect();
-    let path = home
-        .join(".claude/projects")
-        .join(project)
-        .join(format!("{id}.jsonl"));
+    let projects = home.join(".claude/projects");
+    let name = format!("{id}.jsonl");
+    let mut path = projects.join(&project).join(&name);
+    // It cuts a longer name and adds a hash. The record itself tells its folder.
+    if project.len() > 200 {
+        project.truncate(200);
+        project.push('-');
+        let mut folders = std::fs::read_dir(projects)?.flatten().filter(|folder| {
+            let folder = folder.file_name();
+            folder.to_str().is_some_and(|f| f.starts_with(&project))
+        });
+        let Some(found) = folders.find_map(|folder| {
+            let path = folder.path().join(&name);
+            path.is_file().then_some(path)
+        }) else {
+            return Ok(false);
+        };
+        path = found;
+    }
     saved_jsonl(&path, |row| {
         if row.get("sessionId").is_some_and(|v| v != id) {
             return Some(false);
@@ -433,6 +452,25 @@ mod tests {
 
     const ID: &str = "0b3a3d2e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
     const OTHER: &str = "1c4b4e3f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
+
+    #[test]
+    fn claude_folders_are_named_as_claude_names_them() {
+        let home = Home::new("claude-folder");
+        let long = format!("/{}", "deep/folder/".repeat(20));
+        let cut = format!("-{}", "deep-folder-".repeat(20));
+        let cut = format!("{}-1k9x2", &cut[..200]);
+        for (cwd, project) in [
+            ("/demo/\u{1f680}a \u{9879}", "-demo---a--"),
+            (long.as_str(), cut.as_str()),
+        ] {
+            let record = format!(r#"{{"type":"user","sessionId":"{ID}","cwd":"{cwd}"}}"#);
+            home.write(&format!(".claude/projects/{project}/{ID}.jsonl"), &record);
+            assert!(home.saved_in("claude", ID, cwd, false), "{cwd}");
+            assert!(!home.saved_in("claude", OTHER, cwd, false), "{cwd}");
+        }
+        let other = format!("{long}b");
+        assert!(!home.saved_in("claude", ID, &other, false));
+    }
 
     fn sql_records(home: &Home) {
         let rollout = home.write(&format!(".codex/sessions/rollout-{ID}.jsonl"), "{}");

@@ -5,11 +5,14 @@ mod clipboard;
 pub(crate) use clients::CliState;
 mod close;
 mod commands;
+mod dialog_size;
 mod drop_files;
 pub(crate) mod find;
 pub(crate) mod folder;
 pub(crate) mod handoff;
 pub(crate) mod hibernate;
+pub(crate) mod hosts;
+pub(crate) use hosts::{HostContext, Hosts};
 pub(crate) mod input;
 mod lifecycle;
 mod overlays;
@@ -50,10 +53,8 @@ pub(crate) struct Workspace {
     projects: projects::Projects,
     /// Which terminals each pane holds and how panes are arranged.
     panes: crate::panes::Panes,
-    /// The WSL distribution, current directory and directory history.
-    host: HostContext,
-    /// The host and directory of the command line.
-    target: startup::Target,
+    /// The window's own host and the SSH hosts it has used.
+    host: Hosts,
     settings: crate::settings::Settings,
     settings_writer: settings::Writer,
     pub(crate) storage: std::rc::Rc<settings::Storage>,
@@ -61,7 +62,6 @@ pub(crate) struct Workspace {
     appearance: gpui::WindowAppearance,
     light: bool,
     metrics: crate::screen::Metrics,
-    history: crate::history::History,
     alerts: crate::notifications::Alerts,
     /// Menus, popups and dialogs that cover the terminals.
     overlays: overlays::Overlays,
@@ -73,28 +73,10 @@ pub(crate) struct Workspace {
     focus: gpui::FocusHandle,
     scroll: gpui::ScrollHandle,
     error: Option<String>,
-    /// The window is logging in to the SSH server again.
-    reconnecting: bool,
     fullscreen: bool,
     window_active: bool,
     /// The terminal last told it has focus, for focus reporting (DECSET 1004).
     focus_reported: Option<usize>,
-}
-
-/// The WSL distribution this window runs, where new terminals start, and the
-/// directory and client lists the pickers offer.
-#[derive(Default)]
-pub(crate) struct HostContext {
-    pub name: String,
-    /// The current directory of the active terminal, used for new terminals.
-    pub directory: String,
-    pub recent: Vec<String>,
-    pub pinned: Vec<String>,
-    pub(crate) directory_revision: u64,
-    directory_pending: usize,
-    /// AI clients detected in the distribution.
-    pub agents: Vec<Agent>,
-    clients: clients::Clients,
 }
 
 /// Read-only views of the state. Views render from these; every change goes through
@@ -106,7 +88,8 @@ impl Workspace {
     pub fn panes(&self) -> &crate::panes::Panes {
         &self.panes
     }
-    pub fn host(&self) -> &HostContext {
+    /// The hosts, which stand for the one of the current workspace.
+    pub fn host(&self) -> &Hosts {
         &self.host
     }
     pub fn settings(&self) -> &crate::settings::Settings {
@@ -198,13 +181,10 @@ impl Workspace {
         );
         let mut this = Self {
             alerts: crate::notifications::Alerts::attach(window, cx),
-            history: Default::default(),
             window_active: window.is_window_active(),
             focus_reported: None,
             frame: Default::default(),
-            host: HostContext::default(),
-            target: startup::Target { host, directory },
-            reconnecting: false,
+            host: Default::default(),
             sidebar: crate::ui::SidebarState {
                 hidden: settings.sidebar_hidden,
                 ..Default::default()
@@ -250,7 +230,7 @@ impl Workspace {
         })
         .detach();
         this.watch_prompts(window, cx);
-        this.start_host(cx);
+        this.start_host(host, directory, cx);
         this
     }
 
@@ -379,30 +359,9 @@ impl Workspace {
         if crate::ui::app_menu::system_key(key) {
             return;
         }
-        if self.overlays.prompt.is_some() {
-            self.prompt_key(event, cx);
-            return;
-        }
-        // Nothing else applies before the window has a host.
-        if self.host.name.is_empty() {
-            return;
-        }
-        if self.handle_modal_key(name, window, cx) {
-            cx.stop_propagation();
-            return;
-        }
-        if name == "escape" && self.cancel_terminal_drag(window, cx) {
-            cx.stop_propagation();
-            return;
-        }
         let shortcut = self.settings.shortcuts.resolve(key);
-        // A key the window leaves unhandled runs the menu item that shows it. The window
-        // decides alone, as on Windows, whether a shortcut or Cmd key applies now.
-        #[cfg(target_os = "macos")]
-        if shortcut.is_some() || m.platform {
-            cx.stop_propagation();
-        }
         if shortcut == Some(Action::Fullscreen)
+            && self.host.own().loaded
             && self.text.marked.is_empty()
             && !self
                 .overlays
@@ -415,6 +374,28 @@ impl Workspace {
             }
             cx.stop_propagation();
             return;
+        }
+        if self.overlays.prompt.is_some() {
+            self.prompt_key(event, cx);
+            return;
+        }
+        // Nothing else applies before the window has a host.
+        if !self.host.own().loaded {
+            return;
+        }
+        if self.handle_modal_key(name, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if name == "escape" && self.cancel_terminal_drag(window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        // A key the window leaves unhandled runs the menu item that shows it. The window
+        // decides alone, as on Windows, whether a shortcut or Cmd key applies now.
+        #[cfg(target_os = "macos")]
+        if shortcut.is_some() || m.platform {
+            cx.stop_propagation();
         }
         if self.overlays.context_menu.take().is_some() {
             cx.stop_propagation();
@@ -450,18 +431,16 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.overlays.launcher.is_some() {
-            if name == "escape" {
-                self.overlays.launcher = None;
-                cx.notify();
-            }
+        if self.overlays.launcher.take().is_some() {
             cx.stop_propagation();
+            cx.notify();
             return;
         }
         let menu = self.overlays.menu.take();
         if menu.is_some() {
             cx.notify();
-            if name == "escape" {
+            // The menus show shortcuts, so these still work. Another key only closes the menu.
+            if shortcut.is_none() {
                 cx.stop_propagation();
                 return;
             }

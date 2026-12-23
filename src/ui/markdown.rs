@@ -1,6 +1,6 @@
 mod highlight;
 
-use super::*;
+use super::{scrollbar::Blocks, *};
 use crate::colors::contrast::{Role, readable};
 use crate::settings::FontTarget;
 use crate::workspace::{preview::FilePreview, preview_content::markdown::Document};
@@ -17,7 +17,7 @@ pub(crate) struct Layout {
     document: Arc<Document>,
     highlighted: bool,
     appearance: Appearance,
-    list: gpui::ListState,
+    pub(super) blocks: Blocks,
     context: Rc<RenderContext>,
 }
 
@@ -78,18 +78,14 @@ impl Workspace {
                 document: document.clone(),
                 highlighted: document.code.get().is_some(),
                 appearance: appearance.clone(),
-                list: gpui::ListState::new(
-                    document.blocks.len(),
-                    gpui::ListAlignment::Top,
-                    px(250.),
-                ),
+                blocks: Blocks::new(document.blocks.len(), body * 3.),
                 context: Rc::new(self.markdown_context(document)),
             });
         }
         let layout = cached.as_mut().unwrap();
         if layout.appearance != appearance {
             layout.appearance = appearance;
-            layout.list.remeasure();
+            layout.blocks.list.remeasure();
             layout.context = Rc::new(self.markdown_context(document));
         }
         // Code blocks cache their colors until the context changes.
@@ -99,7 +95,7 @@ impl Workspace {
         }
         let context = layout.context.clone();
         let doc = document.clone();
-        let rows = gpui::list(layout.list.clone(), move |i, win, cx| {
+        let rows = gpui::list(layout.blocks.list.clone(), move |i, win, cx| {
             let block = &doc.blocks[i];
             let previous = i.checked_sub(1).map(|j| &doc.blocks[j]);
             let next = doc.blocks.get(i + 1);

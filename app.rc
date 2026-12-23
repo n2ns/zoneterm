@@ -1,1 +1,26 @@
 1 ICON "assets/n2n-terminal.ico"
+
+1 VERSIONINFO
+FILEVERSION VERSION_NUMBERS
+PRODUCTVERSION VERSION_NUMBERS
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "N2N Terminal"
+            VALUE "FileVersion", VERSION_TEXT
+            VALUE "InternalName", "n2n-terminal"
+            VALUE "LegalCopyright", "Copyright 2026 n2n-terminal contributors"
+            VALUE "OriginalFilename", "n2n-terminal.exe"
+            VALUE "ProductName", "N2N Terminal"
+            VALUE "ProductVersion", VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use super::*;
 use crate::{settings::FontTarget, workspace::folder::FolderPicker};
+use n2n_terminal::host::ssh;
 
 impl Workspace {
     pub(super) fn folder_dialog(
@@ -11,11 +12,17 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Div {
         let ink = self.ink();
-        let dimensions = self.picker_size(window);
+        let dimensions = self.dialog_size(window);
         let width = dimensions.width;
         let show_hidden = self.settings().show_hidden_directories;
-        let ready = !picker.loading && picker.error.is_none();
+        let ready = self.picker_ready();
+        let host = self.host().iter().find(|host| host.name == picker.host);
+        let recent = host.map_or(&[][..], |host| &host.recent);
+        let failed = picker.connecting && picker.error.is_some();
+        // Without a login there is nothing to browse.
+        let offline = picker.connecting;
         let path = &picker.path;
+        let cancel: dialogs::Cancel = |app, win, cx| app.folder_key("escape", win, cx);
         let title = row()
             .h(px(50.))
             .flex_none()
@@ -23,23 +30,14 @@ impl Workspace {
             .child(ink.glyph("folder-open", 19., MINT))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
                     .text_size(self.settings().ui_px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink.rgb(TEXT))
-                    .child(if cfg!(windows) && self.ssh_alias().is_none() {
-                        tr!("打开 WSL 目录", "Open WSL Folder")
-                    } else {
-                        tr!("打开目录", "Open Folder")
-                    }),
+                    .child(tr!("打开目录", "Open Folder")),
             )
-            .child(
-                div()
-                    .text_size(self.settings().ui_px(12.))
-                    .text_color(ink.rgb(MUTED))
-                    .truncate()
-                    .child(self.host().name.clone()),
-            )
-            .child(div().flex_1())
             .child(
                 ink.tool(
                     0,
@@ -53,34 +51,38 @@ impl Workspace {
                 .when(show_hidden, |s| s.bg(ink.rgb(0x20332f)))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden_directories(cx))),
             )
-            .child(
-                ink.tool(0, "close", tr!("取消", "Cancel"))
-                    .on_click(cx.listener(|this, _, win, cx| this.folder_key("escape", win, cx))),
-            );
+            .child(self.dialog_close(cancel, cx));
         let address = row()
             .h(px(36.))
             .flex_none()
             .gap(px(9.))
             .rounded(px(7.))
-            .px(px(6.))
+            .px(px(5.))
             .bg(ink.rgb(colors::BACKGROUND))
             .border_1()
             .border_color(ink.rgb(BORDER))
-            .child(
-                ink.tool(0, "up", tr!("上一级", "Go up one level"))
-                    .when(path == "/", |s| s.opacity(0.35))
-                    .on_click(
-                        cx.listener(|this, _, win, cx| this.folder_key("backspace", win, cx)),
-                    ),
-            )
+            .child(self.picker_host(picker, cx))
+            .when(!offline, |s| {
+                s.child(
+                    ink.tool(0, "up", tr!("上一级", "Go up one level"))
+                        .when(path == "/", |s| s.opacity(0.35))
+                        .on_click(
+                            cx.listener(|this, _, win, cx| this.folder_key("backspace", win, cx)),
+                        ),
+                )
+            })
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .text_size(self.settings().ui_px(13.))
-                    .text_color(ink.rgb(0xbcc1ca))
-                    .child(path.clone()),
+                    .text_color(ink.rgb(if offline { MUTED } else { 0xbcc1ca }))
+                    .child(if offline {
+                        tr!("未连接", "Not connected").to_owned()
+                    } else {
+                        root::folder(&picker.host, path)
+                    }),
             );
         let sidebar = self.settings().sidebar_size as f32;
         let sidebar_detail = px(sidebar * (12. / 14.));
@@ -96,7 +98,6 @@ impl Workspace {
             .pr(px(10.))
             .border_r_1()
             .border_color(ink.rgb(BORDER))
-            .overflow_y_scroll()
             .child(
                 row()
                     .flex_none()
@@ -106,7 +107,7 @@ impl Workspace {
                     .text_size(sidebar_detail)
                     .child(tr!("最近目录", "Recent Folders")),
             )
-            .children(self.host().recent.iter().enumerate().map(|(i, dir)| {
+            .children(recent.iter().enumerate().map(|(i, dir)| {
                 let selected = dir == path;
                 let target = dir.clone();
                 let name = dir
@@ -138,91 +139,102 @@ impl Workspace {
                             .text_color(ink.rgb(MUTED))
                             .text_size(sidebar_detail)
                             .line_height(sidebar_detail + px(6.))
-                            .child(dir.clone()),
+                            .child(root::folder(&picker.host, dir)),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| this.browse(target.clone(), cx)))
-            }));
+            }))
+            .map(|area| scrollbar::scrolled(ink, area));
         let list = div()
             .flex_1()
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
             .my(px(10.))
-            .when(picker.visible.is_empty(), |s| {
-                let message = if picker.loading {
+            .when_some(picker.error.as_deref(), |s, message| {
+                s.child(self.picker_failure(picker, message))
+            })
+            .when(picker.visible.is_empty() && picker.error.is_none(), |s| {
+                let connecting;
+                let message = if picker.connecting && picker.loading {
+                    let alias = ssh::alias(&picker.host).unwrap_or_default();
+                    connecting = tr_fmt!("正在连接 {alias}…", "Connecting to {alias}…");
+                    &connecting
+                } else if picker.loading {
                     tr!("正在读取目录…", "Loading folders…")
                 } else {
-                    picker
-                        .error
-                        .as_deref()
-                        .unwrap_or(tr!("没有可见的子目录", "No visible subfolders"))
+                    tr!("没有可见的子目录", "No visible subfolders")
                 };
                 s.flex()
                     .items_center()
                     .justify_center()
                     .text_size(self.settings().ui_px(13.))
-                    .text_color(ink.rgb(if picker.error.is_some() {
-                        0xffaaa0
-                    } else {
-                        MUTED
-                    }))
+                    .text_color(ink.rgb(MUTED))
                     .child(message.to_owned())
             })
             .when(!picker.visible.is_empty(), |s| {
                 s.child(
-                    gpui::uniform_list(
-                        "folders",
-                        picker.visible.len(),
-                        cx.processor(move |this, range: Range<usize>, _, cx| {
-                            let Some(picker) = &this.overlays().picker else {
-                                return Vec::new();
-                            };
-                            range
-                                .filter_map(|i| {
-                                    let name = picker.entry(i)?;
-                                    let selected = picker.selected == Some(i);
-                                    Some(
-                                        row()
-                                            .id(("folder-entry", i))
-                                            .w_full()
-                                            .h(px(35.))
-                                            .px(px(10.))
-                                            .gap(px(10.))
-                                            .rounded(px(6.))
-                                            .cursor_pointer()
-                                            .text_size(this.settings().ui_px(14.))
-                                            .text_color(ink.rgb(TEXT))
-                                            .when(selected, |s| s.bg(ink.rgb(0x20332f)))
-                                            .when(!selected, |s| {
-                                                s.hover(move |s| s.bg(ink.rgb(HOVER)))
-                                            })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.enter_folder(i, cx)
-                                            }))
-                                            .child(ink.glyph(
-                                                "folder",
-                                                16.,
-                                                if selected { MINT } else { MUTED },
-                                            ))
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .child(name.to_owned()),
-                                            )
-                                            .child(ink.glyph(
-                                                "next",
-                                                14.,
-                                                if selected { MINT } else { QUIET },
-                                            )),
-                                    )
-                                })
-                                .collect::<Vec<_>>()
-                        }),
+                    scrollbar::rows(
+                        ink,
+                        "folder-rows",
+                        gpui::uniform_list(
+                            "folders",
+                            picker.visible.len(),
+                            cx.processor(move |this, range: Range<usize>, _, cx| {
+                                let Some(picker) = &this.overlays().picker else {
+                                    return Vec::new();
+                                };
+                                range
+                                    .filter_map(|i| {
+                                        let name = picker.entry(i)?;
+                                        let selected = picker.selected == Some(i);
+                                        Some(
+                                            row()
+                                                .id(("folder-entry", i))
+                                                .w_full()
+                                                .h(px(35.))
+                                                .px(px(10.))
+                                                .gap(px(10.))
+                                                .rounded(px(6.))
+                                                .cursor_pointer()
+                                                .text_size(this.settings().ui_px(14.))
+                                                .text_color(ink.rgb(TEXT))
+                                                .when(selected, |s| s.bg(ink.rgb(0x20332f)))
+                                                .when(!selected, |s| {
+                                                    s.hover(move |s| s.bg(ink.rgb(HOVER)))
+                                                })
+                                                .on_click(cx.listener(
+                                                    move |this, e: &gpui::ClickEvent, _, cx| {
+                                                        // The second click of a double click may
+                                                        // meet the folders of the one just entered.
+                                                        if e.click_count() <= 1 {
+                                                            this.enter_folder(i, cx)
+                                                        }
+                                                    },
+                                                ))
+                                                .child(ink.glyph(
+                                                    "folder",
+                                                    16.,
+                                                    if selected { MINT } else { MUTED },
+                                                ))
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .truncate()
+                                                        .child(name.to_owned()),
+                                                )
+                                                .child(ink.glyph(
+                                                    "next",
+                                                    14.,
+                                                    if selected { MINT } else { QUIET },
+                                                )),
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                            }),
+                        ),
                     )
-                    .track_scroll(&picker.scroll)
-                    .size_full(),
+                    .track(&picker.scroll),
                 )
             });
         let footer = row()
@@ -238,7 +250,7 @@ impl Workspace {
                     .text_size(self.settings().ui_px(12.))
                     .line_height(self.settings().ui_px(16.))
                     .text_color(ink.rgb(MUTED))
-                    .when(width >= self.settings().ui_extent(520.), |s| {
+                    .when(!offline && width >= self.settings().ui_extent(520.), |s| {
                         s.child(tr!("单击进入目录", "Click a folder to browse."))
                     }),
             )
@@ -269,13 +281,13 @@ impl Workspace {
                     .bg(ink.rgb(0x203b34))
                     .text_color(ink.rgb(0xb4efda))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(if picker.selected.is_some() {
-                        tr!("打开所选目录", "Open Selected Folder")
+                    .child(if failed {
+                        tr!("重试", "Retry")
                     } else {
-                        tr!("打开当前目录", "Open Current Folder")
+                        tr!("打开", "Open")
                     })
-                    .when(!ready, |s| s.opacity(0.4))
-                    .when(ready, |s| {
+                    .when(!ready && !failed, |s| s.opacity(0.4))
+                    .when(ready || failed, |s| {
                         s.cursor_pointer()
                             .hover(move |s| s.bg(ink.rgb(0x284c42)).border_color(ink.rgb(0x517e70)))
                             .active(move |s| s.bg(ink.rgb(0x1b312c)))
@@ -284,85 +296,194 @@ impl Workspace {
                             )
                     }),
             );
+        dialogs::dialog(
+            self.large_dialog(0x383a41, window)
+                .px(px(18.))
+                .child(title)
+                .child(address)
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .gap(px(10.))
+                        .when(!offline, |s| s.child(recent))
+                        .child(list),
+                )
+                .child(footer),
+            cancel,
+            cx,
+        )
+        .child(self.dialog_grip(window, cx))
+        .when(picker.choosing_host, |s| {
+            s.child(self.picker_hosts(picker, window, cx))
+        })
+    }
+
+    /// The host whose folders are listed. A click lists the others.
+    fn picker_host(&self, picker: &FolderPicker, cx: &Context<Self>) -> Stateful<Div> {
+        let ink = self.ink();
+        let host = self.host().iter().find(|host| host.name == picker.host);
+        let label = host.map_or("", |host| host.label()).to_owned();
+        let icon = host.map(|host| ink.glyph(host.icon(), 14., MINT));
+        row()
+            .id("picker-host")
+            .flex_none()
+            .max_w(self.settings().ui_extent(200.))
+            .h(px(26.))
+            .px(px(9.))
+            .gap(px(6.))
+            .rounded(px(5.))
+            .cursor_pointer()
+            .text_size(self.settings().ui_px(13.))
+            .text_color(ink.rgb(MINT))
+            .bg(ink.rgb(0x20332f))
+            .hover(move |s| s.bg(ink.rgb(HOVER)))
+            .children(icon)
+            .child(div().min_w_0().truncate().child(label))
+            .child(ink.glyph(
+                if picker.choosing_host {
+                    "chevron-up"
+                } else {
+                    "down"
+                },
+                13.,
+                MINT,
+            ))
+            .on_click(cx.listener(|this, _, _, cx| this.choose_picker_host(true, cx)))
+    }
+
+    /// The hosts to browse below the address, and an entry that connects another one.
+    fn picker_hosts(&self, picker: &FolderPicker, window: &Window, cx: &Context<Self>) -> Div {
+        let ink = self.ink();
+        let dimensions = self.dialog_size(window);
+        let item = || {
+            row()
+                .flex_none()
+                .h(px(34.).max(self.settings().ui_px(28.)))
+                .px(px(10.))
+                .gap(px(10.))
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(ink.rgb(HOVER)))
+        };
+        let hosts = self.host().locations();
+        let menu = div()
+            .absolute()
+            .left(px(18.))
+            .top(px(91.))
+            .w(self.settings().ui_extent(260.))
+            .max_h(dimensions.height - px(105.))
+            .occlude()
+            .flex()
+            .flex_col()
+            .p(px(5.))
+            .rounded(px(8.))
+            .shadow_md()
+            .border_1()
+            .border_color(ink.rgb(0x383941))
+            .bg(ink.rgb(POPUP_BG))
+            .text_size(self.settings().ui_px(13.))
+            .text_color(ink.rgb(TEXT))
+            .child(
+                div()
+                    .id("picker-hosts")
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .children(hosts.enumerate().map(|(i, host)| {
+                        let target = host.name.clone();
+                        let selected = host.name == picker.host;
+                        item()
+                            .id(("picker-host", i))
+                            .when(selected, |s| s.bg(ink.rgb(0x20332f)))
+                            .child(ink.glyph(host.icon(), 15., if selected { MINT } else { MUTED }))
+                            .child(self.location_name(host))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.pick_folder(target.clone(), cx)
+                            }))
+                    }))
+                    .map(|area| scrollbar::scrolled(ink, area)),
+            )
+            .child(div().flex_none().h(px(1.)).my(px(4.)).bg(ink.rgb(BORDER)))
+            .child(
+                item()
+                    .id("picker-connect")
+                    .child(ink.glyph("plus", 15., MUTED))
+                    .child(launcher::connect_label())
+                    .on_click(cx.listener(|this, _, win, cx| {
+                        this.choose_picker_host(false, cx);
+                        this.choose_host(win, cx);
+                    })),
+            );
         div()
             .absolute()
             .inset_0()
             .occlude()
-            .bg(gpui::rgba(0x04040799))
             .flex()
             .items_center()
             .justify_center()
+            .on_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                // The second click of the double click that opened the list.
+                if event.click_count <= 1 {
+                    this.choose_picker_host(false, cx);
+                }
+            }))
             .child(
                 div()
-                    .w(width)
-                    .h(dimensions.height)
                     .relative()
-                    .flex()
-                    .flex_col()
-                    .px(px(18.))
-                    .rounded(px(13.))
-                    .bg(ink.rgb(PANEL))
-                    .border_1()
-                    .border_color(ink.rgb(0x383a41))
-                    .shadow_md()
-                    .child(title)
-                    .child(address)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h_0()
-                            .gap(px(10.))
-                            .child(recent)
-                            .child(list),
-                    )
-                    .child(footer)
-                    .child(
-                        div()
-                            .absolute()
-                            .right(px(4.))
-                            .bottom(px(4.))
-                            .child(ink.glyph("resize-grip", 14., MUTED)),
-                    ),
+                    .w(dimensions.width)
+                    .h(dimensions.height)
+                    .child(menu.on_any_mouse_down(|_, _, cx| cx.stop_propagation())),
             )
-            .child(self.picker_grip(picker, window, cx))
     }
 
-    fn picker_grip(
-        &self,
-        picker: &FolderPicker,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let current = self.picker_size(window);
-        let viewport = window.viewport_size();
-        let finish =
-            |this: &mut Self, e: &gpui::MouseUpEvent, win: &mut Window, cx: &mut Context<Self>| {
-                this.resize_picker(e.position, win, true, cx);
-            };
+    /// Why the host or its folder cannot be shown. The lines after the first one name what to
+    /// look at, such as a file.
+    fn picker_failure(&self, picker: &FolderPicker, message: &str) -> scrollbar::Scrolled {
+        let ink = self.ink();
+        let (reason, details) = message.split_once('\n').unwrap_or((message, ""));
+        let alias = ssh::alias(&picker.host).unwrap_or_default();
         div()
-            .id("picker-grip")
-            .absolute()
-            .occlude()
-            .cursor(gpui::CursorStyle::ResizeUpLeftDownRight)
-            .when(picker.resize_origin.is_none(), |s| {
-                s.right((viewport.width - current.width) / 2.)
-                    .bottom((viewport.height - current.height) / 2.)
-                    .size(px(21.))
-            })
-            .when(picker.resize_origin.is_some(), |s| s.inset_0())
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                    this.start_picker_resize(e.position, current);
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
+            .id("picker-failure")
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .px(px(9.))
+            .py(px(8.))
+            .text_size(self.settings().ui_px(13.))
+            .line_height(self.settings().ui_px(21.))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(self.settings().ui_px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(ink.rgb(0xffaaa0))
+                    .child(if picker.connecting {
+                        tr_fmt!("无法连接 {alias}", "Could not connect to {alias}")
+                    } else {
+                        tr!("无法读取目录", "Could not read the folder").to_owned()
+                    }),
             )
-            .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, win, cx| {
-                this.resize_picker(e.position, win, !e.dragging(), cx);
-            }))
-            .on_mouse_up(MouseButton::Left, cx.listener(finish))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(finish))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(ink.rgb(TEXT))
+                    .child(reason.to_owned()),
+            )
+            .when(!details.is_empty(), |s| {
+                s.child(
+                    div()
+                        .flex_none()
+                        .px(px(10.))
+                        .py(px(7.))
+                        .rounded(px(6.))
+                        .bg(ink.rgb(colors::BACKGROUND))
+                        .text_color(ink.rgb(TEXT))
+                        .child(details.to_owned()),
+                )
+            })
+            .map(|area| scrollbar::scrolled(ink, area))
     }
 }

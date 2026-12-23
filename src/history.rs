@@ -130,10 +130,11 @@ impl History {
         let (Some(agent), Some(id)) = (tab.agent, tab.thread.clone()) else {
             return false;
         };
+        let root = crate::root::path(&tab.directory);
         let item = Conversation {
             agent,
             id,
-            root: (tab.directory != tab.cwd).then(|| tab.directory.clone()),
+            root: (root != tab.cwd).then(|| root.to_owned()),
             directory: tab.cwd.clone(),
             title: tab.display_name(),
         };

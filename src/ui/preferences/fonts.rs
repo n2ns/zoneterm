@@ -279,7 +279,9 @@ impl Workspace {
                 )
             })
             .when(!matches.is_empty(), |s| {
-                s.child(
+                s.child(div().flex_1().min_h_0().child(scrollbar::rows(
+                    ink,
+                    "font-rows",
                     gpui::uniform_list(
                         "font-list",
                         matches.len(),
@@ -319,11 +321,8 @@ impl Workspace {
                                 })
                                 .collect::<Vec<_>>()
                         }),
-                    )
-                    .w_full()
-                    .flex_1()
-                    .min_h_0(),
-                )
+                    ),
+                )))
             })
     }
 }

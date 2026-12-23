@@ -4,6 +4,7 @@
 pub mod agy;
 #[cfg(unix)]
 pub mod event;
+pub mod ignored;
 #[cfg(unix)]
 pub mod monitor;
 pub mod opencode;

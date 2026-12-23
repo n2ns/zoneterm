@@ -2,9 +2,12 @@
 use super::Workspace;
 use crate::{Agent, cli};
 use gpui::{AppContext, Context};
+use n2n_terminal::host::windows;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CliState {
+    /// N2N starts no AI client on Windows itself.
+    Unsupported,
     Checking,
     Unavailable,
     Missing,
@@ -17,7 +20,7 @@ pub(crate) enum CliState {
 #[derive(Default)]
 pub(super) struct Clients {
     revision: u64,
-    available: Option<bool>,
+    pub(super) available: Option<bool>,
     pub(super) checking: bool,
     installs: [Option<CliState>; Agent::ALL.len()],
 }
@@ -72,29 +75,37 @@ impl Workspace {
         if *slot == Some(CliState::NotFound) {
             *slot = None;
         }
-        self.refresh_clients(cx);
+        let host = self.host.name.clone();
+        self.refresh_clients(&host, cx);
     }
 
     pub(crate) fn cli_state(&self, agent: Agent) -> CliState {
+        if self.host.name == windows::NAME {
+            return CliState::Unsupported;
+        }
         self.host
             .clients
             .state(agent, self.host.agents.contains(&agent))
     }
 
-    pub(crate) fn refresh_clients(&mut self, cx: &mut Context<Self>) {
-        if self.host.name.is_empty() {
+    pub(crate) fn refresh_clients(&mut self, host: &str, cx: &mut Context<Self>) {
+        let Some(context) = self.host.named_mut(host).filter(|host| host.loaded) else {
             return;
-        }
-        let clients = &mut self.host.clients;
+        };
+        let clients = &mut context.clients;
         clients.checking = true;
         clients.revision += 1;
         let revision = clients.revision;
-        let host = self.host.name.clone();
-        let probe = cx.background_spawn(async move { cli::probe(&host) });
+        let host = host.to_owned();
+        let name = host.clone();
+        let probe = cx.background_spawn(async move { cli::probe(&name) });
         cx.spawn(async move |view, cx| {
             let agents = probe.await;
             let _ = view.update(cx, |app, cx| {
-                let clients = &mut app.host.clients;
+                let Some(context) = app.host.named_mut(&host) else {
+                    return;
+                };
+                let clients = &mut context.clients;
                 // A newer post-install scan wins over a slow startup or settings scan.
                 if clients.revision != revision {
                     return;
@@ -109,7 +120,7 @@ impl Workspace {
                             *slot = None;
                         }
                     }
-                    app.host.agents = agents;
+                    context.agents = agents;
                 }
                 if first {
                     app.sync_visible_tabs(cx);
@@ -121,11 +132,14 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Detect the clients again if that failed on an SSH host whose connection was lost.
-    pub(super) fn retry_clients(&mut self, cx: &mut Context<Self>) {
-        let clients = &self.host.clients;
-        if clients.unavailable() && !clients.checking && self.ssh_alias().is_some() {
-            self.refresh_clients(cx);
+    /// Detect the clients again if that failed.
+    pub(super) fn retry_clients(&mut self, host: &str, cx: &mut Context<Self>) {
+        let retry = self.host.named(host).is_some_and(|context| {
+            let clients = &context.clients;
+            clients.unavailable() && !clients.checking
+        });
+        if retry {
+            self.refresh_clients(host, cx);
         }
     }
 
@@ -136,19 +150,23 @@ impl Workspace {
         self.host.clients.installs[agent as usize] = Some(CliState::Installing);
         cx.notify();
         let host = self.host.name.clone();
+        let name = host.clone();
         let job = cx.background_spawn(async move {
             // Window tests exercise the click and recheck without changing installed software.
-            !cfg!(any(test, feature = "window-test")) && cli::install(&host, agent)
+            !cfg!(any(test, feature = "window-test")) && cli::install(&name, agent)
         });
         cx.spawn(async move |view, cx| {
             let success = job.await;
             let _ = view.update(cx, |app, cx| {
-                app.host.clients.installs[agent as usize] = Some(if success {
+                let Some(context) = app.host.named_mut(&host) else {
+                    return;
+                };
+                context.clients.installs[agent as usize] = Some(if success {
                     CliState::NotFound
                 } else {
                     CliState::Failed
                 });
-                app.refresh_clients(cx);
+                app.refresh_clients(&host, cx);
             });
         })
         .detach();

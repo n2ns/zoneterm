@@ -1,33 +1,52 @@
-//! Find the host before creating tabs, without blocking the first frame.
-use super::{HostContext, Workspace, settings};
-use crate::{Session, history::History};
+//! Find the window's own host before creating tabs, without blocking the first frame.
+use super::{HostContext, Workspace};
+use crate::{Session, root, settings};
 use gpui::{AppContext, Context};
-use n2n_terminal::host;
+use n2n_terminal::host::{self, ssh, windows};
 
-/// What the command line asks the window to open.
-#[derive(Clone, Default)]
-pub(super) struct Target {
-    pub host: Option<String>,
-    pub directory: Option<String>,
+/// The hosts to offer besides the window's own one: Windows itself, and the SSH hosts that have
+/// saved folders and are still in the user's configuration.
+fn other_hosts(own: &str) -> Vec<HostContext> {
+    let mut hosts = Vec::new();
+    if cfg!(windows) && own != windows::NAME {
+        hosts.extend(HostContext::load(windows::NAME.into(), None));
+    }
+    let saved = settings::hosts_with_folders();
+    if saved.iter().any(|name| ssh::alias(name).is_some()) {
+        let known = ssh::hosts().concat();
+        hosts.extend(
+            saved
+                .into_iter()
+                .filter(|name| ssh::alias(name).is_some_and(|name| known.iter().any(|n| n == name)))
+                .map(|name| HostContext {
+                    recent: settings::recent_dirs(&name),
+                    pinned: settings::pinned_dirs(&name),
+                    name,
+                    ..Default::default()
+                }),
+        );
+    }
+    hosts
 }
 
 impl Workspace {
-    /// The SSH configuration entry this window connects to.
-    pub fn ssh_alias(&self) -> Option<&str> {
-        host::ssh::alias(self.target.host.as_deref()?)
-    }
-
-    /// Whether connecting to the SSH server failed, so the user can try again.
-    pub fn login_failed(&self) -> bool {
-        self.error.is_some() && self.ssh_alias().is_some()
-    }
-
-    pub(crate) fn start_host(&mut self, cx: &mut Context<Self>) {
-        let Target { host, directory } = self.target.clone();
-        self.error = None;
+    /// Open what the command line names: a WSL distribution, an SSH host or Windows itself, and
+    /// a directory on it. Without a directory, the last layout returns.
+    pub(crate) fn start_host(
+        &mut self,
+        host: Option<String>,
+        directory: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let restore = directory.is_none();
-        let startup = cx.background_spawn(async move {
-            Session::prepare_processes().map_err(|e| e.to_string())?;
+        let (named, own) = match host {
+            Some(host) if ssh::alias(&host).is_some() || host == windows::NAME => {
+                (Some((host, directory)), (None, None))
+            }
+            host => (None, (host, directory)),
+        };
+        let own = move || {
+            let (host, directory) = own;
             let host = host
                 .filter(|d| !d.is_empty())
                 .or_else(host::default_host)
@@ -38,68 +57,74 @@ impl Workspace {
                     )
                     .to_owned()
                 })?;
-            let ssh = host::ssh::alias(&host).is_some();
-            if ssh {
-                super::ssh::connect(&host)?;
-            }
-            let recent = settings::recent_dirs(&host);
-            let directory = match directory.as_deref() {
-                Some("~") => host::start_directory(&host, None),
-                Some(_) => directory,
-                None => host::start_directory(&host, recent.first().map(String::as_str)),
-            }
-            .ok_or_else(|| {
-                if ssh {
-                    tr!(
-                        "无法获取 SSH 主机的启动目录",
-                        "Could not resolve the startup directory of the SSH host."
-                    )
-                } else {
-                    tr!(
-                        "无法获取 WSL 启动目录",
-                        "Could not resolve the WSL startup directory."
-                    )
-                }
-                .to_owned()
-            })?;
-            let history = History::load(&host);
-            let pinned = settings::pinned_dirs(&host);
             let layout = if restore {
                 super::restore::Snapshot::load(&host)
             } else {
                 None
             };
-            Ok::<_, String>((
-                HostContext {
-                    name: host,
-                    directory,
-                    recent,
-                    pinned,
-                    directory_revision: 0,
-                    directory_pending: 0,
-                    agents: Vec::new(),
-                    clients: Default::default(),
-                },
-                history,
-                layout,
-            ))
+            let host = HostContext::load(host, directory).ok_or_else(|| {
+                tr!(
+                    "无法获取 WSL 启动目录",
+                    "Could not resolve the WSL startup directory."
+                )
+                .to_owned()
+            })?;
+            Ok::<_, String>((host, layout))
+        };
+        let startup = cx.background_spawn(async move {
+            Session::prepare_processes().map_err(|e| e.to_string())?;
+            let own = own();
+            let name = own.as_ref().map_or("", |(host, _)| &host.name);
+            let others = other_hosts(name);
+            Ok::<_, String>((own, others))
         });
         cx.spawn(async move |view, cx| {
             let result = startup.await;
             let _ = view.update(cx, |app, cx| {
-                match result {
-                    Ok((host, history, layout)) => {
-                        app.host = host;
-                        app.history = history;
-                        #[cfg(windows)]
-                        app.start_shared_sync(cx);
-                        app.start_idle_timer(cx);
-                        if !app.restore_layout(layout, cx) {
-                            app.open(app.host.directory.clone(), cx);
-                        }
-                        app.refresh_clients(cx);
+                let (own, others) = match result {
+                    Ok(hosts) => hosts,
+                    Err(message) => {
+                        app.error = Some(message);
+                        cx.notify();
+                        return;
                     }
-                    Err(message) => app.error = Some(message),
+                };
+                // The other hosts can be used without the window's own one.
+                let (host, layout, error) = match own {
+                    Ok((host, layout)) => (host, layout, None),
+                    Err(message) => {
+                        let host = HostContext {
+                            loaded: true,
+                            ..Default::default()
+                        };
+                        (host, None, Some(message))
+                    }
+                };
+                let (name, home) = (host.name.clone(), host.directory.clone());
+                app.host.start(host, others);
+                #[cfg(windows)]
+                app.start_shared_sync(cx);
+                app.start_idle_timer(cx);
+                let restored = app.restore_layout(layout, cx);
+                match named {
+                    Some((host, Some(path))) if path.starts_with('/') => {
+                        app.host.ensure(&host);
+                        app.open(root::join(&host, &path), cx);
+                    }
+                    Some((host, Some(path))) if host == windows::NAME => {
+                        let home = app.host.named(&host).map(|host| host.directory.clone());
+                        if let Some(path) = windows::from_native(&path).or(home) {
+                            app.open(root::join(&host, &path), cx);
+                        }
+                    }
+                    Some((host, _)) => app.pick_folder(host, cx),
+                    None if !restored && error.is_none() => app.open(root::join(&name, &home), cx),
+                    None => {}
+                }
+                if error.is_some() {
+                    app.error = error;
+                } else {
+                    app.refresh_clients(&name, cx);
                 }
                 cx.notify();
             });

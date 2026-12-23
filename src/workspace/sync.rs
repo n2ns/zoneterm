@@ -2,7 +2,7 @@
 //! state; window placement, terminal processes and layouts belong to their slot.
 use n2n_terminal::platform::watch;
 
-use super::{Workspace, settings};
+use super::{HostContext, Workspace, settings};
 use crate::{
     history::{self, Conversation, History},
     settings::Settings,
@@ -42,28 +42,54 @@ impl Stamp {
     }
 }
 
+/// The lists hold one entry for each host, in the order asked for.
 struct Changes {
     preferences: Option<Settings>,
-    recent: Option<Vec<String>>,
-    pinned: Option<Vec<String>>,
-    history: Option<Vec<Conversation>>,
+    recent: Option<Vec<Vec<String>>>,
+    pinned: Option<Vec<Vec<String>>>,
+    history: Option<Vec<Vec<Conversation>>>,
+}
+
+/// The state of a host before its files are read. Its own newer edits invalidate the result.
+struct Before {
+    host: String,
+    /// `None` while an edit is being saved.
+    directories: Option<u64>,
+    history: u64,
+}
+
+impl Before {
+    fn new(host: &HostContext) -> Self {
+        Self {
+            host: host.name.clone(),
+            directories: (host.directory_pending == 0).then_some(host.directory_revision),
+            history: host.history.revision(),
+        }
+    }
 }
 
 impl Files {
-    fn read(&mut self, dir: &Path, host: &str) -> Changes {
+    fn read(&mut self, dir: &Path, hosts: &[Before]) -> Changes {
+        let directories = |file| {
+            hosts
+                .iter()
+                .map(|before| settings::shared_dirs(file, &before.host))
+                .collect()
+        };
+        let conversations = |before: &Before| History::read_shared(&before.host);
         Changes {
             preferences: self.preferences.changed(dir, settings::SETTINGS, || {
                 settings::read_shared(settings::SETTINGS)
             }),
-            recent: self.recent.changed(dir, settings::RECENT, || {
-                settings::shared_dirs(settings::RECENT, host)
+            recent: self
+                .recent
+                .changed(dir, settings::RECENT, || directories(settings::RECENT)),
+            pinned: self
+                .pinned
+                .changed(dir, settings::PINNED, || directories(settings::PINNED)),
+            history: self.history.changed(dir, history::FILE, || {
+                hosts.iter().map(conversations).collect()
             }),
-            pinned: self.pinned.changed(dir, settings::PINNED, || {
-                settings::shared_dirs(settings::PINNED, host)
-            }),
-            history: self
-                .history
-                .changed(dir, history::FILE, || History::read_shared(host)),
         }
     }
 }
@@ -81,7 +107,6 @@ impl Workspace {
             }
         };
         cx.on_release(move |_, _| drop(stop)).detach();
-        let host = self.host.name.clone();
         cx.spawn(async move |view, cx| {
             let mut files = Files::default();
             let mut retry = false;
@@ -90,22 +115,21 @@ impl Workspace {
                     .timer(Duration::from_millis(50))
                     .await;
                 let _ = events.try_recv();
-                let Ok((revision, dirs, history)) = view.update(cx, |app, _| {
+                let Ok((revision, hosts)) = view.update(cx, |app, _| {
                     let writer = &app.settings_writer;
+                    let loaded = app.host.iter().filter(|host| host.loaded);
                     (
                         (!writer.is_pending()).then(|| writer.revision()),
-                        (app.host.directory_pending == 0).then_some(app.host.directory_revision),
-                        app.history.revision(),
+                        loaded.map(Before::new).collect::<Vec<_>>(),
                     )
                 }) else {
                     break;
                 };
                 let path = dir.clone();
-                let host = host.clone();
-                let (mut next, changes) = cx
+                let (mut next, mut changes, hosts) = cx
                     .background_spawn(async move {
-                        let changes = files.read(&path, &host);
-                        (files, changes)
+                        let changes = files.read(&path, &hosts);
+                        (files, changes, hosts)
                     })
                     .await;
                 let Ok(again) = view.update_in(cx, |app, win, cx| {
@@ -121,31 +145,38 @@ impl Workspace {
                         }
                     }
                     let mut dirs_changed = false;
-                    if dirs == Some(app.host.directory_revision) && app.host.directory_pending == 0
-                    {
-                        for (incoming, local) in [
-                            (changes.recent, &mut app.host.recent),
-                            (changes.pinned, &mut app.host.pinned),
-                        ] {
-                            if let Some(items) = incoming
-                                && items != *local
-                            {
-                                *local = items;
-                                dirs_changed = true;
-                            }
-                        }
-                    } else {
-                        next.recent = Stamp::default();
-                        next.pinned = Stamp::default();
-                        again = true;
-                    }
                     let mut history_changed = false;
-                    if let Some(entries) = changes.history {
-                        if history == app.history.revision() {
-                            history_changed = app.history.apply_shared(entries);
+                    for (index, before) in hosts.iter().enumerate() {
+                        let Some(host) = app.host.named_mut(&before.host) else {
+                            continue;
+                        };
+                        if before.directories == Some(host.directory_revision)
+                            && host.directory_pending == 0
+                        {
+                            for (incoming, local) in [
+                                (&mut changes.recent, &mut host.recent),
+                                (&mut changes.pinned, &mut host.pinned),
+                            ] {
+                                if let Some(items) = incoming
+                                    && items[index] != *local
+                                {
+                                    *local = std::mem::take(&mut items[index]);
+                                    dirs_changed = true;
+                                }
+                            }
                         } else {
-                            next.history = Stamp::default();
+                            next.recent = Stamp::default();
+                            next.pinned = Stamp::default();
                             again = true;
+                        }
+                        if let Some(entries) = &mut changes.history {
+                            if before.history == host.history.revision() {
+                                let entries = std::mem::take(&mut entries[index]);
+                                history_changed |= host.history.apply_shared(entries);
+                            } else {
+                                next.history = Stamp::default();
+                                again = true;
+                            }
                         }
                     }
                     if dirs_changed || history_changed {
@@ -182,8 +213,10 @@ impl Workspace {
         if old.language != self.settings.language || old.shortcuts != self.settings.shortcuts {
             crate::ui::app_menu::install(&self.settings.shortcuts, cx);
         }
-        if old.show_hidden_directories != self.settings.show_hidden_directories {
-            self.apply_hidden_filter(cx);
+        if old.show_hidden_directories != self.settings.show_hidden_directories
+            || old.show_ignored_files != self.settings.show_ignored_files
+        {
+            self.apply_entry_filter(cx);
         }
         self.sync_sidebar_visibility();
         if old.theme != self.settings.theme

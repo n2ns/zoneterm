@@ -30,11 +30,14 @@ pub fn time_limit(seconds: &str, command: &[String]) -> i32 {
 }
 
 /// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for a
-/// folder or a link to one, and `f` and the name for anything else when `files`.
+/// folder or a link to one, and `f` and the name for anything else when `files`. An empty record
+/// follows, then `./` and the name for each entry that Git ignores, and `.` if it ignores the
+/// folder itself.
 pub fn list_directory(directory: &str, files: bool, out: &mut impl Write) -> i32 {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return 1;
     };
+    let mut names = b".\0".to_vec();
     for entry in entries.flatten() {
         let name = entry.file_name();
         // Follow a link, like -xtype d in GNU find.
@@ -47,9 +50,22 @@ pub fn list_directory(directory: &str, files: bool, out: &mut impl Write) -> i32
             {
                 return 1;
             }
+            names.extend([b"./", name.as_bytes(), b"\0"].concat());
         }
     }
-    i32::from(out.flush().is_err())
+    // Without the developer tools, the git of a Mac offers to install them.
+    let git = !cfg!(target_os = "macos")
+        || Command::new("/usr/bin/xcode-select")
+            .arg("-p")
+            .output()
+            .is_ok_and(|found| found.status.success());
+    let ignored = if git {
+        crate::ignored::ignored(Command::new("git").current_dir(directory), names, |_| {})
+    } else {
+        Vec::new()
+    };
+    let written = out.write_all(b"\0").and_then(|()| out.write_all(&ignored));
+    i32::from(written.and_then(|()| out.flush()).is_err())
 }
 
 #[cfg(test)]
@@ -119,10 +135,10 @@ mod tests {
             all,
             (
                 0,
-                records(&["", "dlink", "dsub dir", "fbroken", "fit's 图\n.txt"])
+                records(&["", "", "dlink", "dsub dir", "fbroken", "fit's 图\n.txt"])
             )
         );
-        assert_eq!(folders, (0, records(&["", "dlink", "dsub dir"])));
+        assert_eq!(folders, (0, records(&["", "", "dlink", "dsub dir"])));
         assert_eq!(missing, 1);
     }
 }

@@ -299,3 +299,64 @@ fn project_scope_rejects_invalid_or_cross_project_references() {
         );
     }
 }
+
+#[test]
+fn one_layout_keeps_the_same_folder_on_several_hosts_apart() {
+    let mut layout = sample();
+    let record = serde_json::json!({
+        "agent": "Pi", "id": uuid::Uuid::from_u128(11), "auto_approve": false
+    });
+    let layout_of = |ids: &[usize]| {
+        serde_json::json!({
+            "columns": {"tabs": [ids], "selected": [ids[0]]},
+            "layout": {"zoomed": null, "mode": "Columns", "x": [0., 1.], "y": []}
+        })
+    };
+    let roots = ["/work", "ssh:dev:/work", "ssh:mac:/work"];
+    let project = |(index, root): (usize, &str)| {
+        let mut project = layout_of(&[index + 1]);
+        project["root"] = root.into();
+        project["cwd"] = "/work".into();
+        project["active"] = (index + 1).into();
+        project
+    };
+    let tab = |(index, root): (usize, &str)| {
+        serde_json::json!({
+            "id": index + 1, "number": index + 1, "directory": root, "cwd": "/work/src",
+            "name": null, "pinned": false, "resume": record
+        })
+    };
+    layout = serde_json::json!({
+        "tabs": roots.into_iter().enumerate().map(tab).collect::<Vec<_>>(),
+        "projects": roots.into_iter().enumerate().map(project).collect::<Vec<_>>(),
+        "current": 1, "sidebar_width": layout["sidebar_width"], "collapsed": ["ssh:mac:/work"]
+    });
+    let saved = Snapshot::decode(layout.clone())
+        .unwrap()
+        .prepare(10)
+        .unwrap();
+    assert_eq!(
+        saved
+            .projects
+            .iter()
+            .map(|p| &p.root[..])
+            .collect::<Vec<_>>(),
+        roots
+    );
+    assert_eq!(
+        saved
+            .tabs
+            .iter()
+            .map(|t| &t.directory[..])
+            .collect::<Vec<_>>(),
+        roots
+    );
+    // The same ID on another host is another session.
+    assert!(saved.tabs.iter().all(|tab| tab.resume.is_some()));
+    assert_eq!(saved.current, Some(1));
+    assert_eq!(saved.collapsed.len(), 1);
+    // A root needs a folder.
+    layout["projects"][1]["root"] = "ssh:dev".into();
+    layout["tabs"][1]["directory"] = "ssh:dev".into();
+    assert!(Snapshot::decode(layout).unwrap().prepare(10).is_none());
+}

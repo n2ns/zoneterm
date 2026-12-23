@@ -8,16 +8,30 @@ pub(super) enum Trust {
     Known,
     /// No key is recorded for this server.
     Unknown,
-    /// Other keys are recorded for this server. The position names one of them.
-    Changed(String),
+    /// Other keys are recorded for this server. This is the one to compare with.
+    Changed(Record),
     Revoked(String),
 }
 
-struct Record {
-    /// `file:line`, for messages.
-    position: String,
+#[derive(Clone)]
+pub(super) struct Record {
+    file: PathBuf,
+    line: usize,
     revoked: bool,
-    key: PublicKey,
+    pub key: PublicKey,
+}
+
+impl Record {
+    /// `file:line`, for messages.
+    pub fn position(&self) -> String {
+        format!("{}:{}", self.file.display(), self.line)
+    }
+}
+
+/// Whether both use keys of one type. Every RSA signature type uses the same key.
+fn same_type(a: &Algorithm, b: &Algorithm) -> bool {
+    let rsa = |a: &Algorithm| matches!(a, Algorithm::Rsa { .. });
+    a == b || (rsa(a) && rsa(b))
 }
 
 /// The keys recorded for one server.
@@ -33,7 +47,8 @@ impl Records {
             for (index, line) in String::from_utf8_lossy(&text).lines().enumerate() {
                 if let Some((revoked, key)) = parse(line, name) {
                     records.push(Record {
-                        position: format!("{}:{}", file.display(), index + 1),
+                        file: file.clone(),
+                        line: index + 1,
                         revoked,
                         key,
                     });
@@ -46,25 +61,26 @@ impl Records {
     pub fn check(&self, key: &PublicKey) -> Trust {
         let same = |record: &&Record| record.key.key_data() == key.key_data();
         if let Some(record) = self.0.iter().find(|r| r.revoked && same(r)) {
-            return Trust::Revoked(record.position.clone());
+            return Trust::Revoked(record.position());
         }
         let mut trusted = self.0.iter().filter(|r| !r.revoked);
-        let Some(first) = trusted.clone().next() else {
-            return Trust::Unknown;
-        };
-        if trusted.any(|record| same(&record)) {
-            Trust::Known
-        } else {
-            Trust::Changed(first.position.clone())
+        if trusted.clone().any(|record| same(&record)) {
+            return Trust::Known;
         }
+        let comparable = |record: &&Record| same_type(&record.key.algorithm(), &key.algorithm());
+        let record = trusted.clone().find(comparable).or_else(|| trusted.next());
+        record.map_or(Trust::Unknown, |record| Trust::Changed(record.clone()))
+    }
+
+    /// A trusted key that is recorded in none of `files`.
+    pub fn outside(&self, files: &[PathBuf]) -> Option<&Record> {
+        let mut trusted = self.0.iter().filter(|r| !r.revoked);
+        trusted.find(|record| !files.contains(&record.file))
     }
 
     /// Move the recorded key types to the front, so that a known server proves itself with a
     /// recorded key.
     pub fn prefer(&self, algorithms: &mut [Algorithm]) {
-        // Every RSA signature type uses the same key.
-        let rsa = |a: &Algorithm| matches!(a, Algorithm::Rsa { .. });
-        let same_type = |a: &Algorithm, b: &Algorithm| a == b || (rsa(a) && rsa(b));
         algorithms.sort_by_key(|algorithm| {
             !self
                 .0
@@ -125,26 +141,191 @@ fn hashed(name: &str) -> String {
     format!("|1|{}|{}", STANDARD.encode(salt), STANDARD.encode(hash))
 }
 
-/// Record `key` for `name` at the end of `file`, with the name hashed if `hash`.
-pub(super) fn add(file: &Path, name: &str, key: &PublicKey, hash: bool) -> io::Result<()> {
+/// The line that records `key` for `name` after `text`, with the name hashed if `hash`.
+fn line(text: &[u8], name: &str, key: &PublicKey, hash: bool) -> io::Result<String> {
     let name = if hash { hashed(name) } else { name.to_owned() };
     let mut key = key.clone();
     key.set_comment("");
     let key = key.to_openssh().map_err(io::Error::other)?;
-    if let Some(directory) = file.parent() {
-        std::fs::create_dir_all(directory)?;
-    }
-    let unfinished = std::fs::read(file).is_ok_and(|text| text.last().is_some_and(|b| *b != b'\n'));
-    let line = format!(
+    let unfinished = text.last().is_some_and(|b| *b != b'\n');
+    Ok(format!(
         "{}{name} {}\n",
         if unfinished { "\n" } else { "" },
         key.trim_end()
-    );
+    ))
+}
+
+/// Record `key` for `name` at the end of `file`, with the name hashed if `hash`.
+pub(super) fn add(file: &Path, name: &str, key: &PublicKey, hash: bool) -> io::Result<()> {
+    if let Some(directory) = file.parent() {
+        std::fs::create_dir_all(directory)?;
+    }
+    let line = line(&std::fs::read(file).unwrap_or_default(), name, key, hash)?;
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(file)?
         .write_all(line.as_bytes())
+}
+
+/// Record `key` for `name` in `record` instead of every key that `files` trust for it. What they
+/// say about other servers stays.
+pub(super) fn replace(
+    files: &[PathBuf],
+    record: Option<&Path>,
+    name: &str,
+    key: &PublicKey,
+    hash: bool,
+) -> io::Result<()> {
+    let mut missing = record;
+    for file in files {
+        let text = match std::fs::read(file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            text => text?,
+        };
+        let mut kept = without(&text, name);
+        if missing == Some(file) {
+            let line = line(&kept, name, key, hash)?;
+            kept.extend_from_slice(line.as_bytes());
+            missing = None;
+        }
+        if kept != text {
+            write(file, &kept)?;
+        }
+    }
+    missing.map_or(Ok(()), |file| add(file, name, key, hash))
+}
+
+/// `text` without the trusted keys of `name`.
+fn without(text: &[u8], name: &str) -> Vec<u8> {
+    let mut kept = Vec::with_capacity(text.len());
+    for line in text.split_inclusive(|b| *b == b'\n') {
+        if !matches!(
+            parse(&String::from_utf8_lossy(line), name),
+            Some((false, _))
+        ) {
+            kept.extend_from_slice(line);
+            continue;
+        }
+        // The names are the first field. The rest of the line stays as it is.
+        let start = line.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        let end = line[start..].iter().position(u8::is_ascii_whitespace);
+        let (names, rest) = line[start..].split_at(end.unwrap_or(line.len() - start));
+        if let Some(names) = without_name(&String::from_utf8_lossy(names), name) {
+            kept.extend_from_slice(names.as_bytes());
+            kept.extend_from_slice(rest);
+        }
+    }
+    kept
+}
+
+/// The name list `names` without `name`, or `None` if no other name is left.
+fn without_name(names: &str, name: &str) -> Option<String> {
+    let mut wildcard = false;
+    let mut left: Vec<_> = names
+        .split(',')
+        .filter(|pattern| {
+            if pattern.starts_with('!') || !applies(pattern, name) {
+                return true;
+            }
+            // It also stands for other servers.
+            let wide = pattern.contains(['*', '?']);
+            wildcard |= wide;
+            wide
+        })
+        .map(str::to_owned)
+        .collect();
+    if left.iter().all(|pattern| pattern.starts_with('!')) {
+        return None;
+    }
+    if wildcard {
+        left.push(format!("!{name}"));
+    }
+    Some(left.join(","))
+}
+
+/// Replace the content of `file` at once, so that no failure leaves half of it.
+fn write(file: &Path, text: &[u8]) -> io::Result<()> {
+    // The file itself can be a link.
+    let file = file.canonicalize()?;
+    let mut name = file.file_name().unwrap_or_default().to_owned();
+    name.push(format!(".n2n-{}", std::process::id()));
+    let new = file.with_file_name(name);
+    let written = std::fs::File::create(&new).and_then(|mut output| {
+        #[cfg(unix)]
+        output.set_permissions(file.metadata()?.permissions())?;
+        output.write_all(text)?;
+        output.sync_all()
+    });
+    let replaced = written.and_then(|()| put(&new, &file));
+    // After some failures of Windows, the new file is the only one.
+    if replaced.is_err() && file.exists() {
+        let _ = std::fs::remove_file(&new);
+    }
+    replaced
+}
+
+#[cfg(unix)]
+use std::fs::rename as put;
+
+/// Move `new` to the place of `file`, which passes its access rights on.
+#[cfg(windows)]
+fn put(new_file: &Path, old_file: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_UNABLE_TO_MOVE_REPLACEMENT;
+    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+    let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain([0]).collect() };
+    let (new, file) = (wide(new_file), wide(old_file));
+    let (none, unused) = (std::ptr::null(), std::ptr::null());
+    // SAFETY: both paths end with a zero and outlive the call. The other arguments are optional.
+    let replaced = unsafe { ReplaceFileW(file.as_ptr(), new.as_ptr(), none, 0, unused, unused) };
+    if replaced != 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    // Then the old file is gone, while the new one still has its own name.
+    if error.raw_os_error() == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT as i32) {
+        return std::fs::rename(new_file, old_file);
+    }
+    Err(error)
+}
+
+/// Whether `key` is in `file`, the user's list of revoked keys. As in OpenSSH, one that cannot
+/// be read lets no server through.
+pub(super) fn revoked(file: &Path, key: &PublicKey) -> io::Result<bool> {
+    let text = std::fs::read(file)?;
+    // The binary form that `ssh-keygen -k` writes.
+    if text.starts_with(b"SSHKRL\n\0") {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            tr!(
+                "N2N 不支持二进制格式的吊销列表",
+                "N2N does not support the binary format of revocation lists"
+            ),
+        ));
+    }
+    for (index, line) in String::from_utf8_lossy(&text).lines().enumerate() {
+        let mut fields = line.split_ascii_whitespace();
+        let Some(kind) = fields.next().filter(|kind| !kind.starts_with('#')) else {
+            continue;
+        };
+        // No server logs in with a certificate here.
+        if kind.ends_with("-cert-v01@openssh.com") {
+            continue;
+        }
+        let revoked = format!("{kind} {}", fields.next().unwrap_or_default());
+        let revoked = PublicKey::from_openssh(&revoked).map_err(|_| {
+            let line = index + 1;
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                tr_fmt!("第 {line} 行不是公钥", "line {line} is not a public key"),
+            )
+        })?;
+        if revoked.key_data() == key.key_data() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -234,6 +415,69 @@ mod tests {
         );
         assert_eq!(state(&text, "[h]:2200", &key), "known");
         assert_eq!(state(&text, "h", &key), "unknown");
+    }
+
+    #[test]
+    fn a_replaced_key_keeps_what_the_files_say_about_other_servers() {
+        let (old, new) = (key(Algorithm::Ed25519), key(Algorithm::Ed25519));
+        let (o, n) = (old.to_openssh().unwrap(), new.to_openssh().unwrap());
+        let hashed_name = hashed("h");
+        let text = format!(
+            "# h {o}\r\nh {o} old\r\n  a,h,192.0.2.1\t{o} two  words\r\n{hashed_name} {o}\n\
+             other {o}\n*.lab,h {o}\nh*,!hx {o}\n@revoked h {o}\n@cert-authority h {o}\n[h]:2200 {o}"
+        );
+        let directory = tempfile::tempdir().unwrap();
+        let files = ["missing", "one", "two"].map(|name| directory.path().join(name));
+        std::fs::write(&files[1], &text).unwrap();
+        std::fs::write(&files[2], format!("H {o}\n\u{e4} {o}\n")).unwrap();
+        replace(&files, Some(&files[1]), "h", &new, false).unwrap();
+        let read = |file: &Path| std::fs::read_to_string(file).unwrap();
+        assert_eq!(
+            read(&files[1]),
+            format!(
+                "# h {o}\r\na,192.0.2.1\t{o} two  words\r\nother {o}\n*.lab {o}\nh*,!hx,!h {o}\n\
+                 @revoked h {o}\n@cert-authority h {o}\n[h]:2200 {o}\nh {n}\n"
+            )
+        );
+        assert_eq!(read(&files[2]), format!("\u{e4} {o}\n"));
+        assert!(!files[0].exists());
+        // Nothing else is left behind, and only the new key is trusted.
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
+        let trust = |name, key| Records::read(&files, name).check(key);
+        assert!(matches!(trust("h", &new), Trust::Known));
+        assert!(matches!(trust("h", &old), Trust::Revoked(_)));
+        assert!(matches!(trust("hy", &old), Trust::Known));
+        // The first file of the user may not exist yet.
+        replace(&files, Some(&files[0]), "other", &new, true).unwrap();
+        let records = Records::read(&files, "other");
+        assert!(matches!(records.check(&new), Trust::Known));
+        assert!(matches!(records.check(&old), Trust::Changed(_)));
+        assert!(records.outside(&files).is_none());
+        assert!(records.outside(&files[1..]).is_some());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_replaced_key_keeps_the_access_rights_of_the_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("known_hosts");
+        let key = key(Algorithm::Ed25519);
+        std::fs::write(&file, format!("h {}\n", key.to_openssh().unwrap())).unwrap();
+        let rights = |args: &[&str]| {
+            let mut icacls = std::process::Command::new("icacls");
+            let output = icacls.arg(&file).args(args).output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            output.stdout
+        };
+        // Only the owner and everyone's right to read, instead of what the folder passes on.
+        rights(&["/inheritance:r", "/grant:r", "*S-1-3-4:F", "*S-1-1-0:R"]);
+        let before = rights(&[]);
+        let files = [file.clone()];
+        replace(&files, Some(&file), "h", &key, true).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().starts_with("h "));
+        let text = String::from_utf8_lossy;
+        assert_eq!(text(&rights(&[])), text(&before));
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 
     #[test]

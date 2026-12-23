@@ -6,18 +6,23 @@ use gpui::{Context, SharedString, Window};
 
 use super::Workspace;
 use crate::i18n::LanguagePreference;
-use crate::settings::{self, FontTarget};
+use crate::root;
+use crate::settings::{self, DirectoryEdit, FontTarget};
 use crate::shortcuts::{Action, Shortcuts};
 use crate::ui::Preferences;
 use gpui::Keystroke;
 
 impl super::HostContext {
-    fn directories(&mut self, edit: settings::DirectoryEdit) -> &mut Vec<String> {
+    fn directories(&mut self, edit: DirectoryEdit) -> &mut Vec<String> {
         match edit {
-            settings::DirectoryEdit::Visit => &mut self.recent,
-            settings::DirectoryEdit::Pin(_) => &mut self.pinned,
+            DirectoryEdit::Visit | DirectoryEdit::Forget => &mut self.recent,
+            DirectoryEdit::Pin(_) => &mut self.pinned,
         }
     }
+}
+
+fn folders_not_saved(e: &std::io::Error) -> String {
+    tr_fmt!("无法保存目录 · {e}", "Could not save folders · {e}")
 }
 
 impl Workspace {
@@ -67,38 +72,88 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn toggle_pin(&mut self, path: &str, cx: &mut Context<Self>) {
-        let pin = !self.host.pinned.iter().any(|p| p == path);
-        self.edit_directory(settings::DirectoryEdit::Pin(pin), path, cx);
+    pub(crate) fn toggle_pin(&mut self, host: &str, path: &str, cx: &mut Context<Self>) {
+        let Some(context) = self.host.named(host) else {
+            return;
+        };
+        let pin = !context.pinned.iter().any(|p| p == path);
+        self.edit_directory(host, DirectoryEdit::Pin(pin), path, cx);
+        cx.notify();
+    }
+
+    /// Drop a folder from the recent and the pinned ones.
+    pub(crate) fn forget_dir(&mut self, host: &str, path: &str, cx: &mut Context<Self>) {
+        for edit in [DirectoryEdit::Forget, DirectoryEdit::Pin(false)] {
+            self.edit_directory(host, edit, path, cx);
+        }
+        cx.notify();
+    }
+
+    /// Drop an SSH host from the locations, with its folders and its workspaces, which have no
+    /// terminals. A connection to it stays open for this window.
+    pub(crate) fn forget_host(&mut self, name: &str, cx: &mut Context<Self>) {
+        let here = |root: &str| root::host(root) == Some(name);
+        if self.tabs.iter().any(|tab| here(&tab.directory)) {
+            return;
+        }
+        loop {
+            let index = self.project_roots().position(here);
+            let Some(index) = index else { break };
+            self.close_project(index, cx);
+        }
+        self.host.remove(name);
+        let (tx, rx) = async_channel::bounded(1);
+        let name = name.to_owned();
+        self.storage.submit(move || {
+            let _ = tx.try_send(settings::forget_host(&name));
+        });
+        cx.spawn(async move |view, cx| {
+            if let Ok(Err(e)) = rx.recv().await {
+                let _ = view.update(cx, |app, cx| {
+                    app.error = Some(folders_not_saved(&e));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
         cx.notify();
     }
 
     pub(super) fn remember_dir(&mut self, dir: &str, cx: &mut Context<Self>) {
+        let host = self.host.name.clone();
+        self.set_start_directory(&host, dir.to_owned());
         if !self.host.recent.first().is_some_and(|p| p == dir) {
-            self.edit_directory(settings::DirectoryEdit::Visit, dir, cx);
+            self.edit_directory(&host, DirectoryEdit::Visit, dir, cx);
         }
     }
 
     fn edit_directory(
         &mut self,
-        edit: settings::DirectoryEdit,
+        host: &str,
+        edit: DirectoryEdit,
         path: &str,
         cx: &mut Context<Self>,
     ) {
-        let dirs = self.host.directories(edit);
+        let Some(context) = self.host.named_mut(host) else {
+            return;
+        };
+        let dirs = context.directories(edit);
         let previous = dirs.clone();
-        edit.apply(dirs, path);
-        if *dirs == previous {
+        edit.apply(host, dirs, path);
+        // The file can hold a folder to drop that this window does not know.
+        let drop = matches!(edit, DirectoryEdit::Forget | DirectoryEdit::Pin(false));
+        if *dirs == previous && !drop {
             return;
         }
-        self.host.directory_revision = self.host.directory_revision.wrapping_add(1);
-        let revision = self.host.directory_revision;
-        self.host.directory_pending += 1;
+        context.directory_revision = context.directory_revision.wrapping_add(1);
+        let revision = context.directory_revision;
+        context.directory_pending += 1;
         let (tx, rx) = async_channel::bounded(1);
-        let host = self.host.name.clone();
+        let host = host.to_owned();
+        let name = host.clone();
         let path = path.to_owned();
         self.storage.submit(move || {
-            let _ = tx.try_send(edit.save(host, path, previous));
+            let _ = tx.try_send(edit.save(name, path, previous));
         });
         cx.spawn(async move |view, cx| {
             let result = rx
@@ -107,10 +162,17 @@ impl Workspace {
                 .map_err(std::io::Error::other)
                 .and_then(|r| r);
             let _ = view.update(cx, |app, cx| {
-                app.host.directory_pending -= 1;
+                let Some(context) = app.host.named_mut(&host) else {
+                    return;
+                };
+                // The host was removed in the meantime and has returned without this edit.
+                let Some(pending) = context.directory_pending.checked_sub(1) else {
+                    return;
+                };
+                context.directory_pending = pending;
                 match result {
-                    Ok(dirs) if app.host.directory_revision == revision => {
-                        let local = app.host.directories(edit);
+                    Ok(dirs) if context.directory_revision == revision => {
+                        let local = context.directories(edit);
                         if *local != dirs {
                             *local = dirs;
                             app.refresh_shared_search(true, false);
@@ -119,10 +181,7 @@ impl Workspace {
                     }
                     Ok(_) => (),
                     Err(e) => {
-                        app.error = Some(tr_fmt!(
-                            "无法保存目录 · {e}",
-                            "Could not save folders · {e}"
-                        ));
+                        app.error = Some(folders_not_saved(&e));
                         cx.notify();
                     }
                 }
@@ -230,7 +289,7 @@ impl Workspace {
             "escape" if page.shortcuts.as_ref().is_some_and(|s| s.confirm_reset) => {
                 page.shortcuts.as_mut().unwrap().confirm_reset = false;
             }
-            "escape" if page.shortcuts.is_some() && !page.query.is_empty() => {
+            "escape" if page.searching() && !page.query.is_empty() => {
                 page.query.clear();
                 page.query_changed();
             }
@@ -319,7 +378,8 @@ impl Workspace {
             }
             page.select(section);
             if section == Section::Ai {
-                self.refresh_clients(cx);
+                let host = self.host.name.clone();
+                self.refresh_clients(&host, cx);
             }
             self.text.cancel_composition();
             self.focus.focus(win, cx);
@@ -361,14 +421,20 @@ impl Workspace {
 
     pub(crate) fn toggle_hidden_directories(&mut self, cx: &mut Context<Self>) {
         self.settings.show_hidden_directories = !self.settings.show_hidden_directories;
-        self.apply_hidden_filter(cx);
+        self.apply_entry_filter(cx);
         self.save_settings(cx);
     }
 
-    pub(super) fn apply_hidden_filter(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_ignored_files(&mut self, cx: &mut Context<Self>) {
+        self.settings.show_ignored_files = !self.settings.show_ignored_files;
+        self.apply_entry_filter(cx);
+        self.save_settings(cx);
+    }
+
+    pub(super) fn apply_entry_filter(&mut self, cx: &mut Context<Self>) {
         self.refresh_tree(cx);
         if let Some(picker) = &mut self.overlays.picker {
-            picker.filter(self.settings.show_hidden_directories);
+            picker.filter(&self.settings);
         }
     }
 
@@ -379,7 +445,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.settings
-            .set_launch_default(&self.host.name, root, value);
+            .set_launch_default(&self.host.name, root.map(root::path), value);
         self.save_settings(cx);
     }
 

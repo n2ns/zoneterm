@@ -3,6 +3,7 @@
 use super::*;
 use crate::ui::drop_files::{LIMIT, Preview, paths};
 use gpui::ExternalPaths;
+use n2n_terminal::host::{ssh, windows};
 
 impl Workspace {
     pub(crate) fn drop_files(
@@ -21,11 +22,15 @@ impl Workspace {
         {
             return;
         }
-        if self.ssh_alias().is_some() {
+        let Some(tab) = self.tabs.get(id) else {
+            return;
+        };
+        let host = self.host.name_of(&tab.directory).to_owned();
+        if ssh::alias(&host).is_some() {
             self.error = Some(
                 tr!(
-                    "SSH 窗口暂不支持拖入文件",
-                    "Dropping files is not supported in SSH windows yet."
+                    "SSH 终端暂不支持拖入文件",
+                    "Dropping files is not supported in SSH terminals yet."
                 )
                 .into(),
             );
@@ -35,8 +40,8 @@ impl Workspace {
         let Some(tab) = self.tabs.live_mut(id) else {
             return;
         };
+        let cmd = tab.cmd;
         let files = paths.paths().to_vec();
-        let host = self.host.name.clone();
         let Some(target) = tab.session.input_target(tab.agent, tab.thread.clone()) else {
             return;
         };
@@ -52,7 +57,14 @@ impl Workspace {
             }
             let (owner, query) = n2n_terminal::host::Query::cancellable();
             let (text, files) = cx
-                .background_spawn(async move { (paths::convert(&query, &host, &files), files) })
+                .background_spawn(async move {
+                    let text = if host == windows::NAME {
+                        paths::windows_words(&files, cmd)
+                    } else {
+                        paths::convert(&query, &host, &files)
+                    };
+                    (text, files)
+                })
                 .await;
             drop(owner);
             let delivered = view.update(cx, |app, cx| {

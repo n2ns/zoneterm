@@ -36,6 +36,8 @@ impl Workspace {
             }
         }
         match action {
+            // There is no folder to start in.
+            Action::New if self.project_root().is_none() => self.choose_terminal_folder(win, cx),
             Action::New => {
                 let anchor = self.current().map_or_else(
                     || {

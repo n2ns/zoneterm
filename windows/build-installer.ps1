@@ -10,6 +10,7 @@ if (!$compiler) { throw 'Inno Setup 6 is required. Install it or put ISCC.exe on
 
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $encoding = [Console]::OutputEncoding
+$flags = $env:CARGO_ENCODED_RUSTFLAGS
 try {
     # Cargo prints UTF-8, and Windows PowerShell decodes it with the console code page.
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -20,6 +21,11 @@ try {
     if (!$version) { throw 'Cargo did not report the n2n-terminal version.' }
     $output = Join-Path $metadata.target_directory 'installer'
 
+    # The program names source files in panic messages. Leave the user name and local folders out.
+    $env:CARGO_ENCODED_RUSTFLAGS = @(
+        "--remap-path-prefix=$env:USERPROFILE=~"
+        "--remap-path-prefix=$($metadata.workspace_root)=n2n-terminal"
+    ) -join [char]0x1f
     $exe = & cargo.exe build --release --locked --bin n2n-terminal --message-format=json-render-diagnostics |
         ForEach-Object {
             $artifact = $_ | ConvertFrom-Json
@@ -48,5 +54,6 @@ try {
     $installer.FullName
 } finally {
     [Console]::OutputEncoding = $encoding
+    $env:CARGO_ENCODED_RUSTFLAGS = $flags
     Pop-Location
 }

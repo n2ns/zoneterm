@@ -13,6 +13,7 @@ pub(crate) mod terminals;
 pub(crate) use search::Search;
 pub(crate) mod strip;
 use strip::Strip;
+pub(crate) mod home;
 mod ink;
 pub(crate) mod markdown;
 pub(crate) mod panes;
@@ -20,6 +21,7 @@ pub(crate) mod picker;
 mod preview;
 pub(crate) mod recent;
 mod restart;
+pub(crate) mod scrollbar;
 pub(crate) mod sidebar;
 mod tree;
 use crate::theme::{
@@ -42,7 +44,7 @@ use gpui::{
     canvas, div, point, prelude::*, px, rgb,
 };
 
-use crate::{Agent, Tab, Workspace, colors};
+use crate::{Agent, Tab, Workspace, colors, root};
 use std::sync::{Arc, LazyLock};
 
 use crate::glyph::glyph;
@@ -284,12 +286,41 @@ impl Workspace {
         }
     }
 
+    /// The lines of the message above the panes have this height.
+    fn error_line(&self) -> gpui::Pixels {
+        self.settings().ui_px(20.)
+    }
+
+    /// The height of the message in `width`. One that would cover half of the window scrolls.
+    fn error_height(&self, width: f32, window: &Window) -> f32 {
+        let Some(text) = self.error().clone() else {
+            return 0.;
+        };
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: crate::settings::FontTarget::Interface.font(self.settings()),
+            color: Default::default(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let size = px(self.settings().ui_size as f32);
+        let lines = window
+            .text_system()
+            .shape_text(text.into(), size, &[run], Some(px(width - 32.)), None)
+            .map_or(1, |lines| {
+                lines.iter().map(|l| 1 + l.wrap_boundaries().len()).sum()
+            });
+        let height = 16. + lines as f32 * f32::from(self.error_line());
+        height.min(f32::from(window.viewport_size().height) / 2.)
+    }
+
     pub(crate) fn pane_area(&self, window: &Window) -> layout::Area {
         let width = f32::from(window.viewport_size().width);
         let sidebar = self.rail_width(width, self.panes().layout().outer_count(self.panes().len()));
         let top = if self.fullscreen() { 0. } else { TITLE }
             + if self.text().edit.is_some() { HEAD } else { 0. }
-            + if self.error().is_some() { 38. } else { 0. };
+            + self.error_height(width - sidebar, window);
         layout::Area {
             left: sidebar,
             top,
@@ -298,17 +329,19 @@ impl Workspace {
         }
     }
 
+    /// Without a workspace there is no current folder.
     pub(crate) fn status_path(&self) -> Option<gpui::SharedString> {
-        let path = self
-            .current()
-            .map_or(self.host().directory.as_str(), |tab| {
-                tab.title
-                    .split_once(':')
-                    .filter(|(host, dir)| host.contains('@') && dir.trim().starts_with(['~', '/']))
-                    .map(|(_, dir)| dir.trim())
-                    .unwrap_or(&tab.cwd)
-            });
-        (!path.is_empty()).then(|| path.to_owned().into())
+        self.project_root()?;
+        let tab = self.current();
+        // A shell on a server that was reached from this terminal names its own folder.
+        let remote = tab
+            .and_then(|tab| tab.title.split_once(':'))
+            .filter(|(host, dir)| host.contains('@') && dir.trim().starts_with(['~', '/']));
+        if let Some((_, dir)) = remote {
+            return Some(dir.trim().to_owned().into());
+        }
+        let path = tab.map_or(self.host().directory.as_str(), |tab| &tab.cwd);
+        (!path.is_empty()).then(|| root::folder(&self.host().name, path).into())
     }
 
     pub(crate) fn status(
@@ -340,12 +373,8 @@ impl Workspace {
                     .bg(ink.rgb(if live { MINT } else { QUIET })),
             )
             // On macOS the host name alone says where the shell runs.
-            .when(cfg!(windows) || self.ssh_alias().is_some(), |s| {
-                s.child(if self.ssh_alias().is_some() {
-                    "SSH"
-                } else {
-                    "WSL"
-                })
+            .when(!self.host().kind().is_empty(), |s| {
+                s.child(self.host().kind())
             })
             .child(
                 div()
@@ -353,7 +382,7 @@ impl Workspace {
                     .truncate()
                     .mr(px(10.))
                     .text_color(ink.rgb(0xb8bac3))
-                    .child(self.host_label().to_owned()),
+                    .child(self.host().label().to_owned()),
             );
         bar.when(path.is_some(), |s| s.child(ink.glyph("folder", 14., QUIET)))
             .child(div().min_w_0().flex_1().truncate().children(path))
@@ -433,17 +462,10 @@ impl Workspace {
 }
 
 impl Workspace {
-    fn host_label(&self) -> &str {
-        self.ssh_alias().unwrap_or(&self.host().name)
-    }
-
-    /// The window before its host is known.
-    fn startup_message(&self, cx: &Context<Self>) -> Div {
-        let ink = self.ink();
+    /// The window before its own host is known.
+    fn startup_message(&self) -> Div {
         let message = self.error().clone().unwrap_or_else(|| {
-            if let Some(alias) = self.ssh_alias() {
-                tr_fmt!("正在连接 {alias}…", "Connecting to {alias}…")
-            } else if cfg!(windows) {
+            if cfg!(windows) {
                 tr!("正在连接 WSL…", "Connecting to WSL…").into()
             } else {
                 tr!("正在启动 shell…", "Starting the shell…").into()
@@ -455,27 +477,8 @@ impl Workspace {
             .flex_1()
             .items_center()
             .justify_center()
-            .gap(px(14.))
             .px(px(24.))
             .child(message)
-            .when(self.login_failed(), |s| {
-                s.child(
-                    row()
-                        .id("retry-login")
-                        .cursor_pointer()
-                        .px(px(16.))
-                        .h(px(34.).max(self.settings().ui_px(26.)))
-                        .rounded(px(6.))
-                        .bg(ink.rgb(HOVER))
-                        .hover(move |s| s.bg(ink.rgb(0x36373d)))
-                        .text_color(ink.rgb(TEXT))
-                        .child(tr!("重试", "Retry"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.start_host(cx);
-                            cx.notify();
-                        })),
-                )
-            })
     }
 }
 
@@ -495,15 +498,14 @@ impl Render for Workspace {
             .text_size(px(self.settings().ui_size as f32))
             .track_focus(self.focus())
             .on_key_down(cx.listener(Self::key_down));
-        if self.host().name.is_empty() {
+        if !self.host().own().loaded {
             return root
                 .child(
                     row()
                         .child(window_controls::drag_region())
                         .child(window_controls::controls(window, ink, cx)),
                 )
-                .child(self.startup_message(cx))
-                .children(self.prompt_dialog(cx));
+                .child(self.startup_message());
         }
         #[cfg(target_os = "macos")]
         let root = self.menu_bar_actions(root, cx);
@@ -515,6 +517,7 @@ impl Render for Workspace {
             count: self.tabs().len(),
             menu: self.overlays().menu.filter(|m| m.in_footer()),
             unread: self.alerts().inbox.unread() > 0,
+            host: self.host().name.clone(),
             path: self.status_path(),
         }
         .cached(
@@ -534,9 +537,9 @@ impl Render for Workspace {
                 .child(footer)
                 .child(self.sidebar_divider(sidebar, cx))
                 .when_some(self.overlays().pending_close, |s, target| {
-                    s.child(self.close_dialog(target, cx))
+                    s.child(self.close_dialog(target, cx).id("close-dialog"))
                 })
-                .children(self.prompt_dialog(cx));
+                .children(self.prompt_dialog(cx).map(|s| s.id("login-dialog")));
         }
         let area = self.pane_area(window);
         let sidebar = area.left;
@@ -551,14 +554,22 @@ impl Render for Workspace {
                 s.child(self.edit_header(v, cx))
             })
             .when_some(self.error().clone(), |s, e| {
-                s.child(
-                    row()
-                        .flex_none()
-                        .h(px(38.))
-                        .px_4()
-                        .text_color(ink.rgb(0xff9d95))
-                        .child(div().truncate().child(e)),
-                )
+                let height = self.error_height(area.width, window);
+                let message = div()
+                    .id("error")
+                    .flex_none()
+                    .h(px(height))
+                    .px(px(16.))
+                    .py(px(8.))
+                    .line_height(self.error_line())
+                    .text_color(ink.rgb(0xff9d95))
+                    .child(e);
+                // Lines are rounded to whole pixels, so a message that fits can seem longer.
+                s.child(if height < f32::from(window.viewport_size().height) / 2. {
+                    message.into_any_element()
+                } else {
+                    scrollbar::scrolled(ink, message).into_any_element()
+                })
             })
             .when_some(self.overlays().preview.as_ref(), |s, preview| {
                 s.child(self.file_preview(preview, cx))
@@ -568,69 +579,11 @@ impl Render for Workspace {
                     && self.panes().is_empty()
                     && self.text().edit.is_none(),
                 |s| {
-                    s.child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(16.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .items_center()
-                                    .justify_end()
-                                    .gap_3()
-                                    .child(
-                                        row()
-                                            .size(px(54.))
-                                            .justify_center()
-                                            .bg(ink.rgb(0x182e2c))
-                                            .rounded(px(15.))
-                                            .child(ink.glyph("terminal", 31., MINT)),
-                                    )
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_size(self.settings().ui_px(18.))
-                                            .child(if self.tabs().is_empty() {
-                                                tr!("没有打开的终端", "No open terminals")
-                                            } else {
-                                                tr!(
-                                                    "此工作区暂无终端",
-                                                    "No terminals in this workspace"
-                                                )
-                                            }),
-                                    ),
-                            )
-                            .child(
-                                row()
-                                    .gap_2()
-                                    .flex_none()
-                                    .child(self.home_launch_button(cx))
-                                    .child(
-                                        row()
-                                            .id("browse")
-                                            .cursor_pointer()
-                                            .rounded(px(7.))
-                                            .bg(ink.rgb(HOVER))
-                                            .hover(move |s| s.bg(ink.rgb(0x303b48)))
-                                            .px_3()
-                                            .py_2()
-                                            .gap_2()
-                                            .on_click(cx.listener(|this, _, win, cx| {
-                                                this.choose_folder(win, cx)
-                                            }))
-                                            .child(ink.glyph("folder-open", 15., TEXT))
-                                            .child(crate::shortcuts::Action::Open.label()),
-                                    ),
-                            )
-                            .child(self.recent_list(area.width, cx)),
-                    )
+                    s.child(if self.tabs().is_empty() {
+                        self.start_page(area.width, cx).into_any_element()
+                    } else {
+                        self.empty_workspace(area.width, cx).into_any_element()
+                    })
                 },
             )
             .when(
@@ -716,27 +669,31 @@ impl Render for Workspace {
                 s.child(self.menu_popup(menu, window, cx))
             })
             .when_some(self.overlays().launcher.as_ref(), |s, (target, bounds)| {
-                s.child(self.launch_popup(target, *bounds, cx))
+                s.child(self.launch_popup(target, *bounds, window, cx))
             })
+            // Each dialog has an ID, so that its buttons do not share the click state of the same
+            // button in the views behind it.
             .when_some(self.overlays().picker.as_ref(), |s, picker| {
-                s.child(self.folder_dialog(picker, window, cx))
+                s.child(self.folder_dialog(picker, window, cx).id("folder-dialog"))
             })
             .when_some(self.overlays().hosts.as_ref(), |s, picker| {
-                s.child(self.host_dialog(picker, cx))
+                s.child(self.host_dialog(picker, window, cx).id("host-dialog"))
             })
             .when_some(self.overlays().context_menu.as_ref(), |s, (menu, pos)| {
                 s.child(self.context_popup(menu, *pos, area, window, cx))
             })
             .when(self.overlays().search.is_some(), |s| {
-                s.child(self.search_popup(window, cx))
+                s.child(self.search_popup(window, cx).id("search-dialog"))
             })
             .when(self.overlays().handoff.is_some(), |s| {
-                s.child(self.handoff_popup(window, cx))
+                s.child(self.handoff_popup(window, cx).id("handoff-dialog"))
             })
-            .when(self.overlays().about, |s| s.child(self.about_dialog(cx)))
+            .when(self.overlays().about, |s| {
+                s.child(self.about_dialog(cx).id("about-dialog"))
+            })
             .when_some(self.overlays().pending_close, |s, target| {
-                s.child(self.close_dialog(target, cx))
+                s.child(self.close_dialog(target, cx).id("close-dialog"))
             })
-            .children(self.prompt_dialog(cx))
+            .children(self.prompt_dialog(cx).map(|s| s.id("login-dialog")))
     }
 }

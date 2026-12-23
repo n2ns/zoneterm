@@ -6,12 +6,16 @@ use std::time::Duration;
 pub struct Entry {
     pub name: String,
     pub is_dir: bool,
+    /// Git ignores it, but not the folder that it is in.
+    pub ignored: bool,
 }
 
+#[cfg(test)]
 pub fn list(host: &str, path: &str) -> Result<Vec<String>, String> {
-    Query::default().list(host, path)
+    Query::default().list(host, path).map(names)
 }
 
+#[cfg(test)]
 fn names(entries: Vec<Entry>) -> Vec<String> {
     entries.into_iter().map(|entry| entry.name).collect()
 }
@@ -21,8 +25,9 @@ pub fn entries(host: &str, path: &str) -> Result<Vec<Entry>, String> {
 }
 
 impl Query {
-    pub fn list(&self, host: &str, path: &str) -> Result<Vec<String>, String> {
-        Ok(names(read_level(self, host, path, false)?))
+    /// The folders in `path`.
+    pub fn list(&self, host: &str, path: &str) -> Result<Vec<Entry>, String> {
+        read_level(self, host, path, false)
     }
 
     pub fn entries(&self, host: &str, path: &str) -> Result<Vec<Entry>, String> {
@@ -41,6 +46,10 @@ fn records(
         let files = if include_files { "1" } else { "" };
         let args = ["list-directory", directory, files];
         return host::run_helper(query, host, &args, Duration::from_secs(30));
+    }
+    #[cfg(windows)]
+    if host == host::windows::NAME {
+        return host::windows::list_directory(directory, include_files).map(Some);
     }
     let mut command = host::command(host, "/").ok_or(std::io::ErrorKind::InvalidInput)?;
     let output = query.run(host::list_directory(&mut command, directory, include_files))?;
@@ -63,7 +72,7 @@ fn read_level(
     }
 
     let directory = format!("{}/", path.trim_end_matches('/'));
-    let wsl = cfg!(windows) && ssh::alias(host).is_none();
+    let wsl = cfg!(windows) && ssh::alias(host).is_none() && host != host::windows::NAME;
     // Keep the picker query directory-only.
     let records =
         records(query, host, &directory, include_files).map_err(|error| match error.kind() {
@@ -96,8 +105,10 @@ fn read_level(
 }
 
 fn parse_entries(bytes: &[u8]) -> Vec<Entry> {
-    let mut entries: Vec<_> = bytes
-        .split(|&b| b == 0)
+    // The first empty record ends the entries.
+    let mut records = bytes.split(|&b| b == 0);
+    let entries = records.by_ref().take_while(|record| !record.is_empty());
+    let mut entries: Vec<_> = entries
         .filter_map(|record| {
             let (tag, bytes) = record.split_first()?;
             let name = std::str::from_utf8(bytes).ok()?;
@@ -109,6 +120,11 @@ fn parse_entries(bytes: &[u8]) -> Vec<Entry> {
             (!name.is_empty()).then(|| (is_dir, name.to_lowercase(), name))
         })
         .collect();
+    let mut ignored: std::collections::HashSet<_> = records.collect();
+    // In an ignored folder every entry is ignored. Someone who opens it wants to see them.
+    if ignored.contains(&b"."[..]) {
+        ignored.clear();
+    }
     // Fold once per entry. Original spelling breaks ties independently of find order.
     entries.sort_unstable_by(|(a_dir, a, left), (b_dir, b, right)| {
         b_dir
@@ -121,6 +137,7 @@ fn parse_entries(bytes: &[u8]) -> Vec<Entry> {
         .map(|(is_dir, _, name)| Entry {
             name: name.to_owned(),
             is_dir,
+            ignored: ignored.contains(format!("./{name}").as_bytes()),
         })
         .collect()
 }
@@ -165,6 +182,19 @@ mod tests {
             ["-flag", ".hidden", "line\nbreak", "项目 A & B"]
         );
         assert!(parse_entries(b"").is_empty());
+    }
+
+    #[test]
+    fn marks_what_git_ignores_unless_it_ignores_the_folder_itself() {
+        let ignored = |output: &[u8]| {
+            let entries = parse_entries(output).into_iter();
+            names(entries.filter(|entry| entry.ignored).collect())
+        };
+        let listed = b"dsrc\0dtarget\0fa\nb\0fdraft\0\0".as_slice();
+        assert!(ignored(listed).is_empty());
+        let found = [listed, b"./target\0./a\nb\0"].concat();
+        assert_eq!(ignored(&found), ["target", "a\nb"]);
+        assert!(ignored(&[listed, b".\0./target\0./src\0"].concat()).is_empty());
     }
 
     #[test]
@@ -239,6 +269,7 @@ mod tests {
         let entry = |name: &str, is_dir| Entry {
             name: name.into(),
             is_dir,
+            ignored: false,
         };
         assert_eq!(
             listed.unwrap(),
@@ -272,6 +303,38 @@ mod tests {
                 .any(|name| name == "passwd")
         );
         assert!(list("Ubuntu_26", "/etc/passwd").is_err());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires the Ubuntu_26 WSL distribution with Git"]
+    fn wsl_marks_what_git_ignores() {
+        let host = crate::host::TEST_HOST;
+        let run = |script: &str| {
+            let mut command = crate::host::command(host, "/").unwrap();
+            let output = command.args(["/bin/sh", "-c", script]).output().unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let root = run(
+            "d=$(mktemp -d) && cd $d && git init -q && mkdir -p dist/sub vendor src && \
+             printf 'dist/\n*.log\nvendor/\n:odd\n' > .gitignore && \
+             touch a.log :odd ./-x.log kept.log vendor/kept README && \
+             git add -f vendor/kept kept.log && printf %s $d",
+        );
+        let ignored = |path: &str| {
+            let entries = entries(host, path).map(|entries| entries.into_iter());
+            entries.map(|entries| names(entries.filter(|e| e.ignored).collect()))
+        };
+        let found = ignored(&root);
+        let inside = ignored(&format!("{root}/dist"));
+        let folders = Query::default().list(host, &root);
+        let outside = ignored("/etc");
+        run(&format!("rm -rf {root}"));
+        assert_eq!(found.unwrap(), ["dist", "-x.log", ":odd", "a.log"]);
+        assert!(inside.unwrap().is_empty() && outside.unwrap().is_empty());
+        let folders = folders.unwrap().into_iter().filter(|e| e.ignored);
+        assert_eq!(names(folders.collect()), ["dist"]);
     }
 
     #[test]

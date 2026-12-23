@@ -2,9 +2,12 @@
 use crate::process;
 use n2n_server::protocol::*;
 use n2n_server::session;
-use std::ffi::{CString, OsStr, c_char, c_int};
-use std::fs::File;
+use std::ffi::OsStr;
+#[cfg(target_os = "linux")]
+use std::ffi::{CString, c_char, c_int};
+use std::fs::{File, Metadata};
 use std::io::{self, Read};
+#[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
@@ -96,15 +99,19 @@ fn check_session(check: &SessionCheck) -> bool {
 }
 
 // <fcntl.h> on Linux.
+#[cfg(target_os = "linux")]
 const O_PATH: c_int = 0o1000_0000;
+#[cfg(target_os = "linux")]
 const O_CLOEXEC: c_int = 0o200_0000;
 
+#[cfg(target_os = "linux")]
 unsafe extern "C" {
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
 }
 
 /// Open `path` with O_PATH. The standard library cannot: on musl, O_ACCMODE includes O_PATH,
 /// so `custom_flags` drops it.
+#[cfg(target_os = "linux")]
 fn pin(path: &OsStr) -> Option<File> {
     let path = CString::new(path.as_bytes()).ok()?;
     // SAFETY: `path` is NUL-terminated, and a valid descriptor is owned only by the File.
@@ -112,20 +119,44 @@ fn pin(path: &OsStr) -> Option<File> {
     (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
 }
 
+/// The status to answer unless this is a regular file of at most `limit` bytes.
+fn check_file(info: io::Result<Metadata>, limit: u64) -> Result<(), u8> {
+    match info {
+        Ok(info) if !info.is_file() => Err(NOT_FILE),
+        Ok(info) if info.len() > limit => Err(TOO_LARGE),
+        Ok(_) => Ok(()),
+        Err(_) => Err(UNAVAILABLE),
+    }
+}
+
 /// O_PATH pins the target without opening a device or waiting on a FIFO. Read the checked
 /// inode, even if a symlink changes between the check and the read.
+#[cfg(target_os = "linux")]
+fn open_file(path: &OsStr, limit: u64) -> Result<File, u8> {
+    let pinned = pin(path).ok_or(UNAVAILABLE)?;
+    check_file(pinned.metadata(), limit)?;
+    File::open(format!("/proc/self/fd/{}", pinned.as_raw_fd())).map_err(|_| UNAVAILABLE)
+}
+
+/// macOS has no O_PATH. Check the path first so a device or FIFO is never opened on purpose,
+/// then open without blocking and check the opened file again.
+#[cfg(target_os = "macos")]
+fn open_file(path: &OsStr, limit: u64) -> Result<File, u8> {
+    use std::os::unix::fs::OpenOptionsExt;
+    check_file(std::fs::metadata(path), limit)?;
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+        .map_err(|_| UNAVAILABLE)?;
+    check_file(file.metadata(), limit)?;
+    Ok(file)
+}
+
 fn read_file(path: &OsStr, limit: u64) -> (u8, Vec<u8>) {
-    let Some(pinned) = pin(path) else {
-        return (UNAVAILABLE, Vec::new());
-    };
-    match pinned.metadata() {
-        Ok(info) if !info.is_file() => return (NOT_FILE, Vec::new()),
-        Ok(info) if info.len() > limit => return (TOO_LARGE, Vec::new()),
-        Ok(_) => {}
-        Err(_) => return (UNAVAILABLE, Vec::new()),
-    }
-    let Ok(file) = File::open(format!("/proc/self/fd/{}", pinned.as_raw_fd())) else {
-        return (UNAVAILABLE, Vec::new());
+    let file = match open_file(path, limit) {
+        Ok(file) => file,
+        Err(status) => return (status, Vec::new()),
     };
     let mut data = Vec::new();
     match file.take(limit + 1).read_to_end(&mut data) {

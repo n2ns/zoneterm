@@ -20,6 +20,7 @@ impl Workspace {
         };
         let choices =
             row()
+                .flex_none()
                 .gap(px(8.))
                 .children(self.host().agents.iter().copied().map(|agent| {
                     let selected = agent == draft.agent;
@@ -47,6 +48,7 @@ impl Workspace {
                         .child(div().min_w_0().truncate().child(agent.label()))
                 }));
         let actions = row()
+            .flex_none()
             .gap(px(10.))
             .child(
                 div()
@@ -85,24 +87,21 @@ impl Workspace {
                         s.cursor_pointer()
                             .hover(move |s| s.bg(ink.rgb(0x2c534a)))
                             .on_click(cx.listener(move |app, event: &ClickEvent, win, cx| {
-                                if event.click_count() == 1 {
+                                if event.click_count() <= 1 {
                                     app.confirm_handoff(target, win, cx)
                                 }
                             }))
                     }),
             );
-        backdrop().child(
-            panel(ink, BORDER)
-                .w(self
-                    .settings()
-                    .ui_extent((28. + 140. * self.host().agents.len() as f32).max(588.))
-                    .min(window.viewport_size().width - px(24.)))
+        let dialog = dialog(
+            self.large_dialog(BORDER, window)
                 .gap(px(12.))
                 .p(px(18.))
                 .text_size(self.settings().ui_px(13.))
                 .text_color(ink.rgb(TEXT))
                 .child(
                     row()
+                        .flex_none()
                         .gap(px(12.))
                         .child(
                             div()
@@ -118,26 +117,28 @@ impl Workspace {
                                 .text_size(self.settings().ui_px(12.))
                                 .text_color(ink.rgb(MUTED))
                                 .child(draft.directory.clone()),
-                        ),
+                        )
+                        .child(self.dialog_close(Self::cancel_handoff, cx)),
                 )
                 .child(
                     div()
                         .id("handoff-preview")
-                        .overflow_y_scroll()
-                        .h(
-                            (window.viewport_size().height - self.settings().ui_extent(204.))
-                                .clamp(px(60.), px(250.)),
-                        )
+                        .flex_1()
+                        .min_h_0()
                         .bg(ink.rgb(colors::BACKGROUND))
                         .p(px(12.))
                         .rounded(px(7.))
                         .font(FontTarget::Terminal.font(self.settings()))
                         .text_size(FontTarget::Terminal.preview_size(self.settings()))
                         .line_height(px(self.metrics().cell_h))
-                        .child(draft.text.clone()),
+                        .child(draft.text.clone())
+                        .map(|area| scrollbar::scrolled(ink, area)),
                 )
                 .child(choices)
                 .child(actions),
-        )
+            Self::cancel_handoff,
+            cx,
+        );
+        dialog.child(self.dialog_grip(window, cx))
     }
 }

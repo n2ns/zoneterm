@@ -237,6 +237,7 @@ mod test {
             drain_on_exit: true,
             env: Default::default(),
             escape_args: false,
+            leave_job: false,
         };
         assert_eq!(cmdline(&options), "echo hello world");
 

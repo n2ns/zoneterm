@@ -74,9 +74,9 @@ impl Workspace {
                     .on_click(cx.listener(move |app, _, _, cx| app.dismiss_restart(id, cx))),
             )
     }
-    /// Offer to log in again. It covers every terminal of the window that lost its connection.
+    /// Offer to log in again. It covers every terminal of the host that lost its connection.
     pub(super) fn reconnect_bar(&self, id: usize, ink: Ink, width: f32, cx: &Context<Self>) -> Div {
-        let busy = self.reconnecting();
+        let busy = self.reconnecting(id);
         row()
             .absolute()
             .top(px(HEAD + 8.))
@@ -111,7 +111,7 @@ impl Workspace {
                         .text_color(ink.rgb(MINT))
                         .hover(move |s| s.bg(ink.rgb(HOVER)))
                         .child(tr!("重新连接", "Reconnect"))
-                        .on_click(cx.listener(|app, _, _, cx| app.reconnect(cx))),
+                        .on_click(cx.listener(move |app, _, _, cx| app.reconnect(id, cx))),
                 )
             })
     }

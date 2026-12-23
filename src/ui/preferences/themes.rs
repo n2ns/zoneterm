@@ -25,9 +25,11 @@ impl Workspace {
         };
         let hint = match scope {
             Scope::Folder => self.project_root().map(|root| {
-                div()
-                    .truncate()
-                    .child(format!("{} · {}", self.host().name, root))
+                div().truncate().child(format!(
+                    "{} · {}",
+                    self.host().label(),
+                    root::folder(&self.host().name, root::path(root))
+                ))
             }),
             Scope::Tab => self
                 .current()
@@ -152,7 +154,7 @@ impl Workspace {
                 let rule = self.project_root().and_then(|root| {
                     self.settings()
                         .directory_themes
-                        .get(&self.host().name, root)
+                        .get(&self.host().name, root::path(root))
                 });
                 s.child(
                     button(

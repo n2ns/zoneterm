@@ -14,18 +14,19 @@ impl Workspace {
             .child(self.terminal_list(max, cx))
     }
 
-    fn terminal_list(&self, max: f32, cx: &Context<Self>) -> Stateful<Div> {
+    fn terminal_list(&self, max: f32, cx: &Context<Self>) -> scrollbar::Scrolled {
         let ink = self.ink();
-        let mut list = div().id("terminal-list").max_h(px(max)).overflow_y_scroll();
+        let mut list = div().id("terminal-list").max_h(px(max));
         // Include terminals in collapsed directories and use the
         // same pinned order as the sidebar and terminal cycling.
         for entry in self.sidebar_rows(true) {
             match entry {
+                SidebarRow::Location(_) => {}
                 SidebarRow::Folder(folder) => {
                     if folder.tabs.is_empty() {
                         continue;
                     }
-                    let path: gpui::SharedString = folder.root.to_owned().into();
+                    let path: gpui::SharedString = root::label(folder.root).into();
                     list = list.child(
                         row()
                             .id(("terminal-folder", folder.index))
@@ -83,6 +84,6 @@ impl Workspace {
                 }
             }
         }
-        list
+        scrollbar::scrolled(ink, list)
     }
 }

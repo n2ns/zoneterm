@@ -277,7 +277,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             assert_eq!(app.tabs.len(), 2);
         })
         .unwrap();
-    t.click(571., 313., cx);
+    t.click(614., 313., cx);
     handle
         .update(cx, |app, _, _| assert_eq!(app.tabs.len(), 1))
         .unwrap();

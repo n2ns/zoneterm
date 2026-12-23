@@ -4,7 +4,9 @@
 use super::*;
 use crate::panes::{Arrangement, Destination, Direction, Divider, DividerId};
 use crate::ui::{LaunchTarget, Menu, overlays::FullscreenPanel};
+use crate::{root, session::Launch};
 use gpui::Point;
+use n2n_terminal::host::{ssh, windows};
 
 impl Workspace {
     pub(crate) fn toggle_fullscreen(&mut self, win: &mut Window, cx: &mut Context<Self>) {
@@ -64,12 +66,14 @@ impl Workspace {
 impl Workspace {
     pub(crate) fn copy_current_directory(&self, cx: &mut Context<Self>) {
         if let Some(tab) = self.current().filter(|tab| !tab.cwd.is_empty()) {
-            clipboard::write(cx, tab.cwd.clone());
+            let host = self.host.name_of(&tab.directory);
+            clipboard::write(cx, root::folder(host, &tab.cwd));
         }
     }
 
     pub(crate) fn toggle_menu(&mut self, menu: Menu, win: &mut Window, cx: &mut Context<Self>) {
         self.focus_workspace(win, cx);
+        self.text.cancel_composition();
         self.overlays.menu = (self.overlays.menu != Some(menu)).then_some(menu);
         cx.notify();
     }
@@ -123,6 +127,8 @@ impl Workspace {
         }
         self.overlays.menu = None;
         self.overlays.context_menu = Some((ContextMenu::Tab(id), position));
+        self.overlays.clicked = false;
+        self.text.cancel_composition();
         self.pointer.pressed.clear();
         self.focus_workspace(win, cx);
         cx.notify();
@@ -165,11 +171,11 @@ impl Workspace {
         }
     }
 
-    /// Arrange the panes and start `agent`, or a shell, in each missing one.
+    /// Arrange the panes and start `launch`, or a shell, in each missing one.
     pub(super) fn arrange_with(
         &mut self,
         mode: Arrangement,
-        agent: Option<Agent>,
+        launch: Option<Launch>,
         cx: &mut Context<Self>,
     ) {
         let Some(active) = self.tabs.active else {
@@ -180,7 +186,8 @@ impl Workspace {
         self.error = None;
         let directory = self.host.directory.clone();
         for _ in self.panes.len()..min_panes(mode) {
-            self.launch_at(directory.clone(), self.panes.last().copied(), agent, cx);
+            let last = self.panes.last().copied();
+            self.launch_at(directory.clone(), last, launch.clone(), cx);
             if self.error.is_some() {
                 break;
             }
@@ -222,16 +229,26 @@ impl Workspace {
             },
             LaunchTarget::Arrange(_) => self.project_root().unwrap_or(&self.host.directory),
         };
-        let agent = match self.settings.launch_default(&self.host.name, Some(root)) {
+        let host = self.target_host(&target);
+        let launch = match self
+            .settings
+            .launch_default(&host.name, Some(root::path(root)))
+        {
             LaunchDefault::Shell => None,
             // On an SSH host that cannot run the helper there is nothing to choose.
-            _ if self.ssh_alias().is_some() && self.host.clients.unavailable() => None,
-            LaunchDefault::Agent(agent) if self.host.agents.contains(&agent) => Some(agent),
+            _ if ssh::alias(&host.name).is_some() && host.clients.unavailable() => None,
+            LaunchDefault::Agent(agent) if host.agents.contains(&agent) => Some(Launch::New(agent)),
+            // The clients of an SSH host are known only after the login.
+            LaunchDefault::Agent(agent) if !host.loaded && ssh::alias(&host.name).is_some() => {
+                Some(Launch::New(agent))
+            }
+            // N2N starts no AI client on Windows itself.
+            LaunchDefault::Agent(_) if host.name == windows::NAME => None,
             LaunchDefault::Ask | LaunchDefault::Agent(_) => {
                 return self.open_launcher(target, bounds, win, cx);
             }
         };
-        self.launch_target(target, agent, win, cx);
+        self.launch_target(target, launch, win, cx);
     }
 
     /// Start the default terminal type at `root`. The launcher has no button to open from,
@@ -270,21 +287,26 @@ impl Workspace {
         }
     }
 
-    /// Open a directory from the recent list.
-    pub(crate) fn open_recent(
-        &mut self,
-        directory: String,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.project_tabs(&directory).is_empty() {
-            self.new_in_workspace(directory, win, cx);
+    /// Open a directory from the recent list or the folder picker.
+    pub(crate) fn open_recent(&mut self, root: String, win: &mut Window, cx: &mut Context<Self>) {
+        let root = self.projects.known(root);
+        if self.project_tabs(&root).is_empty() {
+            self.new_in_workspace(root, win, cx);
         } else {
-            self.switch_project(&directory, cx);
+            self.switch_project(&root, cx);
         }
     }
 
-    /// Open the new-terminal launcher anchored at `bounds`.
+    /// The host where the launcher starts a terminal for `target`.
+    pub(crate) fn target_host(&self, target: &LaunchTarget) -> &HostContext {
+        match target {
+            LaunchTarget::Workspace(root) => self.host.of(root),
+            _ => &self.host,
+        }
+    }
+
+    /// Open the new-terminal launcher anchored at `bounds`. An SSH host needs a login before it
+    /// can list its AI clients.
     pub(crate) fn open_launcher(
         &mut self,
         target: LaunchTarget,
@@ -292,7 +314,14 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let host = self.target_host(&target);
+        let login = (!host.ready() && ssh::alias(&host.name).is_some()).then(|| host.name.clone());
         self.overlays.launcher = Some((target, bounds));
+        self.overlays.search = None;
+        self.text.cancel_composition();
+        if let Some(host) = login {
+            self.connect_host(&host, cx);
+        }
         self.overlays.menu = None;
         self.focus_workspace(win, cx);
         cx.notify();
@@ -306,19 +335,19 @@ impl Workspace {
     /// Start a shell or AI client chosen in the launcher.
     pub(crate) fn launch_from_launcher(
         &mut self,
-        agent: Option<Agent>,
+        launch: Option<Launch>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some((target, _)) = self.overlays.launcher.take() {
-            self.launch_target(target, agent, win, cx);
+            self.launch_target(target, launch, win, cx);
         }
     }
 
     fn launch_target(
         &mut self,
         target: LaunchTarget,
-        agent: Option<Agent>,
+        launch: Option<Launch>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -327,16 +356,12 @@ impl Workspace {
         self.focus_workspace(win, cx);
         cx.notify();
         match target {
-            LaunchTarget::Current(cwd) => self.launch_at(cwd, None, agent, cx),
-            LaunchTarget::Workspace(root) => self.launch_in_project(
-                root.clone(),
-                root,
-                None,
-                agent.map(crate::session::Launch::New),
-                cx,
-            ),
-            LaunchTarget::Split { id, down } => self.split_with(id, down, agent, cx),
-            LaunchTarget::Arrange(mode) => self.arrange_with(mode, agent, cx),
+            LaunchTarget::Current(cwd) => self.launch_at(cwd, None, launch, cx),
+            LaunchTarget::Workspace(root) => {
+                self.launch_in_project(root.clone(), root::path(&root).to_owned(), None, launch, cx)
+            }
+            LaunchTarget::Split { id, down } => self.split_with(id, down, launch, cx),
+            LaunchTarget::Arrange(mode) => self.arrange_with(mode, launch, cx),
         }
     }
 
@@ -438,6 +463,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.overlays.menu = None;
+        // The macOS menu bar stays available while the search has the text input. Only these
+        // leave it there.
+        if self.overlays.search.is_some() && !matches!(action, Action::Paste | Action::Fullscreen) {
+            self.text.cancel_composition();
+            self.overlays.search = None;
+        }
         self.focus.focus(win, cx);
         self.run_shortcut(action, win, cx);
         cx.notify();

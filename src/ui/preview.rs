@@ -2,7 +2,7 @@
 mod palette;
 pub(super) use palette::Palette;
 
-use super::*;
+use super::{scrollbar::Scroller, *};
 use crate::{
     settings::FontTarget,
     workspace::{preview::FilePreview, preview_content::Content},
@@ -42,7 +42,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_color(ink.rgb(MUTED))
-                    .child(parent.to_owned()),
+                    .child(root::folder(&self.host().name, parent)),
             )
             .when(has_rows, |header| {
                 let visible = self.settings().preview_line_numbers;
@@ -102,13 +102,41 @@ impl Workspace {
                 self.source_rows(preview, lines.len(), Some(Palette::new(ink)), cx)
             }
         };
+        let scroller = match loaded {
+            Some(Content::Markdown(_)) => {
+                let layout = preview.markdown.borrow();
+                layout.as_ref().map(|l| Scroller::List(l.blocks.clone()))
+            }
+            _ if has_rows => {
+                let area = preview.scroll.0.borrow().base_handle.clone();
+                Some(Scroller::Area(area))
+            }
+            _ => None,
+        };
+        let bar = scroller.map(|scroller| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(px(scrollbar::WIDTH))
+                .child(scrollbar::scrollbar(ink, scroller, preview.grip.clone()))
+        });
         div()
             .flex()
             .flex_col()
             .size_full()
             .overflow_hidden()
             .child(header)
-            .child(div().flex_1().min_h_0().overflow_hidden().child(content))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(content)
+                    .children(bar),
+            )
     }
 
     fn source_rows(
@@ -170,6 +198,7 @@ impl Workspace {
                     .collect()
             }),
         )
+        .track_scroll(&preview.scroll)
         .size_full()
         .py_2()
         .font(FontTarget::Preview.font(self.settings()))

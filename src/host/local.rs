@@ -58,7 +58,9 @@ pub fn read_file(path: &str, limit: usize) -> FileRead {
 }
 
 /// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
-/// a folder or a link to one, and `f` and the name for anything else when `include_files`.
+/// a folder or a link to one, and `f` and the name for anything else when `include_files`. An
+/// empty record follows, then `./` and the name for each entry that Git ignores, and `.` if it
+/// ignores the folder itself.
 pub(crate) fn list_directory<'a>(
     command: &'a mut Command,
     directory: &str,
@@ -101,6 +103,7 @@ pub fn shell(_host: &str, path: &str) -> Shell {
         program: "/usr/bin/env",
         args: Vec::new(),
         directory: directory(path),
+        env: Vec::new(),
     }
 }
 

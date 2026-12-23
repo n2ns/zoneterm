@@ -4,6 +4,7 @@ use super::Workspace;
 use crate::{
     Tab,
     colors::Palette,
+    root,
     settings::Settings,
     theme::{Ink, Scope, TerminalDefault, Theme},
 };
@@ -23,8 +24,8 @@ impl Workspace {
     fn folder_theme(&self, root: &str) -> Theme {
         self.settings.directory_themes.resolve(
             self.settings.default_terminal_theme(),
-            &self.host.name,
-            root,
+            self.host.name_of(root),
+            root::path(root),
         )
     }
 
@@ -69,7 +70,7 @@ impl Workspace {
             Scope::Folder => self.project_root().is_none_or(|root| {
                 self.settings
                     .directory_themes
-                    .get(&self.host.name, root)
+                    .get(&self.host.name, root::path(root))
                     .is_none()
             }),
             Scope::Tab => self.current().is_none_or(|tab| tab.theme.is_none()),
@@ -97,7 +98,7 @@ impl Workspace {
         if let Some(root) = self.project_root().map(str::to_owned) {
             self.settings
                 .directory_themes
-                .set(&self.host.name, &root, rule);
+                .set(&self.host.name, root::path(&root), rule);
             self.save_settings(cx);
         }
     }

@@ -60,7 +60,6 @@ impl Workspace {
             .min_h_0()
             .flex()
             .flex_col()
-            .overflow_y_scroll()
             .px(px(if compact { 3. } else { 8. }));
         if count == 0 {
             list = list.child(
@@ -101,7 +100,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(header)
-            .child(list)
+            .child(scrollbar::scrolled(ink, list))
     }
 
     fn activity_item(
@@ -142,7 +141,7 @@ impl Workspace {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis_start()
-                    .child(tab.directory.clone()),
+                    .child(root::label(&tab.directory)),
             )
             .when(tab.activity_timed(), |s| {
                 s.child(

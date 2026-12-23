@@ -44,7 +44,7 @@ pub(super) async fn exercise(
             .unwrap();
     }
     // The branch button targets the child directory without changing the active workspace.
-    click(edge - 16., 85., cx);
+    click(edge - 24., 85., cx);
     handle
         .update(cx, |app, _, _| {
             let rows = &app.sidebar.tree.as_ref().unwrap().model.rows;
@@ -56,7 +56,7 @@ pub(super) async fn exercise(
             assert_eq!(app.tabs.len(), 2);
         })
         .unwrap();
-    t.open_explorer(cx);
+    t.click(700., 400., cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.launcher.is_none());
@@ -125,6 +125,237 @@ pub(super) async fn exercise(
         .unwrap();
 }
 
+/// The top and bottom of the scrollbar beside a preview, if there is one.
+fn thumb(t: Desktop, cx: &mut AsyncApp) -> Option<(f32, f32)> {
+    t.window
+        .update(cx, |_, win, cx| {
+            win.draw(cx).clear(cx);
+            let image = win.render_to_image().unwrap();
+            let scale = win.scale_factor();
+            let edge = image.width() - 1;
+            let x = edge - (6. * scale) as u32;
+            let top = ((ui::TITLE + ui::HEAD + 2.) * scale) as u32;
+            let bottom = image.height() - ((ui::FOOT + 2.) * scale) as u32;
+            let mut rows =
+                (top..bottom).filter(|&y| image.get_pixel(x, y) != image.get_pixel(edge, y));
+            let first = rows.next()?;
+            let last = rows.next_back()?;
+            Some((first as f32 / scale, last as f32 / scale))
+        })
+        .unwrap()
+}
+
+/// The terminal and the lists scroll with the same bar, and a long message shows all of its lines.
+pub(super) async fn other_scrollbars(t: Desktop, cx: &mut AsyncApp) {
+    use alacritty_terminal::grid::Dimensions;
+    let offset = |cx: &mut AsyncApp| {
+        t.handle
+            .update(cx, |app, _, _| {
+                let term = app.current().unwrap().session.grid_lock();
+                (term.grid().history_size(), term.grid().display_offset())
+            })
+            .unwrap()
+    };
+    // Without lines above the screen, a press there is one on the terminal.
+    let (width, height) = t.viewport(cx);
+    let x = width - 6.;
+    t.handle
+        .update(cx, |app, _, _| {
+            let text = b"\x15seq 100\r".to_vec();
+            app.current().unwrap().session.input(text);
+        })
+        .unwrap();
+    live::until(t.handle, cx, "lines above the screen", |app| {
+        let term = app.current().unwrap().session.grid_lock();
+        term.grid().history_size() > 50
+    })
+    .await;
+    t.window
+        .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+        .unwrap();
+    let state = t
+        .handle
+        .update(cx, |app, _, _| {
+            let tab = app.current().unwrap();
+            tab.session.grid_lock().grid_mut().clear_history();
+            app.focus.clone()
+        })
+        .unwrap();
+    t.window
+        .update(cx, |_, win, cx| {
+            win.draw(cx).clear(cx);
+            win.blur(cx);
+        })
+        .unwrap();
+    t.click(x, height / 2., cx);
+    t.window
+        .update(cx, |_, win, _| assert!(state.is_focused(win)))
+        .unwrap();
+    // A dialog that fits does not scroll.
+    t.handle
+        .update(cx, |app, win, cx| app.set_about(true, win, cx))
+        .unwrap();
+    t.window
+        .update(cx, |_, win, cx| {
+            win.draw(cx).clear(cx);
+            let before = win.render_to_image().unwrap();
+            let wheel = gpui::ScrollEvent {
+                position: point(px(width / 2.), px(height / 2.)),
+                delta: gpui::ScrollDelta::Lines(point(0., -50.)),
+                ..Default::default()
+            };
+            win.dispatch_event(PlatformInput::Scroll(wheel), cx);
+            win.draw(cx).clear(cx);
+            assert!(before == win.render_to_image().unwrap());
+        })
+        .unwrap();
+    t.press("escape", cx);
+    t.handle
+        .update(cx, |app, _, _| {
+            let text = b"clear; seq 1000\r".to_vec();
+            app.current().unwrap().session.input(text);
+        })
+        .unwrap();
+    live::until(t.handle, cx, "a long output", |app| {
+        let term = app.current().unwrap().session.grid_lock();
+        term.grid().history_size() > 900
+    })
+    .await;
+    let (top, bottom) = (ui::TITLE + ui::HEAD, height - ui::FOOT);
+    let (start, end) = thumb(t, cx).expect("a bar beside the terminal");
+    assert!(end > bottom - 6., "{start}..{end}");
+    let drag = |from: f32, to: f32, cx: &mut AsyncApp| {
+        t.gesture(point(px(x), px(from)), point(px(x), px(to)), cx);
+    };
+    drag((start + end) / 2., top - 40., cx);
+    let (history, shown) = offset(cx);
+    assert_eq!(history, shown);
+    let half = (top + bottom) / 2.;
+    drag(half, half, cx);
+    let (history, shown) = offset(cx);
+    assert!(shown.abs_diff(history / 2) < 30, "{shown} of {history}");
+    t.handle
+        .update(cx, |app, _, _| {
+            let tab = app.current().unwrap();
+            assert!(tab.view.grip.get().is_none());
+            assert!(tab.session.selection_text().is_none());
+        })
+        .unwrap();
+    drag(half, bottom + 40., cx);
+    assert_eq!(offset(cx).1, 0);
+
+    // The panes start below the message, whatever its length.
+    let pane = |error: Option<String>, cx: &mut AsyncApp| {
+        t.handle
+            .update(cx, |app, _, cx| {
+                app.error = error;
+                cx.notify();
+            })
+            .unwrap();
+        t.window
+            .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+            .unwrap();
+        t.handle
+            .update(cx, |app, win, _| {
+                let id = app.tabs.active.unwrap();
+                let grid = app.tabs.get(id).unwrap().view.bounds;
+                let area = app.pane_area(win).top;
+                // Pixels do not match the sizes at every scale.
+                let gap = f32::from(grid.top()) - (area + ui::HEAD + 12.);
+                assert!(gap.abs() < 1., "{gap}");
+                area
+            })
+            .unwrap()
+    };
+    let height_of_line = t
+        .handle
+        .update(cx, |app, _, _| f32::from(app.settings.ui_px(20.)))
+        .unwrap();
+    let none = pane(None, cx);
+    let line = pane(Some("short".into()), cx);
+    assert_eq!(line, none + 16. + height_of_line);
+    let two = pane(Some("one\ntwo".into()), cx);
+    assert!((two - line - height_of_line).abs() < 0.01, "{two}");
+    let wrapped = pane(Some("long ".repeat(60)), cx);
+    assert!(wrapped >= two - 0.01, "{wrapped}");
+    let most = pane(Some("long ".repeat(9000)), cx);
+    assert_eq!(most, none + height / 2.);
+    pane(None, cx);
+}
+
+/// A file that is longer than the window has a scrollbar that the mouse can use.
+pub(super) async fn scrollbar(t: Desktop, cx: &mut AsyncApp) {
+    let (width, height) = t.viewport(cx);
+    let (top, bottom) = (ui::TITLE + ui::HEAD, height - ui::FOOT);
+    let x = width - 6.;
+    for (name, line) in [
+        ("txt", "line\n"),
+        ("rs", "let x = 1;\n"),
+        ("md", "text\n\n"),
+        // Higher than its estimate.
+        ("tall.md", "a  \nb  \nc  \nd  \ne\n\n"),
+    ] {
+        for count in [3, 3000] {
+            let file = std::env::temp_dir()
+                .join(format!("n2n-long-{}-{count}.{name}", std::process::id()));
+            remove_at_exit(&file);
+            std::fs::write(&file, line.repeat(count)).unwrap();
+            let path = files::wsl_path(&file);
+            t.handle
+                .update(cx, |app, win, cx| app.preview_file(path, win, cx))
+                .unwrap();
+            files::wait_for_preview(t.handle, cx, |_| {}).await;
+            // The second frame knows the layout of the first one.
+            thumb(t, cx);
+            let shown = thumb(t, cx);
+            if count == 3 {
+                assert_eq!(shown, None, "{name}");
+                t.press("escape", cx);
+                continue;
+            }
+            let (start, end) = shown.expect(name);
+            assert!(start < top + 4. && end < top + 60., "{name} {start}..{end}");
+            let middle = (start + end) / 2.;
+            let drag = |from: f32, to: f32, cx: &mut AsyncApp| {
+                t.gesture(point(px(x), px(from)), point(px(x), px(to)), cx);
+                thumb(t, cx).expect(name)
+            };
+            let (_, end) = drag(middle, bottom + 40., cx);
+            assert!(end > bottom - 6., "{name} {end}");
+            // That is the end of the file, so the wheel finds nothing further down.
+            t.window
+                .update(cx, |_, win, cx| {
+                    let before = win.render_to_image().unwrap();
+                    let wheel = gpui::ScrollEvent {
+                        position: point(px(600.), px(300.)),
+                        delta: gpui::ScrollDelta::Lines(point(0., -50.)),
+                        ..Default::default()
+                    };
+                    win.dispatch_event(PlatformInput::Scroll(wheel), cx);
+                    win.draw(cx).clear(cx);
+                    assert!(before == win.render_to_image().unwrap(), "{name}");
+                })
+                .unwrap();
+            // A press on the track brings the thumb there.
+            let half = (top + bottom) / 2.;
+            let (start, end) = drag(half, half, cx);
+            assert!(
+                ((start + end) / 2. - half).abs() < 8.,
+                "{name} {start}..{end}"
+            );
+            // After the drag the mouse moves freely.
+            t.handle
+                .update(cx, |app, _, _| {
+                    assert!(app.overlays.preview.as_ref().unwrap().grip.get().is_none());
+                })
+                .unwrap();
+            let (start, _) = drag(half, top - 40., cx);
+            assert!(start < top + 4., "{name} {start}");
+            t.press("escape", cx);
+        }
+    }
+}
+
 async fn preview_and_send(t: Desktop, cx: &mut AsyncApp) {
     let path = files::wsl_path(&std::env::current_dir().unwrap().join("README.md"));
     t.handle
@@ -145,7 +376,7 @@ async fn preview_and_send(t: Desktop, cx: &mut AsyncApp) {
                 win.draw(cx).clear(cx);
                 let image = win.render_to_image().unwrap();
                 let (w, h) = image.dimensions();
-                let background = image.get_pixel(w - 12, h / 2).0[0];
+                let background = image.get_pixel(w - 40, h / 2).0[0];
                 image
                     .enumerate_pixels()
                     .filter(|(x, y, p)| {
@@ -357,8 +588,8 @@ pub(super) async fn send_draft(t: Desktop, ai: bool, cx: &mut AsyncApp) {
                 Ok(vec![crate::dirs::Entry {
                     name: "hosts".into(),
                     is_dir: false,
+                    ignored: false,
                 }]),
-                false,
             );
             app.commit(if ai { "FileDraft" } else { ": draft " }, cx);
         })

@@ -1,7 +1,7 @@
 //! Directory workspaces share a terminal registry, never a pane layout.
 //! A switch moves pane state without moving or restarting any PTY.
 use super::{Context, Tab, Workspace};
-use crate::{CloseTarget, panes::Panes};
+use crate::{CloseTarget, panes::Panes, root};
 
 #[derive(Default)]
 pub(super) struct Projects {
@@ -20,20 +20,42 @@ pub(super) struct Project {
 
 impl Projects {
     pub(super) fn index(&self, root: &str) -> Option<usize> {
-        self.items.iter().position(|p| p.root == root)
+        let (host, path) = (root::host(root), root::path(root));
+        self.items.iter().position(|p| {
+            root::host(&p.root) == host
+                && root::same_folder(host.unwrap_or_default(), root::path(&p.root), path)
+        })
+    }
+
+    /// The name of the open workspace for the folder of `root`, or `root` itself.
+    pub(super) fn known(&self, root: String) -> String {
+        match self.index(&root) {
+            Some(index) => self.items[index].root.clone(),
+            None => root,
+        }
     }
 
     pub(super) fn ensure(&mut self, root: &str) -> usize {
         if let Some(index) = self.index(root) {
             return index;
         }
-        self.items.push(Project {
+        // The sidebar groups workspaces by host.
+        let last = self
+            .items
+            .iter()
+            .rposition(|project| root::host(&project.root) == root::host(root));
+        let index = last.map_or(self.items.len(), |last| last + 1);
+        if let Some(current) = self.current.as_mut().filter(|current| **current >= index) {
+            *current += 1;
+        }
+        let project = Project {
             root: root.into(),
-            cwd: root.into(),
+            cwd: root::path(root).into(),
             active: None,
             panes: Panes::default(),
-        });
-        self.items.len() - 1
+        };
+        self.items.insert(index, project);
+        index
     }
 }
 
@@ -99,6 +121,18 @@ impl Workspace {
             .map_or(0, |root| self.project_tabs(root).len())
     }
 
+    /// The start directory of a host is kept here while its workspace is the current one.
+    pub(super) fn set_start_directory(&mut self, host: &str, directory: String) {
+        match self.projects.current {
+            Some(index) if self.host.name == host => self.projects.items[index].cwd = directory,
+            _ => {
+                if let Some(host) = self.host.named_mut(host) {
+                    host.directory = directory;
+                }
+            }
+        }
+    }
+
     fn swap_project(&mut self, index: usize) {
         let project = &mut self.projects.items[index];
         std::mem::swap(&mut project.panes, &mut self.panes);
@@ -121,6 +155,7 @@ impl Workspace {
         if let Some(old) = self.projects.current {
             self.swap_project(old);
         }
+        self.host.select(&self.projects.items[index].root);
         self.swap_project(index);
         self.projects.current = Some(index);
         if self.sidebar.tree.is_some() {
@@ -144,8 +179,9 @@ impl Workspace {
         self.switch_project_index(current, cx);
     }
 
-    // On a failed restore, keep only registered terminals in one pane per root.
-    pub(super) fn rebuild_projects(&mut self, cx: &mut Context<Self>) {
+    // On a failed restore, keep only registered terminals in one pane per root. The workspace of
+    // `current` is shown if it has any.
+    pub(super) fn rebuild_projects(&mut self, current: &str, cx: &mut Context<Self>) {
         if self.tabs.is_empty() {
             return;
         }
@@ -163,7 +199,8 @@ impl Workspace {
         for project in &mut projects.items {
             project.panes.sort_pins(&self.tabs.pinned);
         }
-        let current = projects.items.len() - 1;
+        let current = projects.items.iter().position(|p| p.root == current);
+        let current = current.unwrap_or(projects.items.len() - 1);
         self.install_projects(projects.items, current, cx);
     }
 
@@ -191,7 +228,7 @@ impl Workspace {
     }
 
     pub(crate) fn new_in_project(&mut self, root: &str, cx: &mut Context<Self>) {
-        self.launch_in_project(root.to_owned(), root.to_owned(), None, None, cx);
+        self.launch_in_project(root.to_owned(), root::path(root).to_owned(), None, None, cx);
     }
 
     pub(crate) fn request_close_project(&mut self, root: &str, cx: &mut Context<Self>) {
@@ -222,11 +259,13 @@ impl Workspace {
             self.alerts.notifications.dismiss(id);
             self.tabs.remove(id);
         }
-        self.projects.items.remove(index);
+        let closed = self.projects.items.remove(index);
         match self.projects.current {
             Some(current) if current == index => {
                 self.overlays.preview = None;
                 self.projects.current = None;
+                // The host starts in the last opened folder again, not where a shell went.
+                self.host.directory = closed.cwd;
                 self.panes = Panes::default();
                 self.tabs.active = None;
                 self.text.cancel_composition();
@@ -234,6 +273,13 @@ impl Workspace {
                 self.pointer.pressed.clear();
                 if let Some(last) = self.projects.items.len().checked_sub(1) {
                     self.switch_project_index(index.min(last), cx);
+                } else {
+                    // The start page offers the folders of the window's own host.
+                    self.host.select("");
+                    self.close_find(cx);
+                    if self.sidebar.tree.is_some() {
+                        self.open_project_tree(cx);
+                    }
                 }
             }
             Some(current) if current > index => self.projects.current = Some(current - 1),

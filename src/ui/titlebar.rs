@@ -136,8 +136,8 @@ impl Workspace {
         let left = navigation_end + 2. * BUTTON + SEARCH_GAP;
         let cwd = self
             .current()
-            .map(|tab| tab.cwd.as_str())
-            .filter(|path| !path.is_empty());
+            .filter(|tab| !tab.cwd.is_empty())
+            .map(|tab| root::folder(self.host().name_of(&tab.directory), &tab.cwd));
         // Keep the path suffix visible even when the menus grow at larger font sizes.
         let min_search = if cwd.is_some() { 104. } else { BUTTON };
         let right = TOOLS + self.activity_width(window);
@@ -215,7 +215,7 @@ impl Workspace {
                     .hover(move |s| s.border_color(ink.rgb(QUIET)).text_color(ink.rgb(TEXT)))
                     .on_click(cx.listener(|this, _, win, cx| this.open_search(win, cx)))
                     .child(ink.tool_icon("search", TOOL_GLYPH, ink.color(MUTED)))
-                    .when_some(cwd, |s, path| {
+                    .when_some(cwd.as_ref(), |s, path| {
                         s.pl(px(8.))
                             .pr(px(2.))
                             .child(
@@ -512,11 +512,7 @@ impl Workspace {
                     },
                 ))
                 .child(line(
-                    if cfg!(windows) && self.ssh_alias().is_none() {
-                        tr!("浏览 WSL 目录", "Browse WSL Folders")
-                    } else {
-                        tr!("浏览目录", "Browse Folders")
-                    },
+                    tr!("浏览目录", "Browse Folders"),
                     match key(Action::Open) {
                         "" => tr!("工作区旁的 +", "Workspace +"),
                         binding => binding,

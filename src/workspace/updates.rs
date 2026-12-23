@@ -144,10 +144,8 @@ impl Workspace {
                     "{name} · Could not open the terminal · {message}"
                 )
             } else {
-                tr_fmt!(
-                    "{name} · WSL 启动失败 · {message}",
-                    "{name} · Could not start WSL · {message}"
-                )
+                let error = self.host.of(&tab.directory).start_error(message);
+                format!("{name} · {error}")
             });
         }
         let searchable_change = tab.agent != update.agent
@@ -197,8 +195,12 @@ impl Workspace {
         tab.reply_preview = update.reply_preview;
         if update.status != tab.status {
             tab.status = update.status;
-            self.alerts
-                .status_changed(tab, focused != Some(id), &self.host.name, &self.settings);
+            self.alerts.status_changed(
+                tab,
+                focused != Some(id),
+                self.host.name_of(&tab.directory),
+                &self.settings,
+            );
         }
         let running = !tab.exited;
         if history_change && tab.thread.is_some() {

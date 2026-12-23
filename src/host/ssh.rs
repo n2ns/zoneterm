@@ -156,6 +156,21 @@ pub fn connect(host: &str) -> Result<(), String> {
     })
 }
 
+/// Whether a connection to `host` is open, without waiting for a login or the server.
+pub fn connected(host: &str) -> bool {
+    let Ok(alias) = checked_alias(host) else {
+        return false;
+    };
+    match remote(alias).try_lock() {
+        Ok(remote) => {
+            let mut connections = remote.connections.iter();
+            connections.any(|connection| !connection.is_closed())
+        }
+        // An open connection is starting a channel, or a login is under way.
+        Err(_) => true,
+    }
+}
+
 fn checked_alias(host: &str) -> Result<&str, String> {
     alias(host)
         .filter(|alias| valid_alias(alias))

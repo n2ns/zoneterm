@@ -9,6 +9,12 @@ thread_local! {
     static ACTIVE: RefCell<Option<(String, Slot)>> = const { RefCell::new(None) };
 }
 
+/// As if `host` had been a Mac so far.
+#[cfg(windows)]
+pub(in crate::host) fn remember_mac(host: &str) {
+    SSH_BUILDS.lock().unwrap().insert(host.to_owned(), &MAC);
+}
+
 pub(super) fn isolated_slot() -> Option<Slot> {
     ACTIVE.with_borrow(|owned| owned.as_ref().map(|(_, slot)| slot.clone()))
 }

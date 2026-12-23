@@ -6,7 +6,7 @@ use russh::client::{self, AuthResult, KeyboardInteractiveAuthResponse as Interac
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::{
-    HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
+    Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
     decode_secret_key,
 };
 use russh::{MethodKind, MethodSet};
@@ -107,6 +107,13 @@ pub(super) fn message(error: &russh::Error) -> String {
     }
 }
 
+fn revoked(position: &str) -> Failure {
+    Failure(tr_fmt!(
+        "已拒绝连接：服务器的密钥已被吊销（{position}）",
+        "Connection refused: the server's key is revoked ({position})."
+    ))
+}
+
 /// Checks the server's key while connecting.
 pub(super) struct Client {
     config: Arc<Config>,
@@ -122,33 +129,62 @@ impl client::Handler for Client {
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
             return Ok(false);
         };
+        for file in &self.config.revoked {
+            let position = file.display();
+            if known_hosts::revoked(file, key).map_err(|error| {
+                Failure(tr_fmt!(
+                    "已拒绝连接：无法读取 RevokedHostKeys 指定的吊销列表 · {error}\n{position}",
+                    "Connection refused: the list of revoked keys that RevokedHostKeys names cannot be read · {error}\n{position}"
+                ))
+            })? {
+                return Err(revoked(&position.to_string()));
+            }
+        }
         match self.records.check(key) {
             Trust::Known => return Ok(true),
             Trust::Revoked(position) => {
-                return Err(Failure(tr_fmt!(
-                    "已拒绝连接：服务器的密钥已被吊销（{position}）",
-                    "Connection refused: the server's key is revoked ({position})."
-                )));
+                return Err(revoked(&position));
             }
-            Trust::Changed(position) => {
+            Trust::Changed(record) => {
+                let own = &self.config.known_hosts[..self.config.own_files];
+                // N2N does not edit the files of the system.
+                let fixed = self.records.outside(own);
+                if fixed.is_none() && self.config.unknown != Unknown::Refuse {
+                    self.confirm_new_key(&record.key, key).await?;
+                    self.replace_records(key).map_err(|error| {
+                        Failure(tr_fmt!(
+                            "无法更新 known_hosts 中的密钥记录 · {error}",
+                            "Could not update the key record in known_hosts · {error}"
+                        ))
+                    })?;
+                    *self.accepted.lock().unwrap() = Some(key.clone());
+                    return Ok(true);
+                }
+                let position = fixed.unwrap_or(&record).position();
                 return Err(Failure(tr_fmt!(
-                    "已拒绝连接：服务器的密钥与记录不一致，可能有人冒充这台服务器。若服务器确实换了密钥，请先删除旧记录（{position}）",
-                    "Connection refused: the server's key does not match the recorded one, so someone may be impersonating it. If the server really has a new key, delete the old record first ({position})."
+                    "已拒绝连接：服务器的密钥与记录不一致，可能有人冒充这台服务器。若服务器确实换了密钥，请先删除旧记录：\n{position}",
+                    "Connection refused: the server's key does not match the recorded one, so someone may be impersonating it. If the server really has a new key, delete the old record first:\n{position}"
                 )));
             }
             Trust::Unknown => {}
         }
-        if let Some(accepted) = self.accepted.lock().unwrap().as_ref() {
-            if accepted == key {
+        let accepted = self.accepted.lock().unwrap().clone();
+        match accepted {
+            Some(accepted) if accepted == *key => return Ok(true),
+            Some(accepted) if self.config.unknown != Unknown::Refuse => {
+                self.confirm_new_key(&accepted, key).await?;
+                // The accepted key could not be recorded either.
+                let _ = self.replace_records(key);
+                *self.accepted.lock().unwrap() = Some(key.clone());
                 return Ok(true);
             }
-            return Err(Failure(
-                tr!(
-                    "已拒绝连接：服务器的密钥与本窗口之前接受的不一致，可能有人冒充这台服务器。若服务器确实换了密钥，请关闭窗口后重新连接",
-                    "Connection refused: the server's key differs from the one accepted in this window, so someone may be impersonating it. If the server really has a new key, close the window and connect again."
-                )
-                .into(),
-            ));
+            _ => {}
+        }
+        // As in OpenSSH, the same key recorded without the port is trusted too.
+        if let Some(name) = &self.config.portless_name
+            && let Trust::Known = Records::read(&self.config.known_hosts, name).check(key)
+        {
+            return Ok(true);
         }
         // The login has timed out in the meantime.
         if self.asking.is_closed() {
@@ -171,7 +207,10 @@ impl client::Handler for Client {
                     algorithm: key.algorithm().to_string(),
                     fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
                 };
-                if waiting(&self.asking, ask(kind, None)).await.is_none() {
+                if waiting(&self.asking, ask(&self.config.alias, kind, None))
+                    .await
+                    .is_none()
+                {
                     return Err(Failure(cancelled()));
                 }
             }
@@ -183,6 +222,54 @@ impl client::Handler for Client {
         *self.accepted.lock().unwrap() = Some(key.clone());
         Ok(true)
     }
+}
+
+impl Client {
+    /// Let the user decide whether `key` replaces `old`, the key this server had before.
+    async fn confirm_new_key(&self, old: &PublicKey, key: &PublicKey) -> Result<(), Failure> {
+        // The login has timed out in the meantime.
+        if self.asking.is_closed() {
+            return Err(Failure(cancelled()));
+        }
+        let describe = |key: &PublicKey| {
+            let fingerprint = key.fingerprint(HashAlg::Sha256);
+            (key.algorithm().to_string(), fingerprint.to_string())
+        };
+        let kind = Kind::ChangedKey {
+            server: self.config.known_name.clone(),
+            old: describe(old),
+            new: describe(key),
+        };
+        let answer = waiting(&self.asking, ask(&self.config.alias, kind, None)).await;
+        answer.map(drop).ok_or_else(|| Failure(cancelled()))
+    }
+
+    fn replace_records(&self, key: &PublicKey) -> std::io::Result<()> {
+        let config = &self.config;
+        known_hosts::replace(
+            &config.known_hosts[..config.own_files],
+            config.record.as_deref(),
+            &config.known_name,
+            key,
+            config.hash_names,
+        )
+    }
+}
+
+/// Connect to the first address that answers within `limit`. `None` if the last one timed out.
+pub(super) async fn connect_any(
+    addresses: impl IntoIterator<Item = std::net::SocketAddr>,
+    limit: Duration,
+) -> Option<std::io::Result<tokio::net::TcpStream>> {
+    let mut last = None;
+    for address in addresses {
+        let connect = tokio::net::TcpStream::connect(address);
+        last = tokio::time::timeout(limit, connect).await.ok();
+        if let Some(Ok(_)) = last {
+            break;
+        }
+    }
+    last
 }
 
 /// Connect to the server that the user's configuration names `alias` and log in.
@@ -204,17 +291,23 @@ pub(super) async fn connect(
         )
     };
     let address = (config.host.as_str(), config.port);
-    let stream = tokio::time::timeout(config.timeout, tokio::net::TcpStream::connect(address))
+    let addresses = tokio::time::timeout(config.timeout, tokio::net::lookup_host(address))
         .await
-        .map_err(|_| timed_out())?
-        .map_err(|error| {
-            tr_fmt!(
-                "无法连接 {}:{} · {error}",
-                "Could not connect to {}:{} · {error}",
-                config.host,
-                config.port
-            )
-        })?;
+        .map_err(|_| timed_out())?;
+    let stream = match addresses {
+        Ok(addresses) => connect_any(addresses, config.timeout)
+            .await
+            .ok_or_else(timed_out)?,
+        Err(error) => Err(error),
+    };
+    let stream = stream.map_err(|error| {
+        tr_fmt!(
+            "无法连接 {}:{} · {error}",
+            "Could not connect to {}:{} · {error}",
+            config.host,
+            config.port
+        )
+    })?;
     let _ = stream.set_nodelay(true);
 
     let records = Records::read(&config.known_hosts, &config.known_name);
@@ -222,6 +315,10 @@ pub(super) async fn connect(
     let mut preferred = russh::Preferred::DEFAULT;
     let mut algorithms = preferred.key.to_vec();
     algorithms.retain(|a| *a != russh::keys::Algorithm::Rsa { hash: None });
+    // A key recorded without the port counts too, but one recorded with it comes first.
+    if let Some(name) = &config.portless_name {
+        Records::read(&config.known_hosts, name).prefer(&mut algorithms);
+    }
     records.prefer(&mut algorithms);
     preferred.key = algorithms.into();
     let settings = client::Config {
@@ -248,12 +345,31 @@ pub(super) async fn connect(
         asking: asking.clone(),
     };
     let handshake = client::connect_stream(settings.into(), stream, client);
-    let mut handle = limited(config.timeout, &mut open, handshake)
+    let handshake = limited(config.timeout, &mut open, handshake)
         .await
-        .ok_or_else(timed_out)?
-        .map_err(|Failure(message)| message)?;
-    secrets.accepted.clone_from(&accepted.lock().unwrap());
-    log_in(&mut handle, &config, secrets, &asking, &mut open).await?;
+        .ok_or_else(timed_out)?;
+    let accepted = accepted.lock().unwrap().clone();
+    let decided = accepted != secrets.accepted;
+    secrets.accepted = accepted;
+    let started = match handshake {
+        Ok(mut handle) => match verdict(handle.authenticate_none(&config.user)).await {
+            // russh reports a closed connection as a refusal.
+            Ok(AuthResult::Failure { .. }) if handle.is_closed() => {
+                Err(message(&russh::Error::Disconnect))
+            }
+            Ok(result) => Ok((handle, result)),
+            Err(message) if handle.is_closed() => Err(message),
+            Err(message) => return Err(message),
+        },
+        Err(Failure(message)) => Err(message),
+    };
+    let (mut handle, result) = match started {
+        Ok(started) => started,
+        // The server did not wait for the user to decide about its key. That is settled now.
+        Err(_) if decided => return Box::pin(connect(alias, secrets)).await,
+        Err(message) => return Err(message),
+    };
+    log_in(&mut handle, result, &config, secrets, &asking, &mut open).await?;
     Ok(handle)
 }
 
@@ -273,13 +389,13 @@ fn login_timed_out() -> String {
 
 async fn log_in(
     handle: &mut client::Handle<Client>,
+    mut result: AuthResult,
     config: &Config,
     secrets: &mut Secrets,
     asking: &Asking,
     asked: &mut watch::Receiver<bool>,
 ) -> Result<(), String> {
     let user = config.user.as_str();
-    let mut result = verdict(handle.authenticate_none(user)).await?;
     let mut keys = None;
     let mut attempts = vec![0; config.methods.len()];
     let mut problem = None;
@@ -313,7 +429,7 @@ async fn log_in(
                     let Some(next) = keys.as_mut().and_then(Keys::next) else {
                         continue;
                     };
-                    match next.offer(handle, user, secrets, asking, asked).await {
+                    match next.offer(handle, config, secrets, asking, asked).await {
                         Ok(result) => Some(result),
                         Err(Refusal::Failed(reason)) => return Err(reason),
                         // Nothing was decided, so the same methods remain.
@@ -326,7 +442,7 @@ async fn log_in(
                 _ if *attempts >= ATTEMPTS => continue,
                 MethodKind::KeyboardInteractive => {
                     *attempts += 1;
-                    let (result, answered) = interactive(handle, user, retry).await?;
+                    let (result, answered) = interactive(handle, config, retry).await?;
                     // Without a question, another attempt would end the same.
                     if !answered {
                         *attempts = ATTEMPTS;
@@ -340,7 +456,7 @@ async fn log_in(
                             *attempts += 1;
                             let label =
                                 tr_fmt!("{user}@{} 的密码", "Password for {user}@{}", config.host);
-                            ask(Kind::Secret { label, echo: false }, retry)
+                            ask(&config.alias, Kind::Secret { label, echo: false }, retry)
                                 .await
                                 .ok_or_else(cancelled)?
                         }
@@ -388,9 +504,10 @@ fn unchanged(remaining_methods: MethodSet) -> AuthResult {
 /// Answer the server's own questions, such as a one-time code. Also tells whether there were any.
 async fn interactive(
     handle: &mut client::Handle<Client>,
-    user: &str,
+    config: &Config,
     mut note: Option<&'static str>,
 ) -> Result<(AuthResult, bool), String> {
+    let (alias, user) = (config.alias.as_str(), config.user.as_str());
     let mut asked = false;
     let mut step = verdict(handle.authenticate_keyboard_interactive_start(user, None)).await?;
     loop {
@@ -416,14 +533,14 @@ async fn interactive(
         let mut answers = Vec::new();
         let notice = printable(&instructions);
         if prompts.is_empty() && !notice.is_empty() {
-            ask(Kind::Notice(notice), None)
+            ask(alias, Kind::Notice(notice), None)
                 .await
                 .ok_or_else(cancelled)?;
         }
         for prompt in prompts {
             let label = printable(&format!("{instructions}\n{}", prompt.prompt));
             let echo = prompt.echo;
-            let answer = ask(Kind::Secret { label, echo }, note.take()).await;
+            let answer = ask(alias, Kind::Secret { label, echo }, note.take()).await;
             answers.push(answer.ok_or_else(cancelled)?);
         }
         let answers = answers.iter_mut().map(|a| std::mem::take(&mut **a));
@@ -519,9 +636,27 @@ impl Keys {
             held.sort_by_key(|key| !named(key));
         }
         files.retain(|file| {
-            !held
+            if held
                 .iter()
                 .any(|k| k.key_data() == file.public().key_data())
+            {
+                return false;
+            }
+            let hardware = matches!(
+                file.public().algorithm(),
+                Algorithm::SkEd25519 | Algorithm::SkEcdsaSha2NistP256
+            );
+            if hardware {
+                // The file only refers to the key, and russh cannot use the hardware.
+                *problem = Some(
+                    tr!(
+                        "硬件密钥要先用 ssh-add 加入密钥代理",
+                        "A hardware key has to be added to the key agent with ssh-add"
+                    )
+                    .into(),
+                );
+            }
+            !hardware
         });
         let keys: Vec<_> = held.into_iter().map(Key::Agent).chain(files).collect();
         Self {
@@ -603,11 +738,12 @@ impl Offer<'_> {
     async fn offer(
         self,
         handle: &mut client::Handle<Client>,
-        user: &str,
+        config: &Config,
         secrets: &mut Secrets,
         asking: &Asking,
         asked: &mut watch::Receiver<bool>,
     ) -> Result<AuthResult, Refusal> {
+        let user = config.user.as_str();
         let hash = if self.key.public().algorithm().is_rsa() {
             let best = verdict(handle.best_supported_rsa_hash()).await;
             best.map_err(Refusal::Failed)?.flatten()
@@ -643,6 +779,7 @@ impl Offer<'_> {
             }
             Key::Locked { path, text, public } => {
                 let mut locked = Locked {
+                    alias: &config.alias,
                     path: &path,
                     text,
                     key: None,
@@ -686,6 +823,7 @@ impl<S: russh::Signer + Send> russh::Signer for Unhurried<'_, S> {
 
 /// Signs with an encrypted key after asking for its passphrase.
 struct Locked<'a> {
+    alias: &'a str,
     path: &'a Path,
     text: Zeroizing<String>,
     key: Option<Arc<PrivateKey>>,
@@ -728,7 +866,7 @@ impl Locked<'_> {
                 "Passphrase for the key {}",
                 self.path.display()
             );
-            let passphrase = ask(Kind::Secret { label, echo: false }, note)
+            let passphrase = ask(self.alias, Kind::Secret { label, echo: false }, note)
                 .await
                 .ok_or_else(|| Refusal::Failed(cancelled()))?;
             let text = self.text.clone();

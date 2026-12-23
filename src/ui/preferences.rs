@@ -176,13 +176,12 @@ impl Workspace {
         width: f32,
         header: f32,
         cx: &Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> scrollbar::Scrolled {
         let ink = self.ink();
         let size = FontTarget::Sidebar.size(self.settings()) as f32;
         let icons_only = width < 56. + 6. * size;
         div()
             .id("settings-sidebar-scroll")
-            .overflow_y_scroll()
             .font(FontTarget::Sidebar.font(self.settings()))
             .flex()
             .flex_col()
@@ -246,6 +245,7 @@ impl Workspace {
                         })
                 }),
             )
+            .map(|area| scrollbar::scrolled(ink, area))
     }
 
     pub(crate) fn settings_content(
@@ -273,8 +273,11 @@ impl Workspace {
             .id(("settings-options", page.section as usize))
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            // The scrollbar is beside the controls, in the margin of the page.
+            .mr(px(-scrollbar::WIDTH))
+            .pr(px(scrollbar::WIDTH))
             .child(content)
+            .map(|area| scrollbar::scrolled(self.ink(), area))
             .into_any_element()
     }
 

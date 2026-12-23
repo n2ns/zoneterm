@@ -1,6 +1,9 @@
 //! Switching workspaces drops the old directory tree and its pending callbacks.
 use super::{Workspace, folder::parent_path, tree_model::Tree};
-use crate::ui::overlays::{FullscreenPanel, SidebarView};
+use crate::{
+    root,
+    ui::overlays::{FullscreenPanel, SidebarView},
+};
 use gpui::{Context, Task, Window, prelude::*};
 use std::collections::HashMap;
 
@@ -44,20 +47,21 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Without a workspace the panel is open but lists nothing.
     pub(super) fn open_project_tree(&mut self, cx: &mut Context<Self>) {
-        let root = self
-            .project_root()
-            .filter(|p| p.starts_with('/'))
-            .unwrap_or(&self.host.directory);
+        let root = self.project_root().map_or("", root::path);
         self.tree_root(root.to_owned(), cx);
     }
 
     fn tree_root(&mut self, path: String, cx: &mut Context<Self>) {
+        let empty = path.is_empty();
         self.sidebar.tree = Some(DirectoryTree {
             model: Tree::new(path),
             loads: HashMap::new(),
         });
-        self.toggle_branch(0, cx);
+        if !empty {
+            self.toggle_branch(0, cx);
+        }
     }
 
     pub(crate) fn tree_up(&mut self, cx: &mut Context<Self>) {
@@ -106,8 +110,14 @@ impl Workspace {
                 let _ = view.update(cx, |app, cx| {
                     if let Some(tree) = &mut app.sidebar.tree {
                         tree.loads.remove(&path);
-                        tree.model
-                            .finish(&path, result, app.settings.show_hidden_directories);
+                        let settings = &app.settings;
+                        tree.model.finish(
+                            &path,
+                            result.map(|mut entries| {
+                                entries.retain(|entry| settings.shows(entry));
+                                entries
+                            }),
+                        );
                         cx.notify();
                     }
                 });

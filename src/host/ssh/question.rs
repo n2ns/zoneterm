@@ -9,6 +9,13 @@ pub enum Kind {
         algorithm: String,
         fingerprint: String,
     },
+    /// The server has another key than the recorded one, which `old` describes like `new`: by its
+    /// type and fingerprint. Any answer trusts the new key and drops the old one.
+    ChangedKey {
+        server: String,
+        old: (String, String),
+        new: (String, String),
+    },
     /// A password, passphrase or other answer. `echo` tells whether it may be shown.
     Secret { label: String, echo: bool },
     /// Something the server asks the user to do elsewhere. Any answer goes on.
@@ -17,6 +24,8 @@ pub enum Kind {
 
 /// Dropping a question without an answer cancels the login.
 pub struct Question {
+    /// The configuration entry that is being logged in to.
+    pub alias: String,
     pub kind: Kind,
     /// Why the previous answer to the same question did not work.
     pub note: Option<&'static str>,
@@ -37,11 +46,19 @@ pub fn questions() -> async_channel::Receiver<Question> {
 impl Question {
     /// A question and where its answer arrives.
     pub fn new(
+        alias: &str,
         kind: Kind,
         note: Option<&'static str>,
     ) -> (Self, async_channel::Receiver<Zeroizing<String>>) {
         let (reply, answer) = async_channel::bounded(1);
-        (Self { kind, note, reply }, answer)
+        let alias = alias.to_owned();
+        let question = Self {
+            alias,
+            kind,
+            note,
+            reply,
+        };
+        (question, answer)
     }
 
     pub fn answer(self, text: Zeroizing<String>) {
@@ -50,8 +67,12 @@ impl Question {
 }
 
 /// The user's answer, or `None` when they cancel.
-pub(super) async fn ask(kind: Kind, note: Option<&'static str>) -> Option<Zeroizing<String>> {
-    let (question, answer) = Question::new(kind, note);
+pub(super) async fn ask(
+    alias: &str,
+    kind: Kind,
+    note: Option<&'static str>,
+) -> Option<Zeroizing<String>> {
+    let (question, answer) = Question::new(alias, kind, note);
     QUESTIONS.0.send(question).await.ok()?;
     answer.recv().await.ok()
 }

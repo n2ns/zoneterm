@@ -1,6 +1,6 @@
 //! Start and close terminals. Restoration registers sessions before installing any layout.
 use super::*;
-use crate::ui::LaunchTarget;
+use crate::{root, session::Launch, ui::LaunchTarget};
 
 pub(super) enum PaneTarget {
     InsertAfter(usize),
@@ -17,11 +17,11 @@ impl Workspace {
         grid_size(area, &self.metrics)
     }
 
-    pub(crate) fn open(&mut self, directory: String, cx: &mut Context<Self>) {
-        if self.project_tabs(&directory).is_empty() {
-            self.new_in_project(&directory, cx);
+    pub(crate) fn open(&mut self, root: String, cx: &mut Context<Self>) {
+        if self.project_tabs(&root).is_empty() {
+            self.new_in_project(&root, cx);
         } else {
-            self.switch_project(&directory, cx);
+            self.switch_project(&root, cx);
         }
     }
 
@@ -44,12 +44,12 @@ impl Workspace {
         self.new_near(id, LaunchTarget::Split { id, down }, win, cx);
     }
 
-    /// Start `agent`, or a shell, in a new pane beside or below terminal `id`.
+    /// Start `launch`, or a shell, in a new pane beside or below terminal `id`.
     pub(super) fn split_with(
         &mut self,
         id: usize,
         down: bool,
-        agent: Option<Agent>,
+        launch: Option<Launch>,
         cx: &mut Context<Self>,
     ) {
         if self.panes.index(id).is_none() {
@@ -62,7 +62,7 @@ impl Workspace {
             tab.directory.clone(),
             tab.cwd.clone(),
             Some(PaneTarget::Split { target: id, down }),
-            agent.map(crate::session::Launch::New),
+            launch,
             cx,
         );
     }
@@ -71,15 +71,18 @@ impl Workspace {
         &mut self,
         directory: String,
         beside: Option<usize>,
-        agent: Option<Agent>,
+        launch: Option<Launch>,
         cx: &mut Context<Self>,
     ) {
-        let root = self.project_root().unwrap_or(&directory).to_owned();
+        let root = match self.project_root() {
+            Some(root) => root.to_owned(),
+            None => root::join(&self.host.name, &directory),
+        };
         self.launch_in_project(
             root,
             directory,
             beside.map(PaneTarget::InsertAfter),
-            agent.map(crate::session::Launch::New),
+            launch,
             cx,
         );
     }
@@ -92,13 +95,7 @@ impl Workspace {
         id: crate::SessionId,
         cx: &mut Context<Self>,
     ) {
-        self.launch_in_project(
-            root,
-            directory,
-            None,
-            Some(crate::session::Launch::Resume(agent, id)),
-            cx,
-        );
+        self.launch_in_project(root, directory, None, Some(Launch::Resume(agent, id)), cx);
     }
 
     pub(super) fn launch_in_project(
@@ -106,9 +103,10 @@ impl Workspace {
         root: String,
         directory: String,
         beside: Option<PaneTarget>,
-        launch: Option<crate::session::Launch>,
+        launch: Option<Launch>,
         cx: &mut Context<Self>,
     ) {
+        let root = self.projects.known(root);
         let Some(id) = self.register_session(root, directory.clone(), launch, cx) else {
             return;
         };
@@ -129,7 +127,7 @@ impl Workspace {
         &mut self,
         root: String,
         directory: String,
-        launch: Option<crate::session::Launch>,
+        launch: Option<Launch>,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
         if !restore::can_launch(self.tabs.len()) {
@@ -141,9 +139,19 @@ impl Workspace {
             cx.notify();
             return None;
         }
+        if self.host.of(&root).name.is_empty() {
+            self.error = Some(if cfg!(windows) {
+                tr!("WSL 不可用", "WSL is not available.").into()
+            } else {
+                tr!("本机 shell 不可用", "The local shell is not available.").into()
+            });
+            cx.notify();
+            return None;
+        }
         #[cfg(any(test, feature = "window-test"))]
         assert!(
-            launch.is_none() || crate::workspace::window_test::live_enabled(),
+            matches!(launch, None | Some(Launch::Cmd))
+                || crate::workspace::window_test::live_enabled(),
             "普通窗口测试不能启动真实 AI 客户端"
         );
         let area = self
@@ -157,33 +165,48 @@ impl Workspace {
             isolate_extensions: super::window_test::isolate_extensions(),
             ..policy
         };
+        if !self.host.of(&root).ready() {
+            // The terminal starts when it is shown, after the login.
+            return Some(self.wait_for_login(root, directory, policy, launch));
+        }
         let launch = match launch {
-            Some(resume @ crate::session::Launch::Resume(agent, _))
-                if agent.requires_verified_resume() =>
-            {
+            Some(resume @ Launch::Resume(agent, _)) if agent.requires_verified_resume() => {
                 return Some(self.queue_resume(root, directory, policy, resume, true));
             }
             other => other,
         };
-        let (session, rx) =
-            match Session::launch(&self.host.name, &directory, size, launch.clone(), &policy) {
-                Ok(s) => s,
-                Err(e) => {
-                    self.error = Some(if cfg!(windows) {
-                        tr_fmt!("WSL 启动失败 · {e}", "Could not start WSL · {e}")
-                    } else {
-                        tr_fmt!("shell 启动失败 · {e}", "Could not start the shell · {e}")
-                    });
-                    cx.notify();
-                    return None;
-                }
-            };
+        let host = self.host.name_of(&root);
+        let (session, rx) = match Session::launch(host, &directory, size, launch.clone(), &policy) {
+            Ok(s) => s,
+            Err(e) => {
+                self.error = Some(self.host.of(&root).start_error(e));
+                cx.notify();
+                return None;
+            }
+        };
         let id = self.tabs.insert(root, session, policy);
         let tab = self.tabs.get_mut(id).unwrap();
         tab.cwd = directory;
         tab.track_launch(launch);
         self.watch_session(id, rx, cx);
         Some(id)
+    }
+
+    /// Add a terminal that starts when it is shown, after the login to its host.
+    pub(super) fn wait_for_login(
+        &mut self,
+        root: String,
+        directory: String,
+        policy: n2n_terminal::ai::LaunchPolicy,
+        launch: Option<Launch>,
+    ) -> usize {
+        match launch {
+            // The user chose this session, so it resumes whatever the settings say.
+            Some(resume @ Launch::Resume(..)) => {
+                self.queue_resume(root, directory, policy, resume, true)
+            }
+            launch => self.queue(root, directory, policy, launch),
+        }
     }
 
     pub(crate) fn close(&mut self, id: usize, cx: &mut Context<Self>) {

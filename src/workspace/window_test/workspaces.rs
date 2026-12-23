@@ -68,11 +68,27 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.workspace_arrow(true, Some(3), cx);
     assert!(original == explorer::search_pixels(window, cx));
     handle
-        .update(cx, |app, _, cx| {
+        .update(cx, |app, _, _| {
             assert_eq!(&*app.panes, [4, 5, 3]);
             assert_eq!(app.project_root(), Some(HOME.as_str()));
-            app.close_project(2, cx);
         })
+        .unwrap();
+    // The next row moves under the second click of a double click, which closes nothing.
+    for (row, right) in [(6, 37.), (1, 13.)] {
+        let bounds = t.sidebar_row(row, cx);
+        let close = point(bounds.right() - px(right), bounds.center().y);
+        recent::click(t, close, 2, cx);
+        handle
+            .update(cx, |app, _, _| {
+                assert_eq!(app.project_roots().count(), 3);
+                assert!(app.tabs.contains(2));
+            })
+            .unwrap();
+    }
+    let row = t.sidebar_row(6, cx);
+    recent::click(t, point(row.right() - px(37.), row.center().y), 1, cx);
+    handle
+        .update(cx, |app, _, _| assert_eq!(app.project_roots().count(), 2))
         .unwrap();
     // Cycle in sidebar order [5, 4, 3] while preserving pane order [4, 5, 3].
     for (forward, id) in [(true, 5), (true, 4), (false, 5), (false, 3)] {

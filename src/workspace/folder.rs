@@ -1,9 +1,7 @@
-use gpui::{
-    Context, Pixels, Point, ScrollStrategy, Size, Task, UniformListScrollHandle, Window,
-    prelude::*, px, size,
-};
+use gpui::{Context, ScrollStrategy, Task, UniformListScrollHandle, Window, prelude::*};
 
-use crate::Workspace;
+use crate::{Workspace, dirs::Entry, root, settings::Settings};
+use n2n_terminal::host::{ssh, windows};
 
 pub(super) fn parent_path(path: &str) -> &str {
     path.trim_end_matches('/')
@@ -14,11 +12,16 @@ pub(super) fn parent_path(path: &str) -> &str {
 }
 
 pub(crate) struct FolderPicker {
+    pub(crate) host: String,
+    /// Waits for the login to the host. An error means that it failed.
+    pub(crate) connecting: bool,
+    /// The list of hosts is open.
+    pub(crate) choosing_host: bool,
+    /// Always start a terminal in the chosen folder, even if it has some.
+    pub(super) new_terminal: bool,
     pub(crate) path: String,
-    entries: Vec<String>,
+    entries: Vec<Entry>,
     pub(crate) visible: Vec<usize>,
-    pub(crate) resize_origin: Option<(Point<Pixels>, Size<Pixels>)>,
-    resize_preview: Option<Size<Pixels>>,
     pub(crate) selected: Option<usize>,
     pub(crate) scroll: UniformListScrollHandle,
     pub(crate) loading: bool,
@@ -28,20 +31,39 @@ pub(crate) struct FolderPicker {
 }
 
 impl FolderPicker {
-    pub(super) fn filter(&mut self, show_hidden: bool) {
+    fn loading(host: String, path: String, load: Task<()>) -> Self {
+        Self {
+            host,
+            connecting: false,
+            choosing_host: false,
+            new_terminal: false,
+            path,
+            entries: Vec::new(),
+            visible: Vec::new(),
+            selected: None,
+            scroll: Default::default(),
+            loading: true,
+            error: None,
+            _load: load,
+        }
+    }
+
+    pub(super) fn filter(&mut self, settings: &Settings) {
         self.visible.clear();
         self.visible.extend(
             self.entries
                 .iter()
                 .enumerate()
-                .filter_map(|(i, name)| (show_hidden || !name.starts_with('.')).then_some(i)),
+                .filter_map(|(i, entry)| settings.shows(entry).then_some(i)),
         );
         self.selected = None;
         self.scroll = Default::default();
     }
 
     pub(crate) fn entry(&self, index: usize) -> Option<&str> {
-        self.visible.get(index).map(|&i| self.entries[i].as_str())
+        self.visible
+            .get(index)
+            .map(|&i| self.entries[i].name.as_str())
     }
 
     fn child(&self, index: usize) -> Option<String> {
@@ -51,88 +73,122 @@ impl FolderPicker {
 }
 
 impl Workspace {
-    pub(crate) fn picker_size(&self, window: &Window) -> Size<Pixels> {
-        let preferred = self
-            .overlays
-            .picker
-            .as_ref()
-            .and_then(|picker| picker.resize_preview)
-            .or(self.settings.picker_size)
-            .unwrap_or_else(|| size(self.settings.ui_extent(752.), px(484.)));
-        Self::fit_picker(preferred, window.viewport_size())
-    }
-
-    fn fit_picker(preferred: Size<Pixels>, viewport: Size<Pixels>) -> Size<Pixels> {
-        size(
-            preferred
-                .width
-                .max(px(520.))
-                .min((viewport.width - px(44.)).max(px(0.))),
-            preferred
-                .height
-                .max(px(300.))
-                .min((viewport.height - px(48.)).max(px(0.))),
-        )
-    }
-
-    pub(crate) fn start_picker_resize(&mut self, point: Point<Pixels>, current: Size<Pixels>) {
-        if let Some(picker) = &mut self.overlays.picker {
-            picker.resize_origin = Some((point, current));
-        }
-    }
-
-    pub(crate) fn resize_picker(
-        &mut self,
-        point: Point<Pixels>,
-        window: &Window,
-        finish: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(picker) = &mut self.overlays.picker else {
-            return;
-        };
-        let Some((start, original)) = picker.resize_origin else {
-            return;
-        };
-        // The centered dialog expands on both sides of each axis.
-        let requested = size(
-            original.width + (point.x - start.x) * 2.,
-            original.height + (point.y - start.y) * 2.,
-        );
-        let adjusted = Self::fit_picker(requested, window.viewport_size());
-        if finish {
-            picker.resize_origin = None;
-            picker.resize_preview = None;
-            if adjusted != original {
-                self.settings.picker_size = Some(adjusted);
-                self.save_settings(cx);
-                return;
-            }
-        } else {
-            picker.resize_preview = Some(adjusted);
-        }
-        cx.notify();
-    }
-
     pub(crate) fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The window's own host has no name if it could not start.
+        let host = Some(&self.host.name).filter(|name| !name.is_empty());
+        let first = || self.host.locations().next().map(|host| &host.name);
+        let Some(host) = host.or_else(first).cloned() else {
+            return self.choose_host(window, cx);
+        };
         self.overlays.menu = None;
         self.focus.focus(window, cx);
         self.pointer.pressed.clear();
         self.text.cancel_composition();
-        let path = if self.host.directory.starts_with('/') && !self.host.directory.starts_with("//")
-        {
-            self.host.directory.clone()
+        self.pick_folder(host, cx);
+    }
+
+    /// Choose a folder and start a terminal in it, whatever it has already.
+    pub(super) fn choose_terminal_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose_folder(window, cx);
+        if let Some(picker) = &mut self.overlays.picker {
+            picker.new_terminal = true;
+        } else if let Some(picker) = &mut self.overlays.hosts {
+            picker.new_terminal = true;
+        }
+    }
+
+    /// Choose a folder on `host` and start a terminal in it, whatever it has already.
+    pub(crate) fn pick_terminal_folder(&mut self, host: String, cx: &mut Context<Self>) {
+        self.pick_folder(host, cx);
+        if let Some(picker) = &mut self.overlays.picker {
+            picker.new_terminal = true;
+        }
+    }
+
+    /// Choose a folder on `host`, after logging in to it if it is an SSH host.
+    pub(crate) fn pick_folder(&mut self, host: String, cx: &mut Context<Self>) {
+        self.overlays.launcher = None;
+        self.overlays.search = None;
+        self.overlays.resize = None;
+        self.overlays.clicked = false;
+        self.choose_picker_host(false, cx);
+        let ready = |host: &str| self.host.named(host).is_some_and(|host| host.ready());
+        if ssh::alias(&host).is_none() || ready(&host) {
+            return self.browse_host(host, cx);
+        }
+        let new_terminal = self
+            .overlays
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.new_terminal);
+        self.overlays.picker = Some(FolderPicker {
+            connecting: true,
+            new_terminal,
+            ..FolderPicker::loading(host.clone(), String::new(), Task::ready(()))
+        });
+        self.connect_host(&host, cx);
+    }
+
+    /// Open or close the list of hosts in the folder picker.
+    pub(crate) fn choose_picker_host(&mut self, open: bool, cx: &mut Context<Self>) {
+        if let Some(picker) = &mut self.overlays.picker {
+            picker.choosing_host = open;
+            cx.notify();
+        }
+    }
+
+    /// The mouse is pressed on a dialog or beside it, before anything reacts.
+    pub(crate) fn press_dialog(&mut self, click_count: usize, cx: &mut Context<Self>) {
+        self.overlays.clicked |= click_count <= 1;
+        if !self.overlays.clicked {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Browse `host` from where its terminals start.
+    pub(super) fn browse_host(&mut self, host: String, cx: &mut Context<Self>) {
+        let start = self.host.named(&host).map_or("", |host| &host.directory);
+        let path = if start.starts_with('/') && !start.starts_with("//") {
+            start.to_owned()
         } else {
             "/".into()
         };
-        self.browse(path, cx);
+        self.list_folder(host, path, cx);
     }
 
+    /// Show another folder of the same host.
     pub(crate) fn browse(&mut self, path: String, cx: &mut Context<Self>) {
-        let host = self.host.name.clone();
+        // The folders of an SSH host cannot be listed before the login.
+        if let Some(picker) = self.overlays.picker.as_ref().filter(|p| !p.connecting) {
+            self.list_folder(picker.host.clone(), path, cx);
+        }
+    }
+
+    /// Whether the folder that the picker shows can be opened. An SSH host that cannot run
+    /// n2n-server lists no folders, but terminals still start in those it is known to have.
+    pub(crate) fn picker_ready(&self) -> bool {
+        self.overlays.picker.as_ref().is_some_and(|picker| {
+            let known = || {
+                let host = self.host.named(&picker.host);
+                ssh::alias(&picker.host).is_some()
+                    && host.is_some_and(|host| {
+                        host.directory == picker.path || host.recent.contains(&picker.path)
+                    })
+            };
+            // The list of drives is not a folder.
+            let drives = picker.host == windows::NAME && picker.path == "/";
+            !picker.loading
+                && !picker.connecting
+                && (picker.error.is_none() || known())
+                && (!drives || picker.selected.is_some())
+        })
+    }
+
+    fn list_folder(&mut self, host: String, path: String, cx: &mut Context<Self>) {
+        let name = host.clone();
         let directory = path.clone();
         let (owner, query) = n2n_terminal::host::Query::cancellable();
-        let read = cx.background_spawn(async move { query.list(&host, &directory) });
+        let read = cx.background_spawn(async move { query.list(&name, &directory) });
         let load = cx.spawn(async move |view, cx| {
             let result = read.await;
             drop(owner);
@@ -140,9 +196,9 @@ impl Workspace {
                 if let Some(picker) = &mut this.overlays.picker {
                     picker.loading = false;
                     match result {
-                        Ok(names) => {
-                            picker.entries = names;
-                            picker.filter(this.settings.show_hidden_directories);
+                        Ok(entries) => {
+                            picker.entries = entries;
+                            picker.filter(&this.settings);
                         }
                         Err(message) => picker.error = Some(message),
                     }
@@ -150,17 +206,14 @@ impl Workspace {
                 }
             });
         });
+        // A login may finish while the list of hosts is open.
+        let picker = self.overlays.picker.as_ref();
+        let (choosing_host, new_terminal) =
+            picker.map_or((false, false), |p| (p.choosing_host, p.new_terminal));
         self.overlays.picker = Some(FolderPicker {
-            path,
-            entries: Vec::new(),
-            visible: Vec::new(),
-            resize_origin: None,
-            resize_preview: None,
-            selected: None,
-            scroll: Default::default(),
-            loading: true,
-            error: None,
-            _load: load,
+            choosing_host,
+            new_terminal,
+            ..FolderPicker::loading(host, path, load)
         });
         cx.notify();
     }
@@ -172,11 +225,21 @@ impl Workspace {
     }
 
     pub(crate) fn folder_key(&mut self, key: &str, win: &mut Window, cx: &mut Context<Self>) {
+        let ready = self.picker_ready();
         let Some(picker) = &mut self.overlays.picker else {
             return;
         };
         match key {
+            "escape" if picker.choosing_host => picker.choosing_host = false,
+            _ if picker.choosing_host => return,
             "escape" => self.overlays.picker = None,
+            "enter" if picker.connecting => {
+                if picker.error.is_some() {
+                    let host = picker.host.clone();
+                    self.pick_folder(host, cx);
+                }
+            }
+            _ if picker.connecting => return,
             "backspace" | "left" if picker.path != "/" => {
                 let path = parent_path(&picker.path).to_owned();
                 self.browse(path, cx);
@@ -196,16 +259,18 @@ impl Workspace {
                     self.enter_folder(index, cx);
                 }
             }
-            "enter" if !picker.loading && picker.error.is_none() => {
+            "enter" if ready => {
                 let path = picker
                     .selected
                     .and_then(|i| picker.child(i))
                     .unwrap_or_else(|| picker.path.clone());
+                let root = root::join(&picker.host, &path);
+                let new_terminal = picker.new_terminal;
                 self.overlays.picker = None;
-                if self.projects.index(&path).is_some() {
-                    self.switch_project(&path, cx);
+                if new_terminal {
+                    self.new_in_workspace(root, win, cx);
                 } else {
-                    self.new_in_workspace(path, win, cx);
+                    self.open_recent(root, win, cx);
                 }
             }
             _ => return,

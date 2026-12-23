@@ -348,12 +348,12 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     // Allow room for the third row of presets at the default font size.
-    fit_viewport(window, settings_width, 850., cx).await;
+    fit_viewport(window, settings_width, 938., cx).await;
     for (x, theme) in [
         (350., crate::theme::Theme::ZedOneDark),
         (575., crate::theme::Theme::ZedOneLight),
     ] {
-        click(x, 633., cx);
+        click(x, 721., cx);
         handle
             .update(cx, |app, win, _| {
                 assert_eq!(app.settings.theme, theme);
@@ -364,10 +364,10 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    click(927., 510., cx);
+    click(927., 598., cx);
     // A folder override changes terminal colors without recoloring the application.
-    click(976., 422., cx);
-    click(793., 510., cx);
+    click(976., 510., cx);
+    click(793., 598., cx);
     assert_settings_page(false, cx);
     handle
         .update(cx, |app, _, _| {
@@ -379,7 +379,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.terminal_palette(2).light);
         })
         .unwrap();
-    click(973., 584., cx);
+    click(973., 672., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(
@@ -388,16 +388,16 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             );
         })
         .unwrap();
-    click(802., 422., cx);
-    click(793., 510., cx);
+    click(802., 510., cx);
+    click(793., 598., cx);
     assert_settings_page(true, cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.light && app.metrics.palette.light)
         })
         .unwrap();
-    click(875., 422., cx);
-    click(575., 765., cx);
+    click(875., 510., cx);
+    click(575., 853., cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.light && !app.metrics.palette.light);
@@ -405,8 +405,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     // A tab override stays local even when two terminals share a directory.
-    click(1076., 422., cx);
-    click(350., 765., cx);
+    click(1076., 510., cx);
+    click(350., 853., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.terminal_palette(2).background, 0xfdf6e3);
@@ -414,14 +414,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.ink().color(crate::theme::PANEL), 0xf6f7fa);
         })
         .unwrap();
-    click(1080., 585., cx);
+    click(1080., 673., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.terminal_palette(2).background, 0x282a36);
         })
         .unwrap();
-    click(775., 422., cx);
-    click(1060., 510., cx);
+    click(775., 510., cx);
+    click(1060., 598., cx);
     handle
         .update(cx, |app, win, _| {
             assert_eq!(app.settings.theme, crate::theme::Theme::System);
@@ -431,7 +431,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             );
         })
         .unwrap();
-    click(927., 510., cx);
+    click(927., 598., cx);
     click(1110., 246., cx);
     for expected in [true, false] {
         click(1110., 334., cx);
@@ -440,9 +440,15 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 assert_eq!(app.settings.show_hidden_directories, expected);
             })
             .unwrap();
+        click(1110., 422., cx);
+        handle
+            .update(cx, |app, _, _| {
+                assert_eq!(app.settings.show_ignored_files, expected);
+            })
+            .unwrap();
     }
-    click(875., 422., cx);
-    click(350., 765., cx);
+    click(875., 510., cx);
+    click(350., 853., cx);
     fonts(cx);
     use settings::FontTarget;
     let original_height = handle.update(cx, |app, _, _| app.metrics.cell_h).unwrap();
@@ -536,6 +542,15 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     click(535., 250., cx);
+    // Escape clears the query first, as on the page with the shortcuts.
+    t.press("a", cx);
+    t.press("escape", cx);
+    handle
+        .update(cx, |app, _, _| {
+            let page = app.overlays.preferences.as_ref().unwrap();
+            assert!(page.searching() && page.query().is_empty());
+        })
+        .unwrap();
     click_window(96., 17., cx);
     handle
         .update(cx, |app, _, _| {
@@ -563,8 +578,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     t.open_settings(cx);
-    click(875., 422., cx);
-    click(1080., 585., cx);
+    click(875., 510., cx);
+    click(1080., 673., cx);
     fonts(cx);
     for y in font_rows {
         click(1000., y, cx);

@@ -42,6 +42,7 @@ impl Workspace {
             CloseTarget::Project(index) => {
                 let root = self.project_roots().nth(index).unwrap_or_default();
                 let count = self.project_tabs(root).len();
+                let root = root::label(root);
                 (
                     tr!("关闭工作区？", "Close this workspace?"),
                     tr_fmt!(
@@ -72,29 +73,23 @@ impl Workspace {
                 )
             }
         };
-        backdrop().child(
-            panel(ink, 0x383a41)
-                .w(self.settings().ui_extent(406.))
+        dialog(
+            self.small_dialog(0x383a41)
                 .p(px(22.))
                 .gap(px(12.))
-                .child(
-                    div()
-                        .text_size(self.settings().ui_px(17.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ink.rgb(TEXT))
-                        .child(title),
-                )
+                .child(self.dialog_title(title, Self::cancel_close, cx))
                 .child(
                     div()
                         .text_color(ink.rgb(MUTED))
                         .id("close-message")
-                        .max_h(px(140.))
-                        .overflow_y_scroll()
+                        .min_h_0()
                         .line_height(self.settings().ui_px(22.))
-                        .child(body),
+                        .child(body)
+                        .map(|area| scrollbar::scrolled(ink, area)),
                 )
                 .child(
                     row()
+                        .flex_none()
                         .mt(px(8.))
                         .gap(px(10.))
                         .justify_end()
@@ -129,6 +124,8 @@ impl Workspace {
                                 })),
                         ),
                 ),
+            Self::cancel_close,
+            cx,
         )
     }
 }

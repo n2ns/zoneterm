@@ -1,12 +1,14 @@
 use super::*;
+use crate::{session::Launch, workspace::hosts::HostContext};
 use gpui::Anchor;
+use n2n_terminal::host::windows;
 use std::{cell::Cell, rc::Rc};
 
 impl Workspace {
     pub(super) fn directory_launch_button(
         &self,
         index: usize,
-        path: &str,
+        root: &str,
         side: f32,
         cx: &Context<Self>,
     ) -> Div {
@@ -14,7 +16,7 @@ impl Workspace {
             self.ink()
                 .tool(index, "plus", crate::shortcuts::Action::New.label())
                 .size(px(side)),
-            LaunchTarget::Workspace(path.to_owned()),
+            LaunchTarget::Workspace(root.to_owned()),
             cx,
         )
     }
@@ -107,10 +109,69 @@ impl Workspace {
         &self,
         target: &LaunchTarget,
         button: Bounds<gpui::Pixels>,
+        window: &Window,
         cx: &Context<Self>,
     ) -> Div {
         let ink = self.ink();
-        let entries = std::iter::once(None).chain(self.host().agents.iter().copied().map(Some));
+        let host = self.target_host(target);
+        // The AI clients of an SSH host follow after the login.
+        let pending = if host.connecting {
+            Some(tr!("正在连接…", "Connecting…"))
+        } else if host.detecting() {
+            Some(tr!("正在检测 AI 客户端…", "Looking for AI clients…"))
+        } else {
+            None
+        };
+        let windows = host.name == windows::NAME;
+        let shell = if windows {
+            "PowerShell"
+        } else {
+            tr!("普通终端", "Shell")
+        };
+        let agents = host.agents.iter().copied();
+        let entries = std::iter::once((None, None, shell))
+            .chain(windows.then_some((
+                None,
+                Some(Launch::Cmd),
+                tr!("命令提示符", "Command Prompt"),
+            )))
+            .chain(agents.map(|agent| (Some(agent), Some(Launch::New(agent)), agent.label())));
+        // A pane belongs to its workspace, so only a new tab can be in another location.
+        let elsewhere = matches!(
+            target,
+            LaunchTarget::Current(_) | LaunchTarget::Workspace(_)
+        );
+        let place = match target {
+            LaunchTarget::Workspace(root) => Some(root.as_str()),
+            _ => self.project_root(),
+        };
+        let place = match place.map(root::path) {
+            Some(path) if path != "/" => sidebar::folder_name(path),
+            _ => host.label(),
+        };
+        let item = |id: gpui::ElementId| {
+            row()
+                .id(id)
+                .flex_none()
+                .cursor_pointer()
+                .rounded(px(5.))
+                .h(px(36.))
+                .px(px(11.))
+                .gap(px(10.))
+                .hover(move |s| s.bg(ink.rgb(0x36373d)))
+                .text_color(ink.rgb(TEXT))
+        };
+        let caption = |text: String| {
+            div()
+                .flex_none()
+                .truncate()
+                .px(px(11.))
+                .py(px(5.))
+                .text_size(self.settings().ui_px(12.))
+                .text_color(ink.rgb(MUTED))
+                .child(text)
+        };
+        let height = window.viewport_size().height - px(TITLE + FOOT + 24.);
         // Only the centered home button opens upward.
         let (anchor, corner, offset) =
             if self.panes().is_empty() && matches!(target, LaunchTarget::Current(_)) {
@@ -124,16 +185,13 @@ impl Workspace {
             .absolute()
             .inset_0()
             .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    // A double click on a directory row lands its second click here.
-                    if event.click_count == 1 {
-                        this.close_launcher(cx);
-                    }
-                }),
-            )
+            .on_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                // A double click on a directory row lands its second click here.
+                if event.click_count <= 1 {
+                    this.close_launcher(cx);
+                }
+            }))
             .child(
                 gpui::anchored()
                     .anchor(anchor)
@@ -146,34 +204,103 @@ impl Workspace {
                     })
                     .child(
                         div()
-                            .w(self.settings().ui_extent(194.))
+                            .id("launcher")
+                            .flex()
+                            .flex_col()
+                            .w(self.settings().ui_extent(236.))
+                            .max_h(height)
                             .p(px(5.))
                             .shadow_lg()
                             .rounded(px(9.))
                             .border_1()
                             .border_color(ink.rgb(BORDER))
                             .bg(ink.rgb(0x202125))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .children(entries.map(|agent| {
-                                let name = agent.map_or(tr!("普通终端", "Shell"), Agent::label);
-                                row()
-                                    .id(agent.map_or("shell", Agent::label))
-                                    .cursor_pointer()
-                                    .rounded(px(5.))
-                                    .h(px(36.))
-                                    .px(px(11.))
-                                    .gap(px(10.))
-                                    .hover(move |s| s.bg(ink.rgb(0x36373d)))
-                                    .text_color(ink.rgb(TEXT))
+                            .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                            .child(caption(tr_fmt!("在 {place} 里新建", "New in {place}")))
+                            .children(entries.map(|(agent, launch, name)| {
+                                item(name.into())
                                     .on_click(cx.listener(move |this, e: &ClickEvent, win, cx| {
-                                        if e.click_count() == 1 {
-                                            this.launch_from_launcher(agent, win, cx)
+                                        if e.click_count() <= 1 {
+                                            this.launch_from_launcher(launch.clone(), win, cx)
                                         }
                                     }))
                                     .child(ink.session_icon(agent))
                                     .child(name)
-                            })),
+                            }))
+                            .children(pending.map(|text| caption(text.to_owned())))
+                            .when(elsewhere, |s| {
+                                let others = self
+                                    .host()
+                                    .locations()
+                                    .filter(|other| other.name != host.name);
+                                s.child(self.menu_separator())
+                                    .child(caption(
+                                        tr!("在其他位置新建", "New in another location").to_owned(),
+                                    ))
+                                    .children(others.enumerate().map(|(i, other)| {
+                                        let name = other.name.clone();
+                                        item(("launch-location", i).into())
+                                            .on_click(cx.listener(
+                                                move |this, e: &ClickEvent, win, cx| {
+                                                    if e.click_count() <= 1 {
+                                                        let name = name.clone();
+                                                        this.close_launcher(cx);
+                                                        this.focus().focus(win, cx);
+                                                        this.pick_terminal_folder(name, cx)
+                                                    }
+                                                },
+                                            ))
+                                            .child(ink.glyph(other.icon(), 16., MUTED))
+                                            .child(self.location_name(other))
+                                    }))
+                                    .child(
+                                        item("launch-connect".into())
+                                            .on_click(cx.listener(
+                                                |this, e: &ClickEvent, win, cx| {
+                                                    if e.click_count() <= 1 {
+                                                        this.close_launcher(cx);
+                                                        this.choose_terminal_host(win, cx)
+                                                    }
+                                                },
+                                            ))
+                                            .child(ink.glyph("plus", 16., MUTED))
+                                            .child(connect_label()),
+                                    )
+                            })
+                            .map(|area| scrollbar::scrolled(ink, area)),
                     ),
             )
     }
+
+    fn menu_separator(&self) -> Div {
+        let color = self.ink().rgb(BORDER);
+        div().flex_none().h(px(1.)).my(px(4.)).bg(color)
+    }
+
+    /// The name of a location and, at the right, its kind.
+    pub(super) fn location_name(&self, host: &HostContext) -> Div {
+        let ink = self.ink();
+        row()
+            .flex_1()
+            .min_w_0()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(host.label().to_owned()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(self.settings().ui_px(12.))
+                    .text_color(ink.rgb(MUTED))
+                    .child(host.kind()),
+            )
+    }
+}
+
+pub(super) fn connect_label() -> &'static str {
+    tr!("连接 SSH 主机…", "Connect to SSH Host…")
 }

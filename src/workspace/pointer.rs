@@ -30,7 +30,13 @@ fn cell(
     (Point::new(row, Column(col)), side)
 }
 
-/// N2N copies selections and pastes on right-click unless a program reports the mouse.
+/// The cell on the program's own screen of `p` in a view scrolled back by `offset`. `None` in the
+/// history above that screen.
+fn live_cell(p: Point<usize>, offset: usize) -> Option<Point<usize>> {
+    Some(Point::new(p.line.checked_sub(offset)?, p.column))
+}
+
+/// N2N copies selections unless a program reports the mouse.
 /// An exited program leaves its mouse mode behind.
 fn n2n_owns_mouse(exited: bool, mode: TermMode) -> bool {
     exited || !mode.intersects(TermMode::MOUSE_MODE)
@@ -52,7 +58,6 @@ impl Press {
             (MouseButton::Left, false) => Some(Self::Selection),
             (MouseButton::Left, true) => Some(Self::Report(0)),
             (MouseButton::Middle, true) => Some(Self::Report(1)),
-            (MouseButton::Right, true) => Some(Self::Report(2)),
             _ => None,
         }
     }
@@ -71,7 +76,7 @@ pub(crate) struct PointerState {
 
 #[derive(Default)]
 pub(super) struct Pressed {
-    buttons: [Option<Press>; 3],
+    buttons: [Option<Press>; 2],
     link: Option<(gpui::Point<Pixels>, String)>,
     hovered: Option<usize>,
     /// The last motion report (tab, cell, button). xterm reports motion only when the
@@ -207,8 +212,8 @@ impl Workspace {
         };
         let mut term = tab.session.grid_lock();
         let mode = *term.mode();
-        // Right-click pastes unless a program reports the mouse. Such programs paste themselves.
-        if e.button == MouseButton::Right && n2n_owns_mouse(tab.exited, mode) {
+        // Right-click always pastes. Claude Code reports the mouse but ignores this button.
+        if e.button == MouseButton::Right {
             drop(term);
             if self.tabs.active != Some(id) || self.text.edit.is_some() {
                 self.activate(id, cx);
@@ -240,10 +245,14 @@ impl Workspace {
                 return;
             }
         }
-        // A press X10 cannot encode is not reported, but it still selects the pane.
+        // A press on the history or one X10 cannot encode is not reported, but it still selects
+        // the pane.
         let mut tracked = true;
+        let offset = term.grid().display_offset();
+        let live = live_cell(p, offset);
         if let Press::Report(code) = press {
-            if let Some(bytes) = mouse_report(mode, p, code, e.modifiers, false) {
+            if let Some(bytes) = live.and_then(|p| mouse_report(mode, p, code, e.modifiers, false))
+            {
                 term.selection = None;
                 tab.session.reply(bytes);
             } else {
@@ -255,7 +264,7 @@ impl Workspace {
                 3 => SelectionType::Lines,
                 _ => SelectionType::Simple,
             };
-            let start = viewport_to_point(term.grid().display_offset(), p);
+            let start = viewport_to_point(offset, p);
             term.selection = Some(Selection::new(ty, start, side));
         }
         drop(term);
@@ -268,7 +277,7 @@ impl Workspace {
             self.pointer.pressed.press(press);
             // Like xterm, count drag motion from the pressed cell.
             self.pointer.pressed.motion = match press {
-                Press::Report(code) => Some((id, p, 32 + code)),
+                Press::Report(code) => live.map(|p| (id, p, 32 + code)),
                 Press::Selection => None,
             };
         }
@@ -326,6 +335,12 @@ impl Workspace {
             return;
         };
         let (p, _) = cell(tab.view.bounds, e.position, term.grid(), &self.metrics);
+        // A drag into the history stays in the first row.
+        let p = match live_cell(p, term.grid().display_offset()) {
+            Some(p) => p,
+            None if pressed.is_some() => Point::new(0, p.column),
+            None => return,
+        };
         if self.pointer.pressed.motion.replace((id, p, button)) == Some((id, p, button)) {
             return;
         }
@@ -378,6 +393,8 @@ impl Workspace {
                 };
                 let term = tab.session.grid_lock();
                 let (p, _) = cell(tab.view.bounds, e.position, term.grid(), &self.metrics);
+                let p =
+                    live_cell(p, term.grid().display_offset()).unwrap_or(Point::new(0, p.column));
                 if let Some(bytes) = mouse_report(*term.mode(), p, code, e.modifiers, true) {
                     tab.session.reply(bytes);
                 }
@@ -449,8 +466,9 @@ impl Workspace {
         // Windows can use u32::MAX as the line count for page scrolling.
         let count = (lines.unsigned_abs() as usize).min(term.screen_lines());
         let (p, _) = cell(tab.view.bounds, e.position, term.grid(), &self.metrics);
+        let live = live_cell(p, term.grid().display_offset());
         drop(term);
-        if !tab.exited && reports_mouse(mode, e.modifiers) {
+        if let Some(p) = live.filter(|_| !tab.exited && reports_mouse(mode, e.modifiers)) {
             let button = if lines > 0 { 64 } else { 65 };
             if let Some(bytes) = mouse_report(mode, p, button, e.modifiers, false) {
                 tab.session.reply(bytes.repeat(count));
@@ -489,10 +507,10 @@ mod tests {
 
     #[test]
     fn simultaneous_presses_release_independently() {
-        use MouseButton::{Left, Right};
-        for order in [[Left, Right], [Right, Left]] {
+        use MouseButton::{Left, Middle};
+        for order in [[Left, Middle], [Middle, Left]] {
             let mut held = Pressed::default();
-            for button in [Left, Right] {
+            for button in [Left, Middle] {
                 held.press(Press::new(button, true).unwrap());
             }
             for button in order {
@@ -559,7 +577,6 @@ mod tests {
         assert!(!reports_mouse(TermMode::MOUSE_REPORT_CLICK, m));
         assert_eq!(Press::new(MouseButton::Left, false), Some(Press::Selection));
         assert_eq!(Press::new(MouseButton::Middle, false), None);
-        assert_eq!(Press::new(MouseButton::Right, false), None);
     }
 
     #[test]
@@ -568,11 +585,7 @@ mod tests {
         let p = Point::new(0, Column(1));
         let report =
             |code, release| mouse_report(mode, p, code, Modifiers::default(), release).unwrap();
-        for (button, n) in [
-            (MouseButton::Left, 0),
-            (MouseButton::Middle, 1),
-            (MouseButton::Right, 2),
-        ] {
+        for (button, n) in [(MouseButton::Left, 0), (MouseButton::Middle, 1)] {
             let press = Press::new(button, true).unwrap();
             assert!(press.matches(button));
             assert_eq!(press.matches(MouseButton::Left), n == 0);

@@ -28,8 +28,11 @@ impl Workspace {
             .on_click(cx.listener(|this, _, win, cx| this.toggle_menu(Menu::Inbox, win, cx)))
     }
 
-    fn mute_button(&self, id: usize, path: &str, cx: &Context<Self>) -> Stateful<Div> {
-        let key = (self.host().name.clone(), path.to_owned());
+    fn mute_button(&self, id: usize, root: &str, cx: &Context<Self>) -> Stateful<Div> {
+        let key = (
+            self.host().name_of(root).to_owned(),
+            crate::root::path(root).to_owned(),
+        );
         let muted = self.settings().muted_dirs.contains(&key);
         let (glyph, hint) = if muted {
             (
@@ -104,7 +107,7 @@ impl Workspace {
                             .text_ellipsis_start()
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .child(tab.directory.clone()),
+                            .child(crate::root::label(&tab.directory)),
                     )
                     .child(self.mute_button(1, &tab.directory, cx)),
             );
@@ -124,26 +127,29 @@ impl Workspace {
             // by tab.id, which is unique within the window.
             let id = n.tab_id;
             let closed = !self.tabs().contains(id);
-            self.task_line(Some(n.agent), n.status, n.name.clone(), n.directory.clone())
-                .id(("notice", n.serial))
-                .when(n.unread, |s| s.bg(ink.rgb(0x182e2c)))
-                .when(closed, |s| {
-                    s.child(
-                        div()
-                            .flex_none()
-                            .text_size(self.settings().ui_px(11.))
-                            .text_color(ink.rgb(QUIET))
-                            .child(tr!("已关闭", "Closed")),
-                    )
-                })
-                .when(!closed || n.unread, |s| {
-                    s.cursor_pointer()
-                        .hover(move |s| s.bg(ink.rgb(HOVER)))
-                        .on_click(
-                            cx.listener(move |this, _, win, cx| this.open_notice(id, win, cx)),
-                        )
-                })
-                .child(self.mute_button(n.serial, &n.directory, cx))
+            self.task_line(
+                Some(n.agent),
+                n.status,
+                n.name.clone(),
+                crate::root::label(&n.directory),
+            )
+            .id(("notice", n.serial))
+            .when(n.unread, |s| s.bg(ink.rgb(0x182e2c)))
+            .when(closed, |s| {
+                s.child(
+                    div()
+                        .flex_none()
+                        .text_size(self.settings().ui_px(11.))
+                        .text_color(ink.rgb(QUIET))
+                        .child(tr!("已关闭", "Closed")),
+                )
+            })
+            .when(!closed || n.unread, |s| {
+                s.cursor_pointer()
+                    .hover(move |s| s.bg(ink.rgb(HOVER)))
+                    .on_click(cx.listener(move |this, _, win, cx| this.open_notice(id, win, cx)))
+            })
+            .child(self.mute_button(n.serial, &n.directory, cx))
         });
         self.task_popup(window, cx, header, list.children(entries))
     }

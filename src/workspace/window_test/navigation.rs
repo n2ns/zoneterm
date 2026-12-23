@@ -134,7 +134,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, cx| {
             assert!(app.sidebar.collapsed.contains(&app.tabs[0].directory));
-            assert!(app.scroll.bounds_for_item(1).is_none());
+            // The folder and the scrollbar.
+            assert_eq!(app.scroll.children_count(), 2);
             assert_eq!(app.tabs.len(), 2);
             assert_eq!(&*app.panes, [2]);
             assert!(app.focus.is_focused(win));
@@ -164,7 +165,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.sidebar.collapsed.is_empty());
-            assert!(app.scroll.bounds_for_item(2).is_some());
+            assert_eq!(app.scroll.children_count(), 4);
         })
         .unwrap();
     t.click(66., 84., cx);

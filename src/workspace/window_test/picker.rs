@@ -100,7 +100,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     let picker_right = handle
         .update(cx, |app, win, _| {
-            f32::from(win.viewport_size().width + app.picker_size(win).width) / 2.
+            f32::from(win.viewport_size().width + app.dialog_size(win).width) / 2.
         })
         .unwrap();
     for show in [true, false] {
@@ -129,34 +129,35 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.gesture(grip, smaller, cx);
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.picker_size(win), preferred);
+            assert_eq!(app.dialog_size(win), preferred);
             assert_eq!(app.settings.picker_size, Some(preferred));
-            assert!(
-                app.overlays
-                    .picker
-                    .as_ref()
-                    .unwrap()
-                    .resize_origin
-                    .is_none()
-            );
+            assert!(app.overlays.resize.is_none());
         })
         .unwrap();
     // A small viewport temporarily constrains the picker without changing its saved size.
     fit_viewport(window, 670., 360., cx).await;
     handle
         .update(cx, |app, win, _| {
-            let clipped = app.picker_size(win);
+            let clipped = app.dialog_size(win);
             assert!(clipped.width < preferred.width && clipped.height < preferred.height);
             assert_eq!(app.settings.picker_size, Some(preferred));
         })
         .unwrap();
     fit_viewport(window, 880., 540., cx).await;
+    // The second click of a double click may meet the folders of the one just entered.
+    recent::click(t, point(px(415.), px(182.)), 2, cx);
+    handle
+        .update(cx, |app, _, _| {
+            let picker = app.overlays.picker.as_ref().unwrap();
+            assert_eq!(picker.path, HOME.as_str());
+        })
+        .unwrap();
     t.click(415., 182., cx);
     handle
         .update(cx, |app, win, _| {
             assert_eq!(app.overlays.picker.as_ref().unwrap().path, first);
             assert_eq!(app.tabs.len(), 1);
-            assert_eq!(app.picker_size(win), preferred);
+            assert_eq!(app.dialog_size(win), preferred);
         })
         .unwrap();
     t.gesture(smaller, grip, cx);

@@ -1,5 +1,5 @@
-//! Where shells run. On Windows a local shell runs in a WSL distribution. On macOS it runs on
-//! this machine. On both, a window can connect to an SSH server instead.
+//! Where shells run. On Windows a local shell runs in a WSL distribution or on Windows itself.
+//! On macOS it runs on this machine. On both, a window can also have terminals on SSH servers.
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -9,7 +9,12 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 mod local;
 mod server;
+#[cfg(all(test, windows))]
+pub(crate) fn remember_mac(host: &str) {
+    server::tests::remember_mac(host);
+}
 pub mod ssh;
+pub mod windows;
 #[cfg(windows)]
 mod wsl;
 
@@ -23,7 +28,7 @@ pub(crate) use server::{helper_path, run_helper, ssh_helper_path};
 #[cfg(windows)]
 pub(crate) use wsl::{check_command_size, list_directory, time_limit};
 #[cfg(windows)]
-pub use wsl::{default_distro as default_host, shell};
+pub use wsl::{default_host, shell};
 
 /// One regular file read from the host, at most the given number of bytes.
 pub enum FileRead {
@@ -46,12 +51,14 @@ pub struct Shell {
     pub args: Vec<String>,
     /// The working directory, when `args` does not choose one.
     pub directory: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
 }
 
 /// A background command on the host. `None` when the host cannot run one. Over SSH there is no
-/// local process to run one, so `run_helper` takes its place.
+/// local process to run one, so `run_helper` takes its place. Windows has none of the tools
+/// that these commands use.
 pub fn command(host: &str, directory: &str) -> Option<Command> {
-    if ssh::alias(host).is_some() {
+    if ssh::alias(host).is_some() || host == windows::NAME {
         return None;
     }
     #[cfg(windows)]
@@ -62,6 +69,9 @@ pub fn command(host: &str, directory: &str) -> Option<Command> {
 
 /// Read the regular file at `path` if it has at most `limit` bytes.
 pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRead {
+    if host == windows::NAME {
+        return windows::read_file(path, limit);
+    }
     #[cfg(target_os = "macos")]
     if ssh::alias(host).is_none() {
         return local::read_file(path, limit);
@@ -74,6 +84,9 @@ pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRea
 pub fn start_directory(host: &str, remembered: Option<&str>) -> Option<String> {
     if ssh::alias(host).is_some() {
         return ssh::start_directory(host, remembered);
+    }
+    if host == windows::NAME {
+        return windows::start_directory(remembered);
     }
     let output = query(
         command(host, "~")?

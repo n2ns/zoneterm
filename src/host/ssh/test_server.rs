@@ -28,12 +28,16 @@ pub(crate) fn new_key() -> PrivateKey {
 #[derive(Clone, Default)]
 pub(crate) struct Policy {
     pub password: bool,
+    /// The server closes a connection that sends nothing for this long.
+    pub patience: Option<Duration>,
     pub interactive: bool,
     pub key: Option<PublicKey>,
     /// The key alone is not enough. The password must follow.
     pub key_and_password: bool,
     /// The interactive login only tells the user something.
     pub notice: bool,
+    /// How much the client may send before the server has read it.
+    pub window: Option<u32>,
     /// Commands run in WSL with this home, or with the user's own when it is empty.
     #[cfg(windows)]
     pub linux: Option<String>,
@@ -76,6 +80,10 @@ impl Server {
     }
 
     pub fn with_key(policy: Policy, key: PrivateKey) -> Self {
+        Self::with_keys(policy, vec![key])
+    }
+
+    pub fn with_keys(policy: Policy, keys: Vec<PrivateKey>) -> Self {
         let mut methods = MethodSet::empty();
         for (method, enabled) in [
             (MethodKind::PublicKey, policy.key.is_some()),
@@ -88,8 +96,10 @@ impl Server {
         }
         let config = Arc::new(server::Config {
             methods,
-            keys: vec![key],
+            keys,
             auth_rejection_time: Duration::from_millis(10),
+            inactivity_timeout: policy.patience,
+            window_size: policy.window.unwrap_or(2 * 1024 * 1024),
             auth_rejection_time_initial: Some(Duration::ZERO),
             ..Default::default()
         });

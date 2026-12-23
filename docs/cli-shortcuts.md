@@ -31,6 +31,7 @@ N2N checks [configured actions](../src/shortcuts.rs) before [terminal key encodi
 | `Ctrl+F` | Find in terminal | Codex and OpenCode cursor right, Pi fullscreen search, Antigravity session grouping |
 | `Ctrl+Tab` | Next terminal | OpenCode session navigation |
 | `Ctrl+1` … `Ctrl+9` | Select workspace | OpenCode numbered tabs |
+| `F8`, `F9` | Next completed AI task, next AI awaiting input | Codex voice and voice mute |
 
 Windows leaves `Ctrl+O` and `Ctrl+P` available to the terminal by default. Use the workspace **+** to browse folders and the title bar search box to find terminals or directories.
 

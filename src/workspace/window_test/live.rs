@@ -131,7 +131,12 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, cx| {
             app.settings.auto_allow.insert("pi".into(), false);
             assert_eq!(app.project_root(), Some(HOME.as_str()));
-            app.launch_at(PROJECTS.clone(), None, Some(Agent::Pi), cx);
+            app.launch_at(
+                PROJECTS.clone(),
+                None,
+                Some(crate::session::Launch::New(Agent::Pi)),
+                cx,
+            );
         })
         .unwrap();
     until(handle, cx, "Pi startup", |app| {
@@ -185,6 +190,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
             let thread = app.tabs[1].thread.clone().unwrap();
             assert!(app.tabs[1].display_name().contains("N2NLIVEOK"));
             let item = app
+                .host
                 .history
                 .entries()
                 .iter()
@@ -337,6 +343,7 @@ exit 2
             assert!(app.tabs.iter().all(|t| t.agent.is_none()));
             // Confirm twice before the PTY worker can report the new identity.
             let directory = app
+                .host
                 .history
                 .entries()
                 .iter()
@@ -439,7 +446,12 @@ async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients)
                 app.close_now(id, cx);
             }
             for &(agent, _) in clients {
-                app.launch_at(app.host.directory.clone(), app.tabs.active, Some(agent), cx);
+                app.launch_at(
+                    app.host.directory.clone(),
+                    app.tabs.active,
+                    Some(crate::session::Launch::New(agent)),
+                    cx,
+                );
             }
             assert_eq!(app.panes.len(), clients.len());
             assert_eq!(app.tabs.len(), clients.len());
