@@ -5,7 +5,7 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
-# n2n-server runs inside WSL and on the Mac. build.rs builds it for the host and N2N embeds it.
+# n2n-server runs inside WSL, on SSH hosts and on the Mac. build.rs builds it for the host and N2N embeds it.
 [workspace]
 members = ["server"]
 
@@ -48,6 +48,7 @@ raw-window-handle = { version = "0.6.2", optional = true }
 
 [build-dependencies]
 embed-resource = "3.0.12"
+flate2 = "1.1.11"
 
 [features]
 # Builds a binary that runs the window test on the main thread, which macOS requires.

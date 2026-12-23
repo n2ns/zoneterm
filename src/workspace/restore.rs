@@ -105,15 +105,21 @@ impl Snapshot {
             tabs: app
                 .tabs
                 .iter()
-                .map(|tab| Terminal {
-                    id: tab.id,
-                    number: tab.number,
-                    directory: tab.directory.clone(),
-                    cwd: tab.cwd.clone(),
-                    name: tab.name.clone(),
-                    theme: tab.theme,
-                    pinned: app.tabs.is_pinned(tab.id),
-                    resume: SavedAi::capture(tab, app.settings.restore_ai),
+                .map(|tab| {
+                    let resume = SavedAi::capture(tab, app.settings.restore_ai);
+                    let lost = tab
+                        .lost_cwd()
+                        .filter(|_| tab.disconnected && resume.is_some());
+                    Terminal {
+                        id: tab.id,
+                        number: tab.number,
+                        directory: tab.directory.clone(),
+                        cwd: lost.unwrap_or(&tab.cwd).to_owned(),
+                        name: tab.name.clone(),
+                        theme: tab.theme,
+                        pinned: app.tabs.is_pinned(tab.id),
+                        resume,
+                    }
                 })
                 .collect(),
             sidebar_width: app.sidebar.width,

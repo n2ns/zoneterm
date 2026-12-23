@@ -1,5 +1,5 @@
 //! Shells on this machine. The only host is the local one.
-use super::{FileRead, Query, Shell};
+use super::{FileRead, Shell};
 use std::io;
 use std::path::PathBuf;
 use std::process::Command;
@@ -22,7 +22,7 @@ fn helper(command: &mut Command) -> &mut Command {
 
 /// Read the regular file at `path` if it has at most `limit` bytes. The file is on this
 /// machine, so no process is needed.
-pub fn read_file(_query: &Query, _host: &str, path: &str, limit: usize) -> FileRead {
+pub fn read_file(path: &str, limit: usize) -> FileRead {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
     // <fcntl.h> on macOS.

@@ -40,7 +40,7 @@ impl Workspace {
                 })?;
             let ssh = host::ssh::alias(&host).is_some();
             if ssh {
-                host::ssh::connect(&host)?;
+                super::ssh::connect(&host)?;
             }
             let recent = settings::recent_dirs(&host);
             let directory = match directory.as_deref() {

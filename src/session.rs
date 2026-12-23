@@ -351,17 +351,18 @@ impl Session {
         policy: &LaunchPolicy,
         overlay: bool,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
-        if host::ssh::alias(host).is_some() {
-            return Self::start_remote(host.to_owned(), directory.to_owned(), size);
-        }
-        let mut shell = monitored(host::shell(host, directory), &[]);
+        let mut args = Vec::new();
         if let Some(launch) = launch {
             if overlay {
-                shell.args.push("--return-to-shell".into());
-                shell.args.push(directory.into());
+                args.extend(["--return-to-shell".into(), directory.to_owned()]);
             }
-            shell.args.extend(launch.arguments(directory)?);
+            args.extend(launch.arguments(directory)?);
         }
+        if host::ssh::alias(host).is_some() {
+            return Self::start_remote(host, directory, size, &args, *policy);
+        }
+        let mut shell = monitored(host::shell(host, directory), &[]);
+        shell.args.extend(args);
         host::check_command_size(shell.program, &shell.args)?;
         Self::start(shell, size, *policy, Some(host.to_owned()))
     }

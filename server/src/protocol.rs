@@ -13,6 +13,10 @@ pub const READ_FILE: u8 = 1;
 /// holds one byte, 1 when the session can be resumed.
 pub const CHECK_SESSION: u8 = 2;
 
+/// Run one of the server's helper commands. Payload: its NUL-separated arguments. The reply
+/// holds its output if it succeeds.
+pub const RUN_HELPER: u8 = 3;
+
 /// The response payload holds the requested data.
 pub const DATA: u8 = 0;
 /// The path names a directory, device, FIFO or another file that is not regular.

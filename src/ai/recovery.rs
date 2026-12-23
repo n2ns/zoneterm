@@ -2,7 +2,8 @@
 use crate::{Agent, SessionId, host};
 
 /// Whether the session's resume records are in place for `cwd`. A hibernation candidate also
-/// needs an idle foreground process owned by its launcher.
+/// needs an idle foreground process owned by its launcher. See
+/// `host::check_session` for errors.
 pub fn check_session(
     host: &str,
     cwd: &str,
@@ -10,9 +11,9 @@ pub fn check_session(
     id: &SessionId,
     query: &host::Query,
     launcher: Option<u32>,
-) -> bool {
+) -> std::io::Result<bool> {
     if !id.valid_for(agent) || !cwd.starts_with('/') {
-        return false;
+        return Ok(false);
     }
     let adapter = agent.adapter();
     // Pass only names. The login shell rechecks this same list after loading profiles.
@@ -38,22 +39,10 @@ mod tests {
         // No host is named, so a check that went ahead would fail on the host instead.
         let query = host::Query::default();
         for launcher in [None, Some(123)] {
-            assert!(!check_session(
-                "",
-                "/home/demo",
-                Agent::Codex,
-                &invalid,
-                &query,
-                launcher
-            ));
-            assert!(!check_session(
-                "",
-                "home/demo",
-                Agent::Codex,
-                &id,
-                &query,
-                launcher
-            ));
+            assert!(
+                !check_session("", "/home/demo", Agent::Codex, &invalid, &query, launcher).unwrap()
+            );
+            assert!(!check_session("", "home/demo", Agent::Codex, &id, &query, launcher).unwrap());
         }
     }
 }

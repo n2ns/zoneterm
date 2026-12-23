@@ -187,15 +187,18 @@ fn a_stuck_server_is_replaced() {
     let server = connect();
     shell(r#"rm "$HOME/.n2n-server/$1/n2n-server""#);
     let start = Instant::now();
-    assert!(!check_session(
-        &Query::default(),
-        HOST,
-        "claude",
-        "00000000-0000-0000-0000-000000000000",
-        "/tmp",
-        &[],
-        None,
-    ));
+    assert!(
+        !check_session(
+            &Query::default(),
+            HOST,
+            "claude",
+            "00000000-0000-0000-0000-000000000000",
+            "/tmp",
+            &[],
+            None,
+        )
+        .is_ok()
+    );
     let elapsed = start.elapsed();
     assert!(
         (Duration::from_secs(5)..Duration::from_secs(8)).contains(&elapsed),
@@ -277,7 +280,7 @@ fn installs_the_server_and_reads_through_it() {
     ));
     assert!(matches!(read("large"), FileRead::TooLarge));
     assert!(matches!(read("missing"), FileRead::Unavailable));
-    connect().child.lock().unwrap().kill().unwrap();
+    connect().peer.lock().unwrap().kill();
     let start = Instant::now();
     while !matches!(read("示例.txt"), FileRead::Data(_)) {
         assert!(
@@ -324,15 +327,18 @@ fn helper_commands_run_the_installed_server() {
 #[ignore = "requires macOS"]
 fn a_check_with_a_launcher_fails_without_the_server() {
     let _fixture = Fixture::new();
-    assert!(!check_session(
-        &Query::default(),
-        HOST,
-        "claude",
-        "00000000-0000-0000-0000-000000000000",
-        "/tmp",
-        &[],
-        Some(1)
-    ));
+    assert!(
+        !check_session(
+            &Query::default(),
+            HOST,
+            "claude",
+            "00000000-0000-0000-0000-000000000000",
+            "/tmp",
+            &[],
+            Some(1)
+        )
+        .unwrap()
+    );
     assert!(slot_of(HOST).lock().unwrap().is_none());
     shell(r#"[ ! -e "$HOME/.n2n-server" ]"#);
 }

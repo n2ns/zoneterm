@@ -14,13 +14,12 @@ pub mod ssh;
 mod wsl;
 
 #[cfg(target_os = "macos")]
-pub use local::{LOCAL, default_host, read_file, shell};
+pub use local::{LOCAL, default_host, shell};
 #[cfg(target_os = "macos")]
 pub(crate) use local::{check_command_size, list_directory, time_limit};
 pub use server::check_session;
-#[cfg(windows)]
-pub use server::read_file;
-pub(crate) use server::{helper_path, start_helper};
+pub use server::start_helper;
+pub(crate) use server::{helper_path, run_helper};
 #[cfg(windows)]
 pub(crate) use wsl::{check_command_size, list_directory, time_limit};
 #[cfg(windows)]
@@ -49,8 +48,8 @@ pub struct Shell {
     pub directory: Option<PathBuf>,
 }
 
-/// A background command on the host. `None` when the host cannot run one, as over SSH, where
-/// N2N only opens terminals.
+/// A background command on the host. `None` when the host cannot run one. Over SSH there is no
+/// local process to run one, so `run_helper` takes its place.
 pub fn command(host: &str, directory: &str) -> Option<Command> {
     if ssh::alias(host).is_some() {
         return None;
@@ -59,6 +58,15 @@ pub fn command(host: &str, directory: &str) -> Option<Command> {
     return wsl::command(host, directory);
     #[cfg(target_os = "macos")]
     return local::command(host, directory);
+}
+
+/// Read the regular file at `path` if it has at most `limit` bytes.
+pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRead {
+    #[cfg(target_os = "macos")]
+    if ssh::alias(host).is_none() {
+        return local::read_file(path, limit);
+    }
+    server::read_file(query, host, path, limit)
 }
 
 /// The absolute path to start in: `remembered` if that directory still exists,

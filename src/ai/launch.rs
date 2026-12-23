@@ -105,7 +105,7 @@ fn zsh_function(name: &str, body: &str) -> String {
     format!("{name}() {{\nemulate -L zsh\n{body}\n}}")
 }
 
-pub(super) fn script(policy: LaunchPolicy) -> String {
+pub(crate) fn script(policy: LaunchPolicy) -> String {
     let mut wrappers = Vec::new();
     let mut zsh = Vec::new();
     for (name, body) in HELPERS {

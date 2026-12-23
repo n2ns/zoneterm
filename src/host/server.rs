@@ -1,5 +1,6 @@
-//! n2n-server on each host: inside each WSL distribution, or on this Mac. N2N embeds the
-//! binary for the host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
+//! n2n-server on each host: inside each WSL distribution, on this Mac, or on an SSH server that
+//! runs x86-64 Linux, which only N2N on Windows supports for now. N2N embeds the binary for the
+//! host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
 //! while requests come. Launch shells run the installed copy for their helper commands, so
 //! they need no tools from the host and keep working when N2N itself is moved. In WSL the
 //! server also reads the distribution's files with Linux calls.
@@ -9,17 +10,16 @@
 #[path = "../../server/src/protocol.rs"]
 mod protocol;
 
-#[cfg(windows)]
-use super::FileRead;
-use super::Query;
+use super::{FileRead, Query, ssh};
 use protocol::*;
 use std::collections::HashMap;
-use std::io::{self, Write};
-use std::process::{Child, ChildStdin, Stdio};
+use std::io::{self, Read, Write};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
+/// Compressed with gzip.
 const BINARY: &[u8] = include_bytes!(env!("N2N_SERVER"));
 const ID: &str = env!("N2N_SERVER_ID");
 
@@ -38,7 +38,7 @@ set -e
 root="$HOME/.n2n-server"
 dir="$root/$1"
 mkdir -p "$dir"
-cat > "$dir/n2n-server.$$"
+gzip -dc > "$dir/n2n-server.$$"
 chmod 755 "$dir/n2n-server.$$"
 mv -f "$dir/n2n-server.$$" "$dir/n2n-server"
 for old in "$root"/*; do
@@ -47,6 +47,11 @@ for old in "$root"/*; do
     rm -rf "$old"
 done
 "#;
+
+// An SSH host can be any system, and only this one runs the binary.
+const CHECK_SYSTEM: &str = r#"[ "$(uname -sm)" = "Linux x86_64" ] || exit 4
+"#;
+const OTHER_SYSTEM: i32 = 4;
 
 /// Whether a process runs the executable at `$1`.
 #[cfg(windows)]
@@ -79,6 +84,81 @@ static SERVERS: LazyLock<Mutex<HashMap<String, Slot>>> = LazyLock::new(Default::
 /// Launch shells run the installed binary themselves.
 const IDLE: Duration = Duration::from_secs(60);
 
+type Input = Box<dyn Write + Send>;
+type Output = Box<dyn Read + Send>;
+
+/// The process that runs n2n-server or installs it.
+enum Peer {
+    Local(Child),
+    Remote(ssh::Process),
+}
+
+impl Peer {
+    /// Run `script` on `host` with `ID` as its first argument.
+    fn spawn(
+        host: &str,
+        query: &Query,
+        deadline: Instant,
+        script: &str,
+    ) -> io::Result<(Self, Input, Output)> {
+        if ssh::alias(host).is_some() {
+            if cfg!(target_os = "macos") {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
+            let script = format!("set -- {ID}\n{CHECK_SYSTEM}{script}");
+            let (process, input, output) = ssh::Process::spawn(query, deadline, host, &script)?;
+            return Ok((Self::Remote(process), Box::new(input), Box::new(output)));
+        }
+        query.check(deadline)?;
+        let mut child = server_command(host)?
+            .args(["/bin/sh", "-c", script, "sh", ID])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let input = child.stdin.take().expect("piped stdin");
+        let output = child.stdout.take().expect("piped stdout");
+        Ok((Self::Local(child), Box::new(input), Box::new(output)))
+    }
+
+    /// The exit status once the process has ended, -1 when it has none.
+    fn try_wait(&mut self) -> io::Result<Option<i32>> {
+        let status = match self {
+            Self::Local(child) => child.try_wait()?.map(|status| status.code()),
+            Self::Remote(process) => process.try_wait(),
+        };
+        Ok(status.map(|code| code.unwrap_or(-1)))
+    }
+
+    /// Wait for the process to end, but not after the query is cancelled or at its deadline.
+    fn wait(&mut self, query: &Query, deadline: Instant) -> io::Result<i32> {
+        loop {
+            query.check(deadline)?;
+            if let Some(code) = self.try_wait()? {
+                return Ok(code);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn kill(&mut self) {
+        match self {
+            Self::Local(child) => drop(child.kill()),
+            Self::Remote(process) => process.kill(),
+        }
+    }
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        // Only release the process here. A server ends at the end of its input, and its
+        // wsl.exe with it.
+        if let Self::Local(child) = self {
+            let _ = child.wait();
+        }
+    }
+}
+
 struct Frame {
     id: u32,
     operation: u8,
@@ -88,7 +168,7 @@ struct Frame {
 
 // Only this thread owns the pipe, so a peer that stops reading cannot
 // block the caller beyond its deadline.
-fn writer(mut input: ChildStdin) -> io::Result<mpsc::Sender<Frame>> {
+fn writer(mut input: Input) -> io::Result<mpsc::Sender<Frame>> {
     let (send, frames) = mpsc::channel::<Frame>();
     std::thread::Builder::new()
         .name("n2n-server writer".into())
@@ -109,7 +189,7 @@ struct Server {
     input: Mutex<Option<mpsc::Sender<Frame>>>,
     pending: Pending,
     next: AtomicU32,
-    child: Mutex<Child>,
+    peer: Mutex<Peer>,
     used: Mutex<Instant>,
 }
 
@@ -128,11 +208,15 @@ impl Server {
             None => {
                 install(host, query, deadline)?;
                 Self::launch(host, query, deadline)?
-                    .ok_or_else(|| io::Error::other("n2n-server missing after install"))?
+                    .ok_or_else(|| unusable(NOT_INSTALLED, "n2n-server missing after install"))?
             }
         };
         let server = Arc::new(server);
         *slot = Some(server.clone());
+        // Over SSH, the terminals keep the connection open anyway.
+        if ssh::alias(host).is_some() {
+            return Ok(server);
+        }
         let (weak, slot) = (Arc::downgrade(&server), slot_of(host));
         std::thread::Builder::new()
             .name("n2n-server idle".into())
@@ -169,15 +253,7 @@ impl Server {
 
     /// The running server, or `None` if this build is not installed.
     fn launch(host: &str, query: &Query, deadline: Instant) -> io::Result<Option<Self>> {
-        query.check(deadline)?;
-        let mut child = server_command(host)?
-            .args(["/bin/sh", "-c", LAUNCH, "sh", ID])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let input = child.stdin.take().expect("piped stdin");
-        let mut output = child.stdout.take().expect("piped stdout");
+        let (mut peer, input, mut output) = Peer::spawn(host, query, deadline, LAUNCH)?;
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let replies = pending.clone();
         let (started, ready) = mpsc::channel();
@@ -203,8 +279,7 @@ impl Server {
                 let input = match writer(input) {
                     Ok(input) => input,
                     Err(error) => {
-                        let _ = child.kill();
-                        let _ = child.wait();
+                        peer.kill();
                         return Err(error);
                     }
                 };
@@ -212,31 +287,25 @@ impl Server {
                     input: Mutex::new(Some(input)),
                     pending,
                     next: AtomicU32::new(1),
-                    child: Mutex::new(child),
+                    peer: Mutex::new(peer),
                     used: Mutex::new(Instant::now()),
                 }))
             }
             Ok(None) => {
                 // A malformed greeting can leave the peer waiting for input.
                 drop(input);
-                loop {
-                    if let Some(status) = child.try_wait()? {
-                        return match status.code() {
-                            Some(NOT_INSTALLED) => Ok(None),
-                            _ => Err(io::Error::other("n2n-server failed to start")),
-                        };
+                match peer.wait(query, deadline) {
+                    Ok(NOT_INSTALLED) => Ok(None),
+                    Ok(OTHER_SYSTEM) => Err(io::ErrorKind::Unsupported.into()),
+                    Ok(code) => Err(unusable(code, "n2n-server failed to start")),
+                    Err(error) => {
+                        peer.kill();
+                        Err(error)
                     }
-                    if let Err(error) = query.check(deadline) {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return Err(error);
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
                 }
             }
             Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                peer.kill();
                 Err(error)
             }
         }
@@ -278,7 +347,7 @@ impl Server {
         if let Err(error) = write {
             // A partial frame makes this stream unusable for all callers.
             self.pending.lock().unwrap().take();
-            let _ = self.child.lock().unwrap().kill();
+            self.peer.lock().unwrap().kill();
             return Err(error);
         }
         drop(input);
@@ -291,7 +360,7 @@ impl Server {
                 // Never interrupt another in-flight request on a shorter timeout.
                 if error.kind() == io::ErrorKind::TimedOut && waiters.is_empty() {
                     pending.take();
-                    let _ = self.child.lock().unwrap().kill();
+                    self.peer.lock().unwrap().kill();
                 }
             }
         }
@@ -302,11 +371,8 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        // A server that is still running exits at the end of its input, and its wsl.exe
-        // with it.
+        // A server that is still running exits at the end of its input. Then `peer` drops.
         self.input.get_mut().unwrap().take();
-        let child = self.child.get_mut().unwrap();
-        let _ = child.wait();
     }
 }
 
@@ -352,7 +418,7 @@ fn slot_of(host: &str) -> Slot {
 
 /// The next value, or `None` once the sender is gone. Fails when the query is cancelled or
 /// misses the deadline.
-fn wait<T>(
+pub(super) fn wait<T>(
     query: &Query,
     deadline: Instant,
     receiver: &mpsc::Receiver<T>,
@@ -367,15 +433,20 @@ fn wait<T>(
     }
 }
 
+/// `NotFound` when the host answered with an exit code but cannot run n2n-server. Without a
+/// code, the connection may be lost.
+fn unusable(code: i32, message: &str) -> io::Error {
+    let kind = match code {
+        -1 => io::ErrorKind::BrokenPipe,
+        _ => io::ErrorKind::NotFound,
+    };
+    io::Error::new(kind, message)
+}
+
 fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
-    query.check(deadline)?;
-    let mut child = server_command(host)?
-        .args(["/bin/sh", "-c", &[RUNNING, INSTALL].concat(), "sh", ID])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let mut input = child.stdin.take().expect("piped stdin");
+    // The script prints nothing.
+    let (mut peer, mut input, _output) =
+        Peer::spawn(host, query, deadline, &[RUNNING, INSTALL].concat())?;
     let (sender, written) = mpsc::channel();
     let result = std::thread::Builder::new()
         .spawn(move || {
@@ -384,22 +455,12 @@ fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
         })
         .and_then(|_| wait(query, deadline, &written))
         .and_then(|written| written.unwrap_or_else(|| Err(io::ErrorKind::BrokenPipe.into())))
-        .and_then(|()| {
-            loop {
-                query.check(deadline)?;
-                if let Some(status) = child.try_wait()? {
-                    return if status.success() {
-                        Ok(())
-                    } else {
-                        Err(io::Error::other("failed to install n2n-server"))
-                    };
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
+        .and_then(|()| match peer.wait(query, deadline)? {
+            0 => Ok(()),
+            code => Err(unusable(code, "failed to install n2n-server")),
         });
     if result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
+        peer.kill();
     }
     result
 }
@@ -411,15 +472,27 @@ pub(crate) fn helper_path() -> String {
 
 /// Install and start the server before a launch shell needs its helper commands. A failure
 /// leaves those commands unavailable, as their callers allow.
-pub(crate) fn start_helper(host: &str) {
-    let _ = Server::get(
-        host,
-        &Query::default(),
-        Instant::now() + Duration::from_secs(30),
-    );
+pub fn start_helper(host: &str) {
+    // The first login copies n2n-server, which takes a while on a slow link.
+    let limit = if ssh::alias(host).is_some() { 120 } else { 30 };
+    let deadline = Instant::now() + Duration::from_secs(limit);
+    let _ = Server::get(host, &Query::default(), deadline);
 }
 
-/// Send one request, starting the server if needed. The reply is due within `timeout`.
+/// Run a helper command of n2n-server on an SSH host. Returns its output, or `None` when it
+/// fails.
+pub(crate) fn run_helper(
+    query: &Query,
+    host: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> io::Result<Option<Vec<u8>>> {
+    let (status, output) = request(query, host, RUN_HELPER, args.join("\0").as_bytes(), timeout)?;
+    Ok((status == DATA).then_some(output))
+}
+
+/// Send one request, starting the server if needed. The reply is due within `timeout`, which
+/// includes the start unless it is longer than a start may take.
 fn request(
     query: &Query,
     host: &str,
@@ -427,18 +500,14 @@ fn request(
     payload: &[u8],
     timeout: Duration,
 ) -> io::Result<Reply> {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let server = Server::get(host, query, deadline)?;
-    server.call(
-        query,
-        deadline.min(Instant::now() + timeout),
-        operation,
-        payload,
-    )
+    const START: Duration = Duration::from_secs(30);
+    let begin = Instant::now();
+    let server = Server::get(host, query, begin + START)?;
+    let deadline = (begin + START.max(timeout)).min(Instant::now() + timeout);
+    server.call(query, deadline, operation, payload)
 }
 
-/// Read the regular file at `path` in the distribution if it has at most `limit` bytes.
-#[cfg(windows)]
+/// Read the regular file at `path` on the host if it has at most `limit` bytes.
 pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRead {
     let mut payload = (limit as u64).to_le_bytes().to_vec();
     payload.extend_from_slice(path.as_bytes());
@@ -453,7 +522,8 @@ pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRea
 /// Whether `client` can resume session `id` in `cwd` on the host, and with a
 /// `launcher`, whether that launcher's foreground process is the idle client. macOS has no
 /// `/proc` to find that process, so there a check with a launcher fails without asking the
-/// server.
+/// server. An error means that the host did not answer, or with `NotFound` or `Unsupported` that
+/// it cannot run n2n-server.
 pub fn check_session(
     query: &Query,
     host: &str,
@@ -462,9 +532,9 @@ pub fn check_session(
     cwd: &str,
     store_env: &[&str],
     launcher: Option<u32>,
-) -> bool {
+) -> io::Result<bool> {
     if cfg!(target_os = "macos") && launcher.is_some() {
-        return false;
+        return Ok(false);
     }
     let store_env = store_env.join(" ");
     let check = SessionCheck {
@@ -475,12 +545,10 @@ pub fn check_session(
         launcher,
     };
     let Some(payload) = check.encode() else {
-        return false;
+        return Ok(false);
     };
-    matches!(
-        request(query, host, CHECK_SESSION, &payload, Duration::from_secs(6)),
-        Ok((DATA, reply)) if reply == [1]
-    )
+    let reply = request(query, host, CHECK_SESSION, &payload, Duration::from_secs(6))?;
+    Ok(reply == (DATA, vec![1]))
 }
 
 #[cfg(test)]

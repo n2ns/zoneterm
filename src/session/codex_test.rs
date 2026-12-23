@@ -127,6 +127,19 @@ fn same_directory_codex_sessions_are_independent() {
 #[test]
 #[ignore = "requires real interactive Codex in a trusted workspace and sends one short prompt"]
 fn codex_reports_status_and_the_session_restores_by_id() {
+    status_and_restore(crate::host::TEST_HOST);
+}
+
+#[test]
+#[cfg(windows)]
+#[ignore = "requires real interactive Codex in a trusted workspace and sends one short prompt"]
+fn codex_reports_status_and_restores_over_ssh() {
+    let _turn = crate::host::ssh::tests::turn();
+    let linux = remote::tests::Linux::start("");
+    status_and_restore(&linux.server.host());
+}
+
+fn status_and_restore(host: &str) {
     let size = WindowSize {
         num_cols: 130,
         num_lines: 36,
@@ -135,15 +148,9 @@ fn codex_reports_status_and_the_session_restores_by_id() {
     };
     let directory = super::claude_test::trusted_directory();
     let launch = |launch| {
-        Session::launch(
-            crate::host::TEST_HOST,
-            &directory,
-            size,
-            Some(launch),
-            &Default::default(),
-        )
-        .unwrap()
-        .0
+        Session::launch(host, &directory, size, Some(launch), &Default::default())
+            .unwrap()
+            .0
     };
     let first = launch(Launch::New(Agent::Codex));
     let thread = id(&first);
@@ -157,14 +164,17 @@ fn codex_reports_status_and_the_session_restores_by_id() {
     assert_eq!(id(&first), thread);
     quit(&first);
     let thread = SessionId::parse(Agent::Codex, &thread).unwrap();
-    assert!(crate::ai::recovery::check_session(
-        crate::host::TEST_HOST,
-        &directory,
-        Agent::Codex,
-        &thread,
-        &crate::host::Query::default(),
-        None,
-    ));
+    assert!(
+        crate::ai::recovery::check_session(
+            host,
+            &directory,
+            Agent::Codex,
+            &thread,
+            &crate::host::Query::default(),
+            None,
+        )
+        .unwrap()
+    );
     let restored = launch(Launch::Restore(Agent::Codex, thread.clone()));
     assert_eq!(id(&restored), thread.as_str());
     quit(&restored);

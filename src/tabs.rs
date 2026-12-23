@@ -123,7 +123,7 @@ impl Tab {
         if update.exited {
             self.view.previews = Default::default();
         }
-        if update.exited
+        if update.exited && !self.disconnected
             || update.command_exited
             || update.thread.is_some()
             || update.unverified

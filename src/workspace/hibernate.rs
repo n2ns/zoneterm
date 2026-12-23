@@ -100,6 +100,7 @@ impl Candidate {
             query,
             Some(self.launcher),
         )
+        .unwrap_or(false)
     }
 }
 

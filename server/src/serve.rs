@@ -7,6 +7,8 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 pub fn main() {
@@ -40,6 +42,31 @@ fn handle(operation: u8, payload: &[u8]) -> (u8, Vec<u8>) {
             Some(check) => (DATA, vec![u8::from(check_session(&check))]),
             None => (UNAVAILABLE, Vec::new()),
         },
+        RUN_HELPER => run_helper(payload),
+        _ => (UNAVAILABLE, Vec::new()),
+    }
+}
+
+/// In a process of its own, which a helper command such as `time-limit` may end.
+fn run_helper(args: &[u8]) -> (u8, Vec<u8>) {
+    let output = std::env::current_exe().and_then(|server| {
+        let mut command = Command::new(server);
+        command
+            .args(args.split(|&byte| byte == 0).map(OsStr::from_bytes))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        // SAFETY: setsid is async-signal-safe. An interactive shell would stop in the
+        // background of a terminal that this server was started from.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            })
+        };
+        command.output()
+    });
+    match output {
+        Ok(output) if output.status.success() => (DATA, output.stdout),
         _ => (UNAVAILABLE, Vec::new()),
     }
 }

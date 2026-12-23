@@ -26,7 +26,7 @@ impl Workspace {
                     .text_size(self.settings().ui_px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink.rgb(TEXT))
-                    .child(if cfg!(windows) {
+                    .child(if cfg!(windows) && self.ssh_alias().is_none() {
                         tr!("打开 WSL 目录", "Open WSL Folder")
                     } else {
                         tr!("打开目录", "Open Folder")

@@ -38,6 +38,13 @@ impl Prompt {
     }
 }
 
+/// Log in and install the helper. Without it terminals open as plain shells.
+pub(super) fn connect(host: &str) -> Result<(), String> {
+    ssh::connect(host)?;
+    n2n_terminal::host::start_helper(host);
+    Ok(())
+}
+
 impl Workspace {
     pub(crate) fn choose_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlays.menu = None;
@@ -199,13 +206,16 @@ impl Workspace {
         self.reconnecting = true;
         self.error = None;
         let host = self.host.name.clone();
-        let login = cx.background_spawn(async move { ssh::connect(&host) });
+        let login = cx.background_spawn(async move { connect(&host) });
         cx.spawn(async move |view, cx| {
             let result = login.await;
             let _ = view.update(cx, |app, cx| {
                 app.reconnecting = false;
                 match result {
-                    Ok(()) => app.replace_disconnected(cx),
+                    Ok(()) => {
+                        app.retry_clients(cx);
+                        app.replace_disconnected(cx);
+                    }
                     Err(message) => app.error = Some(message),
                 }
                 cx.notify();
@@ -218,9 +228,24 @@ impl Workspace {
     fn replace_disconnected(&mut self, cx: &mut Context<Self>) {
         let lost = self.tabs.iter().filter(|tab| tab.disconnected);
         for id in lost.map(|tab| tab.id).collect::<Vec<_>>() {
-            let tab = self.tabs.get(id).unwrap();
-            let size = self.initial_grid(tab.view.bounds.size);
-            let (cwd, policy) = (tab.cwd.clone(), tab.launch_policy);
+            let tab = self.tabs.get_mut(id).unwrap();
+            let (mut cwd, mut policy) = (tab.cwd.clone(), tab.launch_policy);
+            if self.settings.restore_ai
+                && let Some((agent, thread, managed)) = tab.lost_ai()
+            {
+                // As after a restart, the terminal checks and resumes its session when shown.
+                policy.restrict_approval(agent, managed);
+                if let Some(directory) = tab.lost_cwd() {
+                    cwd = directory.to_owned();
+                }
+                tab.reconnect(Session::dormant(), policy, cwd);
+                tab.track_launch(Some(crate::session::Launch::Resume(agent, thread)));
+                tab.idle.sleeping = true;
+                self.pty_changed(id);
+                continue;
+            }
+            let size = tab.view.bounds.size;
+            let size = self.initial_grid(size);
             let (session, rx) = match Session::launch(&self.host.name, &cwd, size, None, &policy) {
                 Ok(session) => session,
                 Err(e) => {
@@ -235,10 +260,11 @@ impl Workspace {
             self.tabs
                 .get_mut(id)
                 .unwrap()
-                .replace_pty(session, policy, cwd);
+                .reconnect(session, policy, cwd);
             self.pty_changed(id);
             self.watch_session(id, rx, cx);
         }
+        self.sync_visible_tabs(cx);
     }
 }
 

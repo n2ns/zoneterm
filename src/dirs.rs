@@ -1,5 +1,6 @@
-use crate::host::{Query, ssh};
+use crate::host::{self, Query, ssh};
 use std::cmp::Ordering;
+use std::time::Duration;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -29,12 +30,21 @@ impl Query {
     }
 }
 
-/// Folders of SSH hosts cannot be listed yet.
-pub fn no_ssh() -> &'static str {
-    tr!(
-        "SSH 窗口暂不支持浏览目录",
-        "Browsing folders is not supported in SSH windows yet."
-    )
+/// The records that `host::list_directory` describes, or `None` when the folder cannot be read.
+fn records(
+    query: &Query,
+    host: &str,
+    directory: &str,
+    include_files: bool,
+) -> std::io::Result<Option<Vec<u8>>> {
+    if ssh::alias(host).is_some() {
+        let files = if include_files { "1" } else { "" };
+        let args = ["list-directory", directory, files];
+        return host::run_helper(query, host, &args, Duration::from_secs(30));
+    }
+    let mut command = host::command(host, "/").ok_or(std::io::ErrorKind::InvalidInput)?;
+    let output = query.run(host::list_directory(&mut command, directory, include_files))?;
+    Ok(output.status.success().then_some(output.stdout))
 }
 
 fn read_level(
@@ -53,33 +63,36 @@ fn read_level(
     }
 
     let directory = format!("{}/", path.trim_end_matches('/'));
-    let mut command = crate::host::command(host, "/").ok_or(if ssh::alias(host).is_some() {
-        no_ssh()
-    } else if cfg!(windows) {
-        tr!("WSL 发行版名称无效", "Invalid WSL distribution name")
-    } else {
-        tr!("主机名称无效", "Invalid host name")
-    })?;
+    let wsl = cfg!(windows) && ssh::alias(host).is_none();
     // Keep the picker query directory-only.
-    crate::host::list_directory(&mut command, &directory, include_files);
-    let output = query
-        .run(&mut command)
-        .map_err(|error| match error.kind() {
-            std::io::ErrorKind::TimedOut if cfg!(windows) => {
-                tr!("读取 WSL 目录超时", "Reading the WSL folder timed out.")
+    let records =
+        records(query, host, &directory, include_files).map_err(|error| match error.kind() {
+            std::io::ErrorKind::InvalidInput if wsl => {
+                tr!("WSL 发行版名称无效", "Invalid WSL distribution name").to_owned()
             }
-            std::io::ErrorKind::TimedOut => tr!("读取目录超时", "Reading the folder timed out."),
-            _ if cfg!(windows) => tr!("无法启动 WSL", "Could not start WSL"),
-            _ => tr!("无法读取目录", "Could not read the folder."),
+            std::io::ErrorKind::InvalidInput => tr!("主机名称无效", "Invalid host name").into(),
+            std::io::ErrorKind::TimedOut if wsl => {
+                tr!("读取 WSL 目录超时", "Reading the WSL folder timed out.").into()
+            }
+            std::io::ErrorKind::TimedOut => {
+                tr!("读取目录超时", "Reading the folder timed out.").into()
+            }
+            std::io::ErrorKind::Unsupported => tr!(
+                "暂不支持浏览此 SSH 主机的目录",
+                "Browsing folders is not supported on this SSH host yet."
+            )
+            .into(),
+            _ if wsl => tr!("无法启动 WSL", "Could not start WSL").into(),
+            _ => tr_fmt!(
+                "无法读取目录 · {error}",
+                "Could not read the folder · {error}"
+            ),
         })?;
-    if !output.status.success() {
-        return Err(tr!(
-            "无法读取目录，请检查目录是否存在及访问权限",
-            "Could not read this folder. Check the path and permissions."
-        )
-        .into());
-    }
-    Ok(parse_entries(&output.stdout))
+    let records = records.ok_or(tr!(
+        "无法读取目录，请检查目录是否存在及访问权限",
+        "Could not read this folder. Check the path and permissions."
+    ))?;
+    Ok(parse_entries(&records))
 }
 
 fn parse_entries(bytes: &[u8]) -> Vec<Entry> {

@@ -1,4 +1,4 @@
-//! WSL detection and installation are window state, independent of saved permissions.
+//! Client detection and installation are window state, independent of saved permissions.
 use super::Workspace;
 use crate::{Agent, cli};
 use gpui::{AppContext, Context};
@@ -27,6 +27,11 @@ impl Clients {
         self.available.is_some()
     }
 
+    /// The last detection failed.
+    pub(super) fn unavailable(&self) -> bool {
+        self.available == Some(false)
+    }
+
     fn state(&self, agent: Agent, detected: bool) -> CliState {
         let install = self.installs[agent as usize];
         if install == Some(CliState::Installing) {
@@ -44,6 +49,24 @@ impl Clients {
 }
 
 impl Workspace {
+    pub(super) fn missing_client(&self, agent: Agent) -> String {
+        if self.ssh_alias().is_some() {
+            tr_fmt!(
+                "当前 SSH 主机未检测到 {}",
+                "{} was not found on this SSH host.",
+                agent.label()
+            )
+        } else if cfg!(windows) {
+            tr_fmt!(
+                "当前 WSL 未检测到 {}",
+                "{} was not found in this WSL distribution.",
+                agent.label()
+            )
+        } else {
+            tr_fmt!("未检测到 {}", "{} was not found.", agent.label())
+        }
+    }
+
     pub(crate) fn recheck_cli(&mut self, agent: Agent, cx: &mut Context<Self>) {
         let slot = &mut self.host.clients.installs[agent as usize];
         if *slot == Some(CliState::NotFound) {
@@ -96,6 +119,14 @@ impl Workspace {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Detect the clients again if that failed on an SSH host whose connection was lost.
+    pub(super) fn retry_clients(&mut self, cx: &mut Context<Self>) {
+        let clients = &self.host.clients;
+        if clients.unavailable() && !clients.checking && self.ssh_alias().is_some() {
+            self.refresh_clients(cx);
+        }
     }
 
     pub(crate) fn install_cli(&mut self, agent: Agent, cx: &mut Context<Self>) {

@@ -5,11 +5,12 @@ use russh::{ChannelMsg, Pty, client};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 mod config;
 mod known_hosts;
 mod login;
+mod process;
 mod question;
 #[cfg(test)]
 pub(crate) mod test_server;
@@ -17,6 +18,7 @@ pub(crate) mod test_server;
 pub(crate) mod tests;
 
 pub use config::hosts;
+pub(super) use process::Process;
 pub use question::{Kind, Question, questions};
 
 const PREFIX: &str = "ssh:";
@@ -44,7 +46,7 @@ type Channel = russh::Channel<client::Msg>;
 #[derive(Default)]
 struct Remote {
     /// A server limits the terminals per connection, 10 by default, so there can be several.
-    connections: Vec<Connection>,
+    connections: Vec<Arc<Connection>>,
     secrets: login::Secrets,
 }
 
@@ -72,7 +74,7 @@ fn valid_alias(alias: &str) -> bool {
 impl Remote {
     async fn login(&mut self, alias: &str) -> Result<(), String> {
         let connection = login::connect(alias, &mut self.secrets).await?;
-        self.connections.push(connection);
+        self.connections.push(connection.into());
         Ok(())
     }
 
@@ -81,23 +83,48 @@ impl Remote {
             .retain(|connection| !connection.is_closed());
     }
 
-    /// Open a channel on a connection that has room for one, or on a new connection.
-    async fn channel(&mut self, alias: &str) -> Result<Channel, String> {
+    /// Open a channel on a connection that has room for one, or with `login` on a new one.
+    async fn channel(&mut self, alias: &str, login: bool) -> Result<Channel, String> {
         self.drop_closed();
+        if self.connections.is_empty() && !login {
+            return Err(login::message(&russh::Error::Disconnect));
+        }
         for connection in &self.connections {
-            match reply(connection.channel_open_session()).await? {
+            match open_channel(connection).await? {
                 Ok(channel) => return Ok(channel),
                 // This connection is full or has just closed.
                 Err(russh::Error::ChannelOpenFailure(_) | russh::Error::SendError) => {}
                 Err(error) => return Err(login::message(&error)),
             }
         }
+        if !login {
+            return Err(tr!(
+                "SSH 服务器的会话数已满",
+                "The SSH server allows no more sessions."
+            )
+            .into());
+        }
         self.login(alias).await?;
         let connection = self.connections.last().expect("a new connection");
-        reply(connection.channel_open_session())
+        open_channel(connection)
             .await?
             .map_err(|error| login::message(&error))
     }
+}
+
+/// Closes a channel that opens only after the wait for it has ended.
+async fn open_channel(
+    connection: &Arc<Connection>,
+) -> Result<Result<Channel, russh::Error>, String> {
+    let connection = connection.clone();
+    let (sender, opened) = oneshot::channel();
+    RUNTIME.spawn(async move {
+        let channel = connection.channel_open_session().await;
+        if let Err(Ok(channel)) = sender.send(channel) {
+            let _ = channel.close().await;
+        }
+    });
+    reply(async { opened.await.expect("the task sends its result") }).await
 }
 
 fn remote(alias: &str) -> Arc<tokio::sync::Mutex<Remote>> {
@@ -135,10 +162,30 @@ fn checked_alias(host: &str) -> Result<&str, String> {
         .ok_or_else(|| tr!("SSH 主机名称无效", "Invalid SSH host name").to_owned())
 }
 
-/// Start a channel and ask it to run `script` with `/bin/sh`.
-async fn start(alias: &str, size: Option<WindowSize>, script: &str) -> Result<Channel, String> {
+/// Start a channel and ask it to run `script` with `/bin/sh`. Without `login`, this uses only
+/// the connections that are open.
+async fn start(
+    alias: &str,
+    size: Option<WindowSize>,
+    script: &str,
+    login: bool,
+) -> Result<Channel, String> {
     let remote = remote(alias);
-    let mut channel = remote.lock().await.channel(alias).await?;
+    let mut channel = remote.lock().await.channel(alias, login).await?;
+    let requested = request(&mut channel, size, script).await;
+    if let Err(message) = requested {
+        // The server may still answer later.
+        RUNTIME.spawn(async move { channel.close().await });
+        return Err(message);
+    }
+    Ok(channel)
+}
+
+async fn request(
+    channel: &mut Channel,
+    size: Option<WindowSize>,
+    script: &str,
+) -> Result<(), String> {
     let requests = async {
         if let Some(size) = size {
             let (cols, rows, width, height) = dimensions(size);
@@ -175,7 +222,7 @@ async fn start(alias: &str, size: Option<WindowSize>, script: &str) -> Result<Ch
             }
         }
     }
-    Ok(channel)
+    Ok(())
 }
 
 fn dimensions(size: WindowSize) -> (u32, u32, u32, u32) {
@@ -184,25 +231,74 @@ fn dimensions(size: WindowSize) -> (u32, u32, u32, u32) {
     (cols, rows, cols * width, rows * height)
 }
 
-/// Quote `script` for whatever login shell receives it. The script must not contain a single
-/// quote or a double backslash, which shells treat differently.
+/// A command that runs `script` with `/bin/sh`, whatever login shell receives it.
 fn sh(script: &str) -> String {
-    debug_assert!(!script.contains('\'') && !script.contains("\\\\"));
-    format!("exec /bin/sh -c '{script}'")
+    format!(
+        "exec /bin/sh -c 'eval \"$(printf \"{}\")\"'",
+        escape(script)
+    )
+}
+
+/// A `printf` format that prints `script`. It holds only characters that mean the same inside
+/// the quotes of every shell and that a terminal passes on unchanged.
+fn escape(script: &str) -> String {
+    use std::fmt::Write;
+    let mut format = String::with_capacity(script.len() * 3 / 2);
+    for byte in script.bytes() {
+        match byte {
+            b'%' => format.push_str("%%"),
+            b'\'' | b'"' | b'\\' | b'$' | b'`' | b'!' => {
+                let _ = write!(format, "\\{byte:03o}");
+            }
+            b' '..=b'~' => format.push(byte.into()),
+            _ => {
+                let _ = write!(format, "\\{byte:03o}");
+            }
+        }
+    }
+    format
+}
+
+/// `text` as one word of a POSIX shell script.
+pub(crate) fn quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// Commands that enter `directory`, or stay in the home directory when that fails.
 fn enter(directory: &str) -> String {
-    use std::fmt::Write;
-    let mut path = String::new();
-    for byte in directory.bytes() {
-        if byte.is_ascii_alphanumeric() || b"/._-".contains(&byte) {
-            path.push(byte.into());
-        } else {
-            let _ = write!(path, "\\{byte:03o}");
-        }
+    format!("cd -- {} 2>/dev/null", quote(directory))
+}
+
+/// Receives the script of a terminal through the terminal itself. A server can refuse a long
+/// command, and every user of the server can read one in the process list. `READY` tells N2N
+/// that the terminal no longer repeats what it is sent. Ctrl+C typed meanwhile must not end
+/// the script.
+const RECEIVE: &str = r#"stty -echo -isig
+printf "\033]7506;ready\007"
+n2n_script=
+while IFS= read -r n2n_line; do
+    if [ "$n2n_line" = end ]; then
+        stty echo isig
+        eval "$(printf "$n2n_script")"
+        exit
+    fi
+    n2n_script=$n2n_script$n2n_line
+done"#;
+const READY: &[u8] = b"\x1b]7506;ready\x07";
+
+fn position(bytes: &[u8], part: &[u8]) -> Option<usize> {
+    bytes.windows(part.len()).position(|window| window == part)
+}
+
+/// `script` as `RECEIVE` reads it, in lines that fit the input buffer of a terminal.
+fn lines(script: &str) -> Vec<u8> {
+    let mut lines = Vec::new();
+    for line in escape(script).as_bytes().chunks(1000) {
+        lines.extend_from_slice(line);
+        lines.push(b'\n');
     }
-    format!("cd -- \"$(printf \"{path}\")\" 2>/dev/null")
+    lines.extend_from_slice(b"end\n");
+    lines
 }
 
 /// The absolute path to start in: `remembered` if that directory still exists, else the
@@ -211,18 +307,18 @@ pub(super) fn start_directory(host: &str, remembered: Option<&str>) -> Option<St
     let alias = checked_alias(host).ok()?;
     let script = format!("{}; pwd", remembered.map_or("cd".into(), enter));
     let output = RUNTIME.block_on(async {
-        let mut channel = start(alias, None, &script).await.ok()?;
+        let mut channel = start(alias, None, &script, true).await.ok()?;
         let mut output = Vec::new();
-        tokio::time::timeout(COMMAND_TIMEOUT, async {
+        let read = tokio::time::timeout(COMMAND_TIMEOUT, async {
             while let Some(message) = channel.wait().await {
                 if let ChannelMsg::Data { data } = message {
                     output.extend_from_slice(&data);
                 }
             }
         })
-        .await
-        .ok()?;
-        Some(output)
+        .await;
+        RUNTIME.spawn(async move { channel.close().await });
+        read.ok().map(|()| output)
     })?;
     // The user's shell configuration may print something first.
     let output = String::from_utf8(output).ok()?;
@@ -270,36 +366,55 @@ impl Reader {
     }
 }
 
-/// Start the user's login shell in `directory`.
+/// Run `script` in a terminal that starts in `directory`.
 pub(crate) fn open(
     host: &str,
     directory: &str,
+    script: &str,
     size: WindowSize,
 ) -> Result<(Input, Reader), String> {
     let alias = checked_alias(host)?;
-    let script = format!("{}; exec \"$SHELL\" -l", enter(directory));
-    let channel = RUNTIME.block_on(start(alias, Some(size), &script))?;
+    let script = lines(&format!("{}\n{script}", enter(directory)));
+    let channel = RUNTIME.block_on(start(alias, Some(size), RECEIVE, true))?;
     let (data, input) = mpsc::unbounded_channel();
     let (size, sizes) = watch::channel(size);
     let (output, reader) = mpsc::channel(OUTPUT_QUEUE);
-    RUNTIME.spawn(run(channel, input, sizes, output));
+    RUNTIME.spawn(run(channel, script, input, sizes, output));
     Ok((Input { data, size }, Reader(reader)))
 }
 
-/// Move the bytes of one terminal. Reading never waits for writing: one channel that is not
-/// read stops every other terminal on the connection.
+/// Send `script` once the terminal is ready for it, then move the bytes of the terminal.
+/// Reading never waits for writing: one channel that is not read stops every other terminal
+/// on the connection.
 async fn run(
     channel: Channel,
+    script: Vec<u8>,
     mut input: mpsc::UnboundedReceiver<Vec<u8>>,
     mut sizes: watch::Receiver<WindowSize>,
     output: mpsc::Sender<Output>,
 ) {
     let (mut read, write) = channel.split();
+    let (ready, sending) = oneshot::channel();
     let reading = async {
         let mut exited = false;
+        // What came before `READY`, such as output of the user's shell configuration.
+        let mut starting = Some((ready, Vec::new()));
         while let Some(message) = read.wait().await {
             match message {
                 ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                    let data = match starting.take() {
+                        None => data,
+                        Some((ready, mut early)) => {
+                            early.extend_from_slice(&data);
+                            let Some(at) = position(&early, READY) else {
+                                starting = Some((ready, early));
+                                continue;
+                            };
+                            let _ = ready.send(());
+                            early.drain(at..at + READY.len());
+                            early.into()
+                        }
+                    };
                     if output.send(Output::Data(data)).await.is_err() {
                         return;
                     }
@@ -310,11 +425,17 @@ async fn run(
                 _ => {}
             }
         }
+        if let Some((_, early)) = starting {
+            let _ = output.send(Output::Data(early.into())).await;
+        }
         if exited {
             let _ = output.send(Output::Exited).await;
         }
     };
     let writing = async {
+        if sending.await.is_err() || write.data_bytes(script).await.is_err() {
+            return std::future::pending().await;
+        }
         while let Some(bytes) = input.recv().await {
             if write.data_bytes(bytes).await.is_err() {
                 break;

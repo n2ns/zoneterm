@@ -34,6 +34,9 @@ pub(crate) struct Policy {
     pub key_and_password: bool,
     /// The interactive login only tells the user something.
     pub notice: bool,
+    /// Commands run in WSL with this home, or with the user's own when it is empty.
+    #[cfg(windows)]
+    pub linux: Option<String>,
 }
 
 impl Policy {
@@ -169,6 +172,72 @@ struct Handler {
     channels: usize,
     size: (u32, u32),
     pasted: usize,
+    /// What terminals have received of their scripts so far.
+    scripts: HashMap<ChannelId, Vec<u8>>,
+    /// The next command gets a terminal.
+    #[cfg(windows)]
+    terminal: bool,
+    /// The input of the commands in WSL.
+    #[cfg(windows)]
+    commands: HashMap<ChannelId, std::sync::mpsc::Sender<Vec<u8>>>,
+}
+
+/// Run `command` in WSL and move its bytes, as an SSH server on Linux would.
+#[cfg(windows)]
+fn run_in_wsl(
+    home: &str,
+    terminal: Option<(u32, u32)>,
+    command: &str,
+    channel: ChannelId,
+    session: &Session,
+) -> std::sync::mpsc::Sender<Vec<u8>> {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+    let mut process = crate::host::command(crate::host::TEST_HOST, "~").unwrap();
+    // Bash reads .bashrc for a command of an SSH server.
+    process.args(["/usr/bin/env", "-u", "SHLVL"]);
+    if !home.is_empty() {
+        process.args(["-C", home, &format!("HOME={home}")]);
+    }
+    process.args(["SSH_CLIENT=127.0.0.1 1 22", "TERM=xterm-256color"]);
+    process.arg("SHELL=/bin/bash");
+    match terminal {
+        Some((cols, rows)) => process
+            .args(["python3", "-c", include_str!("test_pty.py")])
+            .args([&cols.to_string(), &rows.to_string(), command]),
+        None => process.args(["/bin/bash", "-c", command]),
+    };
+    let mut child = process
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .unwrap();
+    let (sender, input) = std::sync::mpsc::channel::<Vec<u8>>();
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::spawn(move || {
+        for bytes in input {
+            if stdin.write_all(&bytes).is_err() {
+                break;
+            }
+        }
+    });
+    let mut stdout = child.stdout.take().unwrap();
+    let handle = session.handle();
+    std::thread::spawn(move || {
+        let mut buffer = vec![0; 1 << 16];
+        while let Ok(length @ 1..) = stdout.read(&mut buffer) {
+            let _ =
+                crate::host::ssh::RUNTIME.block_on(handle.data(channel, buffer[..length].to_vec()));
+        }
+        let code = child.wait().unwrap().code().unwrap_or(255);
+        crate::host::ssh::RUNTIME.block_on(async {
+            let _ = handle.exit_status_request(channel, code as u32).await;
+            let _ = handle.eof(channel).await;
+            let _ = handle.close(channel).await;
+        });
+    });
+    sender
 }
 
 fn verdict(accepted: bool) -> Auth {
@@ -176,6 +245,14 @@ fn verdict(accepted: bool) -> Auth {
         Auth::Accept
     } else {
         Auth::reject()
+    }
+}
+
+impl Handler {
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn end_input(&mut self, channel: ChannelId) {
+        #[cfg(windows)]
+        self.commands.remove(&channel);
     }
 }
 
@@ -253,15 +330,37 @@ impl server::Handler for Handler {
         reply: ChannelOpenHandle,
         _: &mut Session,
     ) -> Result<(), Self::Error> {
-        if self.channels < CHANNELS {
+        #[cfg(windows)]
+        let limit = if self.policy.linux.is_some() {
+            10
+        } else {
+            CHANNELS
+        };
+        #[cfg(not(windows))]
+        let limit = CHANNELS;
+        if self.channels < limit {
             self.channels += 1;
             reply.accept().await;
         }
         Ok(())
     }
 
-    async fn channel_close(&mut self, _: ChannelId, _: &mut Session) -> Result<(), Self::Error> {
+    async fn channel_close(
+        &mut self,
+        channel: ChannelId,
+        _: &mut Session,
+    ) -> Result<(), Self::Error> {
         self.channels -= 1;
+        self.end_input(channel);
+        Ok(())
+    }
+
+    async fn channel_eof(
+        &mut self,
+        channel: ChannelId,
+        _: &mut Session,
+    ) -> Result<(), Self::Error> {
+        self.end_input(channel);
         Ok(())
     }
 
@@ -277,10 +376,15 @@ impl server::Handler for Handler {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         self.size = (cols, rows);
+        #[cfg(windows)]
+        {
+            self.terminal = true;
+        }
         session.channel_success(channel)
     }
 
-    /// `pwd` prints a directory. Anything else is a shell that repeats its input.
+    /// `pwd` prints a directory. Anything else is a shell that receives its script and then
+    /// repeats its input.
     async fn exec_request(
         &mut self,
         channel: ChannelId,
@@ -289,15 +393,26 @@ impl server::Handler for Handler {
     ) -> Result<(), Self::Error> {
         session.channel_success(channel)?;
         let command = String::from_utf8_lossy(command);
-        if command.ends_with("pwd'") {
+        #[cfg(windows)]
+        if let Some(home) = &self.policy.linux {
+            let terminal = std::mem::take(&mut self.terminal).then_some(self.size);
+            let input = run_in_wsl(home, terminal, &command, channel, session);
+            self.commands.insert(channel, input);
+            return Ok(());
+        }
+        if command.contains("; pwd") {
             self.channels -= 1;
             session.data(channel, "Welcome\n/srv/data\n")?;
             session.exit_status_request(channel, 0)?;
             session.eof(channel)?;
             return session.close(channel);
         }
-        let (cols, rows) = self.size;
-        session.data(channel, format!("ready {cols}x{rows}\r\n"))
+        self.scripts.insert(channel, Vec::new());
+        session.data(channel, "banner ")?;
+        // The marker can arrive in parts.
+        let (first, rest) = super::READY.split_at(5);
+        session.data(channel, first.to_vec())?;
+        session.data(channel, rest.to_vec())
     }
 
     async fn window_change_request(
@@ -318,6 +433,20 @@ impl server::Handler for Handler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        #[cfg(windows)]
+        if let Some(input) = self.commands.get(&channel) {
+            let _ = input.send(data.to_vec());
+            return Ok(());
+        }
+        if let Some(script) = self.scripts.get_mut(&channel) {
+            script.extend_from_slice(data);
+            if !script.ends_with(b"\nend\n") {
+                return Ok(());
+            }
+            self.scripts.remove(&channel);
+            let (cols, rows) = self.size;
+            return session.data(channel, format!("ready {cols}x{rows}\r\n"));
+        }
         match data {
             b"exit\r" => {
                 self.channels -= 1;

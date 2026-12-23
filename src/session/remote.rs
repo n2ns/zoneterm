@@ -10,9 +10,11 @@ const MAX_LOCKED_READ: usize = u16::MAX as usize;
 
 impl Session {
     pub(super) fn start_remote(
-        host: String,
-        directory: String,
+        host: &str,
+        directory: &str,
         size: WindowSize,
+        args: &[String],
+        policy: LaunchPolicy,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
         let (session, rx) = Self::pending(size);
         let proxy = session.proxy.clone();
@@ -23,11 +25,13 @@ impl Session {
             osc52: Osc52::OnlyCopy,
             ..Default::default()
         });
-        // The server never learns this key, so it cannot report a trusted AI session.
-        proxy.state.lock().binding = Binding::new(protocol::token()?);
+        let token = protocol::token()?;
+        let script = script(&token, args, policy);
+        proxy.state.lock().binding = Binding::new(token);
+        let (host, directory) = (host.to_owned(), directory.to_owned());
         std::thread::Builder::new()
             .name("SSH reader".into())
-            .spawn(move || match ssh::open(&host, &directory, size) {
+            .spawn(move || match ssh::open(&host, &directory, &script, size) {
                 Ok((input, reader)) => {
                     if proxy.attach(input) {
                         read(&term, &proxy, reader);
@@ -40,6 +44,21 @@ impl Session {
             })?;
         Ok((session, rx))
     }
+}
+
+/// The bridge that `monitored` runs on a local host, with its environment and `args`.
+fn script(token: &str, args: &[String], policy: LaunchPolicy) -> String {
+    let bridge = crate::ai::launch::script(LaunchPolicy {
+        // Only WSL has them.
+        #[cfg(windows)]
+        append_windows_system_path: false,
+        ..policy
+    });
+    let args = args.iter().map(|arg| ssh::quote(arg)).collect::<Vec<_>>();
+    format!(
+        "export N2N_PTY_TOKEN={token}\nset -- {}\n{bridge}",
+        args.join(" ")
+    )
 }
 
 impl Proxy {
@@ -90,7 +109,7 @@ fn read(term: &FairMutex<Term<Proxy>>, proxy: &Proxy, mut reader: Reader) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::host::ssh::test_server::{PASSWORD, Policy, Server};
     use crate::host::ssh::{questions, tests::turn};
@@ -179,6 +198,7 @@ mod tests {
         assert!(!update.disconnected && update.start_error.is_none());
 
         let (session, rx) = launch(&host);
+        wait_for(&session, "ready");
         session.input(b"cut\r".to_vec());
         let update = wait(&session, &rx, |update| update.exited);
         assert!(update.disconnected);
@@ -196,5 +216,244 @@ mod tests {
         drop(questions().recv_blocking().unwrap());
         let update = wait(&session, &rx, |update| update.exited);
         assert!(update.start_error.is_some() && update.disconnected);
+    }
+
+    /// A server whose commands run in WSL. An empty home is the user's own.
+    #[cfg(windows)]
+    pub(in crate::session) struct Linux {
+        pub server: Server,
+        home: String,
+    }
+
+    #[cfg(windows)]
+    fn wsl(script: &str) -> String {
+        let mut command = host::command(host::TEST_HOST, "/").unwrap();
+        let output = command.args(["/bin/sh", "-c", script]).output().unwrap();
+        assert!(output.status.success(), "{script}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    #[cfg(windows)]
+    impl Linux {
+        pub fn start(home: &str) -> Self {
+            let linux = Self::log_in(home, |port| port);
+            host::start_helper(&linux.server.host());
+            linux
+        }
+
+        /// Log in through the port that `route` returns for the server's port.
+        fn log_in(home: &str, route: impl FnOnce(u16) -> u16) -> Self {
+            let server = Server::start(Policy {
+                password: true,
+                linux: Some(home.to_owned()),
+                ..Default::default()
+            });
+            let port = route(server.port());
+            server.configure(&format!("stricthostkeychecking accept-new\nport {port}"));
+            let home = home.to_owned();
+            let linux = Self { server, home };
+            let host = linux.server.host();
+            let login = std::thread::spawn(move || ssh::connect(&host));
+            let question = questions().recv_blocking().unwrap();
+            question.answer(PASSWORD.to_owned().into());
+            assert_eq!(login.join().unwrap(), Ok(()));
+            linux
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for Linux {
+        fn drop(&mut self) {
+            if self.home.starts_with("/tmp/n2n-ssh-test.") {
+                wsl(&format!("rm -rf '{}'", self.home));
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires the Ubuntu_26 WSL distribution with Python"]
+    fn an_ssh_helper_command_can_run_longer_than_other_requests() {
+        let _turn = turn();
+        let home = wsl("mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX");
+        let linux = Linux::start(home.trim());
+        let command = ["time-limit", "60", "/bin/sh", "-c", "sleep 31; echo done"];
+        let (query, timeout) = (host::Query::default(), Duration::from_secs(60));
+        let output = host::run_helper(&query, &linux.server.host(), &command, timeout).unwrap();
+        assert_eq!(output.as_deref(), Some(&b"done\n"[..]));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires the Ubuntu_26 WSL distribution with Python"]
+    fn a_host_that_cannot_run_the_helper_is_not_taken_for_a_lost_connection() {
+        let _turn = turn();
+        // The helper cannot be installed in place of a file.
+        let home =
+            wsl("d=$(mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX) && touch $d/.n2n-server && echo $d");
+        let linux = Linux::start(home.trim());
+        let host = linux.server.host();
+        let id = SessionId::parse(Agent::Claude, "00000000-0000-0000-0000-000000000005").unwrap();
+        let check = || {
+            let query = host::Query::default();
+            crate::ai::recovery::check_session(&host, "/tmp", Agent::Claude, &id, &query, None)
+        };
+        assert_eq!(check().unwrap_err().kind(), io::ErrorKind::NotFound);
+        // Terminals open anyway.
+        let (session, _rx) = launch(&host);
+        wait_for(&session, "$");
+        let offline = Server::start(Policy::default());
+        let query = host::Query::default();
+        let error = crate::ai::recovery::check_session(
+            &offline.host(),
+            "/tmp",
+            Agent::Claude,
+            &id,
+            &query,
+            None,
+        )
+        .unwrap_err();
+        assert_ne!(error.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires the Ubuntu_26 WSL distribution with Python"]
+    fn the_helper_installs_over_a_slow_link() {
+        use std::io::{Read, Write};
+        use std::net::{Shutdown, TcpListener, TcpStream};
+        let _turn = turn();
+        let home = wsl("mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX");
+        // 40 KB/s from N2N to the host.
+        let slow = |target| {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                let (mut near, _) = listener.accept().unwrap();
+                let mut far = TcpStream::connect(("127.0.0.1", target)).unwrap();
+                let (mut back, mut reply) = (near.try_clone().unwrap(), far.try_clone().unwrap());
+                std::thread::spawn(move || io::copy(&mut reply, &mut back));
+                let mut data = [0; 4096];
+                while let Ok(size @ 1..) = near.read(&mut data) {
+                    if far.write_all(&data[..size]).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let _ = far.shutdown(Shutdown::Both);
+            });
+            port
+        };
+        let linux = Linux::log_in(home.trim(), slow);
+        let host = linux.server.host();
+        let begin = Instant::now();
+        host::start_helper(&host);
+        println!("installed after {:?}", begin.elapsed());
+        let id = SessionId::parse(Agent::Claude, "00000000-0000-0000-0000-000000000005").unwrap();
+        let query = host::Query::default();
+        let check =
+            crate::ai::recovery::check_session(&host, "/tmp", Agent::Claude, &id, &query, None);
+        assert!(!check.unwrap());
+        assert!(begin.elapsed() > Duration::from_secs(30));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires the Ubuntu_26 WSL distribution with Python"]
+    fn a_linux_server_lists_reads_and_reports_ai_clients() {
+        use crate::host::{FileRead, Query, read_file};
+        let _turn = turn();
+        let home = wsl(
+            r#"d=$(mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX) && echo 'echo noise' > "$d/.bashrc" && echo "$d""#,
+        );
+        let linux = Linux::start(home.trim());
+        let (host, home) = (linux.server.host(), &linux.home);
+        let id = "00000000-0000-0000-0000-000000000005";
+        // A client that prints its arguments and waits for a line.
+        wsl(&format!(
+            r#"cd {home} && mkdir -p '.local/bin' "it's 目录/sub" && printf 'hello' > "it's 目录/a b" &&
+            printf '%s\n' '#!/bin/bash' 'printf "args:%s\\n" "$*"' 'exec -a claude sleep 60' > .local/bin/claude &&
+            chmod +x .local/bin/claude"#
+        ));
+
+        let directory = format!("{home}/it's 目录");
+        let entries = crate::dirs::entries(&host, &directory).unwrap();
+        let entries: Vec<_> = entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.is_dir))
+            .collect();
+        assert_eq!(entries, [("sub", true), ("a b", false)]);
+        assert_eq!(crate::dirs::list(&host, &directory).unwrap(), ["sub"]);
+        assert!(crate::dirs::list(&host, "/missing").is_err());
+        let read = |path: &str, limit| read_file(&Query::default(), &host, path, limit);
+        let file = format!("{directory}/a b");
+        assert!(matches!(read(&file, 5), FileRead::Data(data) if data == b"hello"));
+        assert!(matches!(read(&file, 4), FileRead::TooLarge));
+        assert!(matches!(read(&directory, 5), FileRead::NotFile));
+        assert!(crate::cli::probe(&host).unwrap().contains(&Agent::Claude));
+
+        // A terminal starts in its directory, follows `cd` and shows no part of its script.
+        let size = WindowSize {
+            num_cols: 100,
+            num_lines: 24,
+            ..SIZE
+        };
+        let launch = |launch| {
+            Session::launch(&host, &directory, size, launch, &LaunchPolicy::default()).unwrap()
+        };
+        let (session, rx) = launch(None);
+        session.input(b"printf '<%s>' \"$PWD\" \"${N2N_PTY_TOKEN-none}\"; cd sub\r".to_vec());
+        wait_for(&session, &format!("<{directory}><none>"));
+        assert!(!screen(&session).contains("n2n_"), "{}", screen(&session));
+        wait(&session, &rx, |update| {
+            update.cwd.as_deref() == Some(&format!("{directory}/sub"))
+        });
+        session.input(b"claude\r".to_vec());
+        wait(&session, &rx, |update| update.agent == Some(Agent::Claude));
+        session.input(b"\x03".to_vec());
+        let update = wait(&session, &rx, |update| update.ended.is_some());
+        assert_eq!(update.ended.unwrap().agent, Agent::Claude);
+        session.input(b"exit\r".to_vec());
+        assert!(!wait(&session, &rx, |update| update.exited).disconnected);
+
+        // Ctrl+C typed during the start does not end the terminal.
+        let (session, _rx) = launch(None);
+        session.input(b"\x03".to_vec());
+        std::thread::sleep(Duration::from_secs(1));
+        session.input(b"echo ali''ve\r".to_vec());
+        wait_for(&session, "alive");
+        drop(session);
+
+        // Only a session with a record in this home can be restored.
+        let thread = SessionId::parse(Agent::Claude, id).unwrap();
+        let valid = |cwd: &str| {
+            let query = Query::default();
+            crate::ai::recovery::check_session(&host, cwd, Agent::Claude, &thread, &query, None)
+                .unwrap()
+        };
+        assert!(!valid(home));
+        let project = home.replace(['/', '.'], "-");
+        wsl(&format!(
+            r#"cd {home} && mkdir -p '.claude/projects/{project}' &&
+            printf '{{"type":"user","sessionId":"{id}","cwd":"{home}"}}\n' > '.claude/projects/{project}/{id}.jsonl'"#
+        ));
+        assert!(valid(home));
+        let restore = Some(Launch::Restore(Agent::Claude, thread.clone()));
+        let (session, rx) =
+            Session::launch(&host, home, size, restore, &LaunchPolicy::default()).unwrap();
+        wait(&session, &rx, |update| update.agent == Some(Agent::Claude));
+        wait_for(&session, id);
+
+        // Closing a terminal ends its programs and removes its private directory.
+        drop(session);
+        let end = Instant::now() + Duration::from_secs(10);
+        let left = format!(
+            "for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ 2>/dev/null | \
+             grep -qx 'HOME={home}' && tr '\\0' ' ' < $p/cmdline && echo; done; true"
+        );
+        while wsl(&left).contains("claude") {
+            assert!(Instant::now() < end, "{}", wsl(&left));
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 }

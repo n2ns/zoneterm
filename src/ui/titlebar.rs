@@ -366,7 +366,6 @@ impl Workspace {
             | Action::Rows
             | Action::Grid => active,
             Action::ToggleSidebar => !self.fullscreen(),
-            Action::Open => self.ssh_alias().is_none(),
             Action::Collapse => self.panes().len() > 1,
             Action::Next => self.project_tab_count() > 1,
             Action::NextCompleted => self.next_completed().is_some(),
@@ -513,7 +512,7 @@ impl Workspace {
                     },
                 ))
                 .child(line(
-                    if cfg!(windows) {
+                    if cfg!(windows) && self.ssh_alias().is_none() {
                         tr!("浏览 WSL 目录", "Browse WSL Folders")
                     } else {
                         tr!("浏览目录", "Browse Folders")

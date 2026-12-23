@@ -136,7 +136,7 @@ fn a_password_is_asked_again_and_reused_within_the_window() {
     // More terminals than one connection allows open another without asking.
     let (terminals, _) = answering(&[], || {
         (0..=CHANNELS)
-            .map(|_| open(&host, "/", SIZE).unwrap())
+            .map(|_| open(&host, "/", "", SIZE).unwrap())
             .collect::<Vec<_>>()
     });
     assert_eq!(terminals.len(), CHANNELS + 1);
@@ -182,7 +182,7 @@ fn key_files_log_in_and_encrypted_ones_ask_for_the_passphrase() {
     // The decrypted key opens further connections.
     let (terminals, _) = answering(&[], || {
         (0..=CHANNELS)
-            .map(|_| open(&host, "/", SIZE).unwrap())
+            .map(|_| open(&host, "/", "", SIZE).unwrap())
             .collect::<Vec<_>>()
     });
     assert_eq!(terminals.len(), CHANNELS + 1);
@@ -313,7 +313,7 @@ fn a_reconnect_never_sends_the_password_to_another_server() {
         server.configure(&format!("{settings}\n{extra}"));
         let (result, _) = answering(answers, || connect(&host));
         result.map(|()| {
-            let (input, mut reader) = open(&host, "/", SIZE).unwrap();
+            let (input, mut reader) = open(&host, "/", "", SIZE).unwrap();
             text(&mut reader, "ready");
             input.send("cut\r".into());
             assert!(matches!(reader.next(None), Some(None)));
@@ -401,7 +401,7 @@ fn a_terminal_carries_input_size_and_exit() {
     let (directory, _) = answering(&[Some(PASSWORD)], || start_directory(&host, Some("/srv")));
     assert_eq!(directory.as_deref(), Some("/srv/data"));
 
-    let (input, mut reader) = open(&host, "/srv", SIZE).unwrap();
+    let (input, mut reader) = open(&host, "/srv", "", SIZE).unwrap();
     text(&mut reader, "ready 80x24\r\n");
     input.send("中文\x03".into());
     assert_eq!(text(&mut reader, "\x03"), "中文\x03");
@@ -416,14 +416,14 @@ fn a_terminal_carries_input_size_and_exit() {
     input.send(format!("{}!", "x".repeat(4 << 20)).into());
     assert_eq!(text(&mut reader, "!"), format!("pasted {}!", (4 << 20) + 1));
     drop(input);
-    let (input, mut reader) = open(&host, "/srv", SIZE).unwrap();
+    let (input, mut reader) = open(&host, "/srv", "", SIZE).unwrap();
     text(&mut reader, "ready");
     input.send("exit\r".into());
     assert!(matches!(reader.next(None), Some(Some(Output::Exited))));
 
     // Closing a terminal frees its place on the connection.
     for _ in 0..CHANNELS * 2 {
-        let (input, mut reader) = open(&host, "/", SIZE).unwrap();
+        let (input, mut reader) = open(&host, "/", "", SIZE).unwrap();
         text(&mut reader, "ready");
         drop(input);
         assert!(matches!(reader.next(None), Some(None)));
@@ -439,16 +439,61 @@ fn a_lost_connection_is_not_an_exit_and_can_be_opened_again() {
     server.configure("stricthostkeychecking accept-new");
     let host = server.host();
     assert_eq!(answering(&[Some(PASSWORD)], || connect(&host)).0, Ok(()));
-    let mut terminals = [(); 2].map(|()| open(&host, "/", SIZE).unwrap());
-    terminals[0].0.send("cut\r".into());
+    let mut terminals = [(); 2].map(|()| open(&host, "/", "", SIZE).unwrap());
     for (_, reader) in &mut terminals {
         text(reader, "ready");
+    }
+    terminals[0].0.send("cut\r".into());
+    for (_, reader) in &mut terminals {
         assert!(matches!(reader.next(None), Some(None)));
     }
     let (result, _) = answering(&[], || connect(&host));
     assert_eq!(result, Ok(()));
-    text(&mut open(&host, "/", SIZE).unwrap().1, "ready");
+    text(&mut open(&host, "/", "", SIZE).unwrap().1, "ready");
     assert_eq!(server.log.lock().unwrap().connections, 2);
+}
+
+/// A background command. It gets no output from this server, only a channel.
+fn background(host: &str) -> std::io::Result<()> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    Process::spawn(&Default::default(), deadline, host, "").map(drop)
+}
+
+#[test]
+fn work_in_the_background_never_asks_the_user() {
+    let _turn = turn();
+    // The second connection needs a code again.
+    let server = Server::start(Policy {
+        interactive: true,
+        ..Default::default()
+    });
+    server.configure("stricthostkeychecking accept-new");
+    let host = server.host();
+    let code = [Some(CODE), Some(PASSWORD)];
+    assert_eq!(answering(&code, || connect(&host)).0, Ok(()));
+    let terminals = [(); CHANNELS].map(|()| open(&host, "/", "", SIZE).unwrap());
+    assert!(answering(&[], || background(&host)).0.is_err());
+    drop(terminals);
+    assert_eq!(server.log.lock().unwrap().connections, 1);
+}
+
+#[test]
+fn a_request_that_timed_out_frees_its_place_on_the_connection() {
+    let _turn = turn();
+    let server = password_server();
+    let relay = Relay::start(server.port());
+    server.configure(&format!(
+        "port {}\nstricthostkeychecking accept-new",
+        relay.port
+    ));
+    let host = server.host();
+    assert_eq!(answering(&[Some(PASSWORD)], || connect(&host)).0, Ok(()));
+    relay.limit.send_replace(0);
+    assert!(background(&host).is_err());
+    relay.limit.send_replace(usize::MAX);
+    std::thread::sleep(Duration::from_millis(500));
+    let _terminals = [(); CHANNELS].map(|()| open(&host, "/", "", SIZE).unwrap());
+    assert_eq!(server.log.lock().unwrap().connections, 1);
 }
 
 #[test]
@@ -478,9 +523,14 @@ fn names_that_ssh_could_misread_are_refused() {
 
 #[test]
 fn directories_are_quoted_for_every_login_shell() {
-    let script = enter("/a b/'\"$(x)\\`中");
     assert_eq!(
-        script,
-        r#"cd -- "$(printf "/a\040b/\047\042\044\050x\051\134\140\344\270\255")" 2>/dev/null"#
+        sh(&enter("/a b/'\"$(x)\\`!%中")),
+        concat!(
+            r#"exec /bin/sh -c 'eval "$(printf "cd -- \047/a b/\047\134\047\047"#,
+            r#"\042\044(x)\134\140\041%%\344\270\255\047 2>/dev/null")"'"#
+        )
     );
+    // A terminal takes lines of up to 4095 bytes.
+    let script = lines(&"中\n".repeat(1000));
+    assert!(script.is_ascii() && script.split(|b| *b == b'\n').all(|line| line.len() <= 1000));
 }

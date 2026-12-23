@@ -2,9 +2,10 @@
 use super::Terminal;
 use crate::{Agent, Session, SessionId, Tab, Workspace, session::Launch};
 use gpui::{AppContext, Context};
-use n2n_terminal::ai::recovery::check_session;
+use n2n_terminal::{ai::recovery::check_session, host::ssh};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
+use std::io::ErrorKind::{NotFound, Unsupported};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,10 +17,12 @@ pub(super) struct SavedAi {
 
 impl SavedAi {
     pub(super) fn capture(tab: &Tab, enabled: bool) -> Option<Self> {
-        if !enabled || tab.exited {
+        if !enabled || tab.exited && !tab.disconnected {
             return None;
         }
-        let (agent, id, managed) = if tab.idle.sleeping {
+        let (agent, id, managed) = if tab.disconnected {
+            tab.lost_ai()?
+        } else if tab.idle.sleeping {
             let (agent, id) = tab
                 .pending_resume()
                 .or_else(|| tab.agent.zip(tab.thread.clone()))?;
@@ -99,18 +102,15 @@ impl Workspace {
             return;
         }
         let requested = self.tabs[index].idle.manual_resume;
-        if !(self.settings.restore_ai || requested) || !self.host.agents.contains(&agent) {
+        // The connection may have been lost before the clients could be detected. The check
+        // tells.
+        let undetected = self.host.clients.unavailable() && self.ssh_alias().is_some();
+        if !(self.settings.restore_ai || requested)
+            || !(undetected || self.host.agents.contains(&agent))
+        {
             self.start_sleeping_tab(index, None, cx);
             if requested {
-                self.error = Some(if cfg!(windows) {
-                    tr_fmt!(
-                        "当前 WSL 未检测到 {}",
-                        "{} was not found in this WSL distribution.",
-                        agent.label()
-                    )
-                } else {
-                    tr_fmt!("未检测到 {}", "{} was not found.", agent.label())
-                });
+                self.error = Some(self.missing_client(agent));
             }
             return;
         }
@@ -122,7 +122,17 @@ impl Workspace {
         let cwd = tab.cwd.clone();
         let host = self.host.name.clone();
         let check = cx.background_spawn(async move {
-            let valid = check_session(&host, &cwd, agent, &thread, &query, None);
+            let check = || check_session(&host, &cwd, agent, &thread, &query, None);
+            let valid = if ssh::alias(&host).is_some() {
+                // A terminal can wake long after the connection was lost.
+                ssh::connect(&host).and_then(|()| match check() {
+                    // Without n2n-server, terminals are plain shells.
+                    Err(error) if matches!(error.kind(), NotFound | Unsupported) => Ok(false),
+                    valid => valid.map_err(|_| unreachable()),
+                })
+            } else {
+                Ok(check().unwrap_or(false))
+            };
             (thread, valid)
         });
         cx.spawn(async move |view, cx| {
@@ -135,6 +145,14 @@ impl Workspace {
                 let Some(index) = app.tabs.index_of(id) else {
                     return;
                 };
+                let valid = match valid {
+                    Ok(valid) => valid,
+                    Err(message) => {
+                        app.lose_session(index, agent, thread, message, cx);
+                        return;
+                    }
+                };
+                app.retry_clients(cx);
                 let already_open = app
                     .tabs
                     .iter()
@@ -148,11 +166,36 @@ impl Workspace {
         })
         .detach();
     }
+
+    /// Keep the session for the next login.
+    fn lose_session(
+        &mut self,
+        index: usize,
+        agent: Agent,
+        thread: SessionId,
+        message: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.tabs[index].lose(agent, thread);
+        // A shell below the client reports itself whether it is lost too.
+        self.return_to_shell(index, cx);
+        self.error = Some(message);
+        cx.notify();
+    }
+}
+
+fn unreachable() -> String {
+    tr!(
+        "SSH 主机没有响应，暂时无法恢复会话",
+        "The SSH host does not respond, so the session cannot be resumed yet."
+    )
+    .into()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::LaunchPolicy;
 
     #[test]
     fn sleeping_and_deferred_tabs_keep_their_ids_without_raising_permissions() {
@@ -169,10 +212,21 @@ mod tests {
         tab.launch_policy.restrict_approval(agent, false);
         tab.launch_policy.restrict_approval(agent, true);
         let saved = SavedAi::capture(&tab, true).unwrap();
-        assert_eq!((saved.agent, saved.id), (agent, id));
+        assert_eq!((saved.agent, &saved.id), (agent, &id));
         assert!(!saved.auto_approve);
         assert!(SavedAi::capture(&tab, false).is_none());
         tab.exited = true;
         assert!(SavedAi::capture(&tab, true).is_none());
+
+        // A session that a lost connection ended is saved without raising permissions.
+        tab.launch_policy = LaunchPolicy {
+            auto_approve: Agent::ALL.map(|_| true),
+            ..Default::default()
+        };
+        tab.lose(agent, saved.id);
+        assert!(SavedAi::capture(&tab, true).unwrap().auto_approve);
+        tab.launch_policy.restrict_approval(agent, false);
+        assert!(!SavedAi::capture(&tab, true).unwrap().auto_approve);
+        assert!(SavedAi::capture(&tab, false).is_none());
     }
 }

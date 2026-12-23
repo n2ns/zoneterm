@@ -43,13 +43,15 @@ Choose **File → Connect to SSH Host** to list the hosts in `~/.ssh/config`, in
 & '.\target\release\n2n-terminal.exe' 'ssh:my-server'
 ```
 
-N2N connects by itself and runs the installed `ssh -G` only to read the configuration for the host. It uses the host name, port, user, identity files, agent, `known_hosts` and `StrictHostKeyChecking` settings. `ProxyJump` and `ProxyCommand` are not supported yet.
+N2N connects by itself and runs the installed `ssh -G` only to read the configuration for the host. It uses the host name, port, user, identity files, agent, `known_hosts`, `StrictHostKeyChecking` and `HashKnownHosts` settings. `ProxyJump` and `ProxyCommand` are not supported yet.
 
 - **First connection.** N2N shows the fingerprint of the server's key. Compare it with the one from the host's administrator before you trust it. N2N then records the key in `known_hosts`. It refuses a server whose recorded key has changed.
 - **Login.** N2N tries the SSH agent and your identity files, then asks for a password or a verification code when the server wants one. It keeps passwords in memory until the window closes and never saves them. Questions that the server asks itself, such as a verification code, come again with every login.
-- **Lost connection.** The last output stays readable. Click **Reconnect** in any disconnected terminal to log in once and start a new shell in each of them. N2N does not run earlier commands again.
+- **Lost connection.** The last output stays readable. Click **Reconnect** in any disconnected terminal to log in once and start a new shell in each of them. When session restore is on, a terminal whose AI client was running resumes the same session instead. N2N does not run earlier commands again.
 
-SSH windows open terminals, panes and workspaces. Browsing folders, file previews, dropped files, and AI client detection, status and session restore work only with local shells for now. N2N also does not follow `cd` over SSH, so new terminals start in the directory where the workspace started.
+On hosts that run x86-64 Linux, SSH windows also browse folders, preview files, follow `cd`, detect and install AI clients, show their status and restore their sessions, as with WSL. For this, N2N copies a helper of about 4 MB to `~/.n2n-server` on the host at the first login. The helper runs as your user and only while N2N is connected. If the host has another system, or the copy fails, terminals open as plain shells without these features. The copy may take two minutes, which needs an upload speed of about 16 KB/s. On a slower link, a terminal with a saved AI session stays disconnected.
+
+The AI settings, including automatic approval, apply to SSH hosts too. Dropped files work only with local shells for now.
 
 ### Keyboard shortcuts
 

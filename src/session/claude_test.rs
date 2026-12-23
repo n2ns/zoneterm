@@ -73,6 +73,19 @@ pub(super) fn trusted_directory() -> String {
 #[test]
 #[ignore = "requires real interactive Claude in a trusted directory and sends one short prompt"]
 fn claude_hooks_report_status_and_the_session_restores_by_id() {
+    status_and_restore(crate::host::TEST_HOST);
+}
+
+#[test]
+#[cfg(windows)]
+#[ignore = "requires real interactive Claude in a trusted directory and sends one short prompt"]
+fn claude_reports_status_and_restores_over_ssh() {
+    let _turn = crate::host::ssh::tests::turn();
+    let linux = remote::tests::Linux::start("");
+    status_and_restore(&linux.server.host());
+}
+
+fn status_and_restore(host: &str) {
     let size = WindowSize {
         num_cols: 130,
         num_lines: 36,
@@ -81,15 +94,9 @@ fn claude_hooks_report_status_and_the_session_restores_by_id() {
     };
     let directory = trusted_directory();
     let launch = |launch| {
-        Session::launch(
-            crate::host::TEST_HOST,
-            &directory,
-            size,
-            Some(launch),
-            &Default::default(),
-        )
-        .unwrap()
-        .0
+        Session::launch(host, &directory, size, Some(launch), &Default::default())
+            .unwrap()
+            .0
     };
     // The SessionStart hook signs the session ID through the per-terminal plugin.
     let first = launch(Launch::New(Agent::Claude));
@@ -102,14 +109,17 @@ fn claude_hooks_report_status_and_the_session_restores_by_id() {
     until(&first, "done", |a| a.current() == Status::Done);
     assert_eq!(signed_id(&first), id);
     exit(&first);
-    assert!(crate::ai::recovery::check_session(
-        crate::host::TEST_HOST,
-        &directory,
-        Agent::Claude,
-        &id,
-        &crate::host::Query::default(),
-        None,
-    ));
+    assert!(
+        crate::ai::recovery::check_session(
+            host,
+            &directory,
+            Agent::Claude,
+            &id,
+            &crate::host::Query::default(),
+            None,
+        )
+        .unwrap()
+    );
     // Restore resumes the exact ID through the guarded wrapper.
     let restored = launch(Launch::Restore(Agent::Claude, id.clone()));
     assert_eq!(signed_id(&restored), id);

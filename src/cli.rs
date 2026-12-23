@@ -1,4 +1,4 @@
-use crate::Agent;
+use crate::{Agent, host};
 use std::time::Duration;
 
 // Keep the user's PATH first. These extra locations apply only to discovery and CLI wrappers.
@@ -22,18 +22,26 @@ printf '\000n2n-probe-done\000'
 
 /// A failed login must never look like a distribution with no CLIs.
 pub fn probe(host: &str) -> Option<Vec<Agent>> {
-    let mut command = crate::host::command(host, "~")?;
     let check = CHECK.replace("@CLIENT_PATH@", CLIENT_PATH);
-    let output = crate::host::query(
-        crate::host::time_limit(&mut command, &["-k", "1", "5"])
-            .args(["/bin/sh", "-c", LOGIN, "n2n-lookup", &check, "n2n-lookup"])
-            .args(Agent::ALL.map(Agent::command)),
-    )?;
+    let mut login = vec!["/bin/sh", "-c", LOGIN, "n2n-lookup", &check, "n2n-lookup"];
+    login.extend(Agent::ALL.map(Agent::command));
+    let output = if host::ssh::alias(host).is_some() {
+        limited(host, "5", &login, Duration::from_secs(30))?
+    } else {
+        let mut command = host::command(host, "~")?;
+        host::query(host::time_limit(&mut command, &["-k", "1", "5"]).args(login))?
+    };
     let marker = b"\0n2n-probe-done\0";
     output
         .windows(marker.len())
         .any(|part| part == marker)
         .then(|| detected(&output))
+}
+
+/// The output of a command on an SSH host, which is stopped there after `seconds`.
+fn limited(host: &str, seconds: &str, command: &[&str], timeout: Duration) -> Option<Vec<u8>> {
+    let args = [&["time-limit", seconds], command].concat();
+    host::run_helper(&host::Query::default(), host, &args, timeout).ok()?
 }
 
 pub fn installed(host: &str) -> Vec<Agent> {
@@ -46,20 +54,11 @@ pub fn install(host: &str, agent: Agent) -> bool {
 }
 
 fn run_installer(host: &str, agent: Agent, script: &str) -> bool {
-    let Some(mut command) = crate::host::command(host, "~") else {
-        return false;
-    };
     let script = script
         .replace("@INSTALL@", agent.installer())
         .replace("\r\n", "\n")
         .replace("@CLIENT_PATH@", CLIENT_PATH);
-    command.args([
-        "/usr/bin/setsid",
-        "--wait",
-        "/usr/bin/timeout",
-        "-k",
-        "10",
-        "600",
+    let install = [
         "/bin/sh",
         "-c",
         r#"exec "${SHELL:-/bin/sh}" -ilc 'exec /bin/bash -c "$@"' n2n-install "$@""#,
@@ -67,10 +66,21 @@ fn run_installer(host: &str, agent: Agent, script: &str) -> bool {
         &script,
         "n2n-installer",
         agent.command(),
-    ]);
-    crate::host::Query::default()
-        .run_for(&mut command, Duration::from_secs(630))
-        .is_ok_and(|out| out.status.success() && out.stdout.ends_with(b"\0n2n-installed\0"))
+    ];
+    let timeout = Duration::from_secs(630);
+    let output = if host::ssh::alias(host).is_some() {
+        limited(host, "600", &install, timeout)
+    } else {
+        host::command(host, "~").and_then(|mut command| {
+            command
+                .args(["/usr/bin/setsid", "--wait"])
+                .args(["/usr/bin/timeout", "-k", "10", "600"])
+                .args(install);
+            let output = host::Query::default().run_for(&mut command, timeout).ok()?;
+            output.status.success().then_some(output.stdout)
+        })
+    };
+    output.is_some_and(|output| output.ends_with(b"\0n2n-installed\0"))
 }
 
 fn detected(stdout: &[u8]) -> Vec<Agent> {

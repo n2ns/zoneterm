@@ -3729,6 +3729,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "embed-resource",
+ "flate2",
  "getrandom 0.4.4",
  "gpui",
  "gpui-base",

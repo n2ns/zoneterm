@@ -61,6 +61,7 @@ fn build_server(target: &str, env: &[(&str, &str)], needs: &str) {
         .arg("--target-dir")
         .arg(&target_dir)
         .envs(env.iter().copied())
+        .env("CARGO_PROFILE_RELEASE_STRIP", "symbols")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTFLAGS")
         .status()
@@ -75,7 +76,15 @@ fn build_server(target: &str, env: &[(&str, &str)], needs: &str) {
     let id = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
     });
-    println!("cargo:rustc-env=N2N_SERVER={}", binary.display());
+    // Compressed, it is less than half as long to send to an SSH host.
+    let compressed = out.join("n2n-server.gz");
+    let mut file = flate2::write::GzEncoder::new(
+        std::fs::File::create(&compressed).unwrap(),
+        flate2::Compression::best(),
+    );
+    std::io::Write::write_all(&mut file, &bytes).unwrap();
+    file.finish().unwrap();
+    println!("cargo:rustc-env=N2N_SERVER={}", compressed.display());
     println!("cargo:rustc-env=N2N_SERVER_ID={id:016x}");
 }
 

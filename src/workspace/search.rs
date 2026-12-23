@@ -163,15 +163,7 @@ impl Workspace {
                 )
             }
             _ if !self.host.agents.contains(&agent) => {
-                self.error = Some(if cfg!(windows) {
-                    tr_fmt!(
-                        "当前 WSL 未检测到 {}",
-                        "{} was not found in this WSL distribution.",
-                        agent.label()
-                    )
-                } else {
-                    tr_fmt!("未检测到 {}", "{} was not found.", agent.label())
-                })
+                self.error = Some(self.missing_client(agent))
             }
             _ => {
                 let root = self

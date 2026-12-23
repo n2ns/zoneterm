@@ -7,7 +7,7 @@ N2N is a native Windows terminal for independent WSL shells, SSH hosts and AI CL
 | Area | Entry points | Constraint |
 | --- | --- | --- |
 | Terminal engine | `src/lib.rs`, `src/session.rs`, `src/host.rs` | Keep the engine independent of GPUI. Isolate Windows process ownership in `src/platform/windows/job.rs`. |
-| SSH hosts | `src/host/ssh.rs`, `src/host/ssh/`, `src/session/remote.rs`, `src/workspace/ssh.rs` | A host named `ssh:<alias>` runs no command through `host::command`. Never bypass a host key check or save a secret. |
+| SSH hosts | `src/host/ssh.rs`, `src/host/ssh/`, `src/session/remote.rs`, `src/workspace/ssh.rs` | A host named `ssh:<alias>` runs no command through `host::command`, but through n2n-server with `host::run_helper`. Work in the background must not log in. Never bypass a host key check or save a secret. |
 | Tabs and panes | `src/tabs.rs`, `src/panes.rs`, `src/order.rs` | Use the tab ID for identity. Display numbers are reusable. Update pane membership, split ratios and zoom through `Panes`. |
 | Window and controls | `src/workspace.rs`, `src/workspace/`, `src/ui/` | Share workspace actions across menus, shortcuts and pointer handlers. Keep view construction in the UI layer. |
 | Rendering | `src/screen.rs`, `src/screen/`, `src/workspace/paint.rs` | Keep PTY dimensions, text metrics and the IME caret in sync. Preserve per-tab frame caching and coalesced updates. |
@@ -20,7 +20,7 @@ N2N is a native Windows terminal for independent WSL shells, SSH hosts and AI CL
 - Keep process startup and blocking I/O off the GPUI thread. Release grid locks before expensive rendering. Closing a terminal must only reap its own processes.
 - Keep AI adapters local to each launch. Never infer a Codex thread from a directory or timestamp. Leave ambiguous IDs unset and clear stale bindings on exit. Manual titles take precedence.
 - Write documentation and code comments in English. Use `tr!` or `tr_fmt!` from `src/i18n.rs` for UI text, Chinese first and English second. System language defaults to English outside Chinese locales.
-- Keep platform code where [docs/macos.md](docs/macos.md#current-platform-ties) lists it. Add Windows API calls, `wsl.exe` commands, `/proc` reads and Bash-only shell code only to those files, or to `host/`, `platform/`, `desktop/`, `integration/` and `server/`. Keep shared logic free of them. `server/` is n2n-server, which runs inside WSL and on macOS. It speaks the frame format in `server/src/protocol.rs`. Its library holds the resume record checks and helper commands. Keep its dependencies to ones that build statically for Linux musl.
+- Keep platform code where [docs/macos.md](docs/macos.md#current-platform-ties) lists it. Add Windows API calls, `wsl.exe` commands, `/proc` reads and Bash-only shell code only to those files, or to `host/`, `platform/`, `desktop/`, `integration/` and `server/`. Keep shared logic free of them. `server/` is n2n-server, which runs inside WSL, on macOS and on SSH hosts with x86-64 Linux. It speaks the frame format in `server/src/protocol.rs`. Its library holds the resume record checks and helper commands. Keep its dependencies to ones that build statically for Linux musl.
 - Define configurable actions in `src/shortcuts.rs` and encode terminal keys in `src/keys.rs`. Keep plain Tab available to the shell. Show shortcut hints only in the top menus, the sidebar layout menu and settings.
 
 ## Project skills
