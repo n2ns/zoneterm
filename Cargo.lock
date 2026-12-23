@@ -3722,7 +3722,7 @@ dependencies = [
 
 [[package]]
 name = "n2n-terminal"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "alacritty_terminal",
  "async-channel",
