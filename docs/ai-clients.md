@@ -1,0 +1,99 @@
+# AI clients
+
+N2N works with Codex, Claude Code, Pi, Antigravity CLI (`agy`) and OpenCode. It shows what each client is doing, names its tab, resumes its session and can approve its requests. Each CLI uses its own login and configuration, which N2N leaves unchanged. For their keyboard shortcuts, see [cli-shortcuts.md](cli-shortcuts.md).
+
+## Support by location
+
+What works depends on the system and the login shell. An SSH host behaves like WSL if it runs Linux, and like macOS if it is a Mac.
+
+| Client | Linux, Bash | Linux, zsh | macOS, zsh | macOS, Bash | Windows |
+| --- | --- | --- | --- | --- | --- |
+| Codex, Claude Code | Full | Full | Full, no hibernation | Full, no hibernation | – |
+| Antigravity | Full | Basic | Basic | Full, no hibernation | – |
+| Pi | Full | Basic | Basic | Status and auto-approval | – |
+| OpenCode | Full | Basic | Basic | Auto-approval and basic status | – |
+
+- **Full**: status events, session ID, restore, automatic approval and hibernation.
+- **Basic**: the icon, the title sent by the client and a status inferred from the terminal. The auto-approval switch has no effect.
+- **–**: the client runs as an ordinary program. Settings shows **Not supported in Windows terminals yet**.
+
+zsh is the default login shell on macOS.
+
+## Launch integration
+
+Launch a client from the menu, or type its command in an interactive Bash or zsh login shell in WSL, on macOS or on an SSH host. N2N places adapter scripts in a private temporary directory for that terminal and removes them when it exits. Your shell startup files and AI configuration stay unchanged. Launches through an absolute path, `command`, another shell, or custom arguments may rely solely on terminal protocols and fallback detection.
+
+OpenCode integration targets [OpenCode CLI V2](https://opencode.ai/docs/cli/) (tested with `@opencode/cli` 2.6.4). For a standard local launch N2N uses `--standalone` and adds its plugin through a process-local CLI configuration overlay. N2N hides OpenCode's shared tab strip unless a tab preference is configured. Existing plugin entries are retained. If the overlay cannot be merged safely, N2N skips the plugin and session tracking is unavailable. Startup recovery checks the exact `ses_` key in the default local database before using `--session`. It excludes child sessions, remote workspaces and archived records.
+
+## Automatic approval
+
+**Settings → AI Agents → Auto-approve** has a separate switch for each CLI. When a CLI is missing, its switch is disabled and shown as off. Select **Install** to run the official installer in WSL, on macOS or on the SSH host. Pi uses the standalone release and OpenCode receives a local binary through its installer. Both archives are checked against the publisher's SHA-256 checksums. N2N checks for the executable again before enabling the switch. The saved preference defaults to on and survives a missing CLI or failed installation. Each terminal retains the policy it started with, including after hibernation. After changing it, start the AI client in a new terminal. Turning a switch off leaves approval decisions to the CLI's own rules. N2N leaves CLI configuration files unchanged. It applies to plain launches and simple resume or continue commands. Other arguments generally run the CLI unchanged. An explicit Claude `--settings` argument also takes precedence over N2N's auto-approval switch.
+
+**Use automatic approval only in trusted directories and sessions.** Codex bypasses approvals and sandboxing. Claude Code and agy skip tool permission prompts. OpenCode uses `--auto` and respects explicit denials. Clients may execute commands, delete files, or access content outside the workspace without asking. Explicit permission modes take precedence. Operating system permissions, account sign-in requirements, and organization policies still apply.
+
+Pi has no universal auto-approval flag. N2N's temporary extension handles confirmation and selection dialogs marked `blockedKind: "permission"`, choosing a recognizable one-time approval, and the official `permission-gate` example. Ordinary questions and unrecognized third-party dialogs still require a manual response.
+
+## Status
+
+Only AI sessions show status dots in the sidebar and on tabs. Gray means idle, green means working, orange means waiting for input, blue means the current turn is complete, and red means the turn failed.
+
+Each terminal processes its own events. N2N uses status events from the client when available. Otherwise, it infers status from the terminal title, bell, keyboard input, and current terminal grid. The OSC 633 command-end marker from shell integration clears the foreground AI state. Detection can vary with CLI versions, launch arguments, and terminal multiplexers.
+
+| CLI | Event source |
+| --- | --- |
+| Codex | [OSC 7501](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/tui/src/terminal_program_status.rs) reports running, blocked, completed, and failed states. N2N checks [thread write locks](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/rollout/src/writer_lock.rs#L45-L83) against the foreground PID and can validate the thread UUID from [OSC 7577](https://github.com/openai/codex/pull/66383). |
+| Claude Code | N2N uses `--plugin-dir` to attach temporary [hooks](https://code.claude.com/docs/en/hooks) for this launch. They report prompt submissions, permission requests, stops, failures, and other events. |
+| Pi | N2N loads a temporary [extension](https://docs.pi.dev/latest/extensions) with `--extension`. It uses `agent_settled` to detect completion and displays the Pi session name when available. For unnamed sessions, it takes up to 48 characters from the first line of the first eligible user message on the current branch. Use `/name` to rename the session. |
+| agy | On a normal launch or when resuming by ID, N2N reads the current session's `conversation_title` from [status line JSON](https://antigravity.google/docs/cli/statusline/). If you have a custom `statusLine`, N2N uses the `title` channel. If you customized both, N2N passes temporary settings through an anonymous pipe for this launch. It forwards the original input to your window title command and preserves the command's output and exit code. The agy configuration file stays unchanged. |
+| OpenCode | A temporary V2 TUI plugin observes the selected session, title, busy state, pending input and outcome. Only signed reports from this terminal can bind a session. The aggregate OSC 7501 status can include other tabs and is ignored. |
+
+### Codex session IDs
+
+On Codex versions that support `--no-daemon`, each terminal runs its own Codex instance when you launch `codex`, `codex resume`, or `codex fork` from the menu or interactive Bash or zsh. These terminals may be absent from the shared service's live list. `command codex` preserves the original launch behavior, which can prevent ID detection.
+
+N2N matches only thread locks held by this terminal's foreground process. On macOS, which cannot list the owners of locks, it matches the lock files that process has open. It never guesses from directory names or timestamps. An existing trusted Codex hook can forward `SessionStart` or `UserPromptSubmit` JSON to `"$N2N_DIR/event" codex` in the same terminal. N2N does not install Codex hooks or trust them automatically. If several threads hold locks and no reliable signal identifies one, N2N leaves the ID blank. It clears the binding when the client exits and never executes commands embedded in resume messages.
+
+## Titles and icons
+
+Manual names take precedence in the sidebar and tabs. If no manual name is set, N2N uses a Pi, agy or OpenCode title that matches the current terminal and session ID. Otherwise, it uses the title sent by the terminal application (OSC 0 or 2). Automatic titles may appear only after the first turn. A short Pi title can include part of your prompt and is saved in the local AI history index. Keep sensitive information out of the first line.
+
+Each sidebar and tab icon follows the foreground application in its own terminal. On a location with n2n-server, each terminal starts a monitor from it that exits with the shell. It checks the foreground process group and the shell's current directory every 350 milliseconds. It checks the program name less often while a recognized AI process group stays the same. Once it detects a directory change, new terminals, right-hand splits, and the directory picker use the new path.
+
+Codex, Claude Code, Pi, Antigravity CLI (`agy`) and OpenCode each have a distinct icon. The shell icon `>_` returns when the application exits or you switch back to the shell. Until the application sends a title, N2N displays its name. Manual names always take precedence. Detection may fail if you run the program indirectly through a multiplexer such as tmux. No shell configuration changes are required.
+
+## Tasks and notifications
+
+**AI Activity** below Explorer groups agents across workspaces. Select a row to focus its terminal. The timer shows how long a client has been running or waiting. Pi and Claude Code can include a short first-line reply preview in a signed completion event. N2N keeps the preview in memory and excludes it from saved layouts, history and notifications. Other clients show their session title. A collapsed workspace shows one dot, prioritizing waiting, failed, running, completed and idle clients in that order.
+
+The title bar shows counts for working, completed and failed turns. Click a count to choose a terminal. The **Needs input** button appears at the right while a client is waiting. Click it to focus the only waiting terminal or choose from a list ordered by wait time. Narrow windows show just the status dot and count. When a signed Claude Code permission request includes an explicit AskUserQuestion prompt, N2N shows the first line of its first question in memory only. Otherwise the list shows the terminal title. The bell at the right end of the status bar opens the latest 100 notifications for this window.
+
+| Action | How |
+| --- | --- |
+| Visit completed AI tasks | Press F8 to cycle through completed turns across workspaces in this window, newest first. Visiting a task does not clear its completion status. |
+| Visit AI tasks awaiting input | Press F9 or use the arrow in **AI Activity** to cycle through clients waiting for input in this window, longest wait first. Failed turns have a separate list. |
+
+System notifications are off by default. Enable **Settings → AI Agents → Windows notifications** (**System notifications** on macOS) for banners when a background AI finishes, waits for approval, or fails. You can mute banners by directory with the bell icons in the notification center. The in-app notification center keeps recording events even when banners are off.
+
+## Sessions
+
+### Resume in the same tab
+
+After a detected AI client exits, use **Resume** or **New chat** in the terminal. Dismissing the prompt keeps the actions in the tab menu as **Resume AI Session** and **New AI Session**. Resume requires a trusted session ID and checks the saved session before launching. If the session is already open, N2N selects that terminal. A new launch uses the original directory and leaves the shell and any unsent input intact. Exiting the client returns to that shell.
+
+### Restore on startup
+
+**Settings → AI Agents → Restore AI sessions on startup** is on by default. N2N saves the client, exact session ID and approval choice with each eligible tab. It checks the CLI's local records in the original directory on that host before resuming Codex, Claude Code, Pi, agy or OpenCode. Visible panes resume first. Hidden tabs wait until you show them. Turning the option off opens plain shells on the next launch.
+
+Missing clients, invalid or duplicate references and unverified records fall back to a shell. If an SSH host cannot be reached, N2N keeps the session for the next login. Custom storage paths may prevent verification. N2N never guesses the most recent conversation in a directory. It does not save chat text in the layout, replay shell commands, submit prompts or restore running processes, unsent drafts or terminal scrollback. A stricter approval choice takes precedence. For a client started manually from the shell, N2N does not add automatic approval on resume.
+
+### AI history
+
+**File → AI History** lists the sessions that N2N has identified in the current location, including closed ones, grouped by project. Search by title, path, CLI, or ID. N2N switches to an existing terminal if possible. Otherwise, it asks the corresponding CLI to resume the session by ID. The `ai-history.json` index stores only the location, workspace root, working directory, title, client, and session ID. Conversation content stays out of the index. Resuming a session depends on the CLI's own saved records and uses the current automatic approval setting.
+
+### Hibernation
+
+**Settings → AI Agents → Hibernate AI** is off by default. When enabled, only hidden AI terminals launched directly by N2N qualify. Each must have received an explicit completion event and remained idle for at least 30 minutes. N2N verifies the local session record, launcher process, foreground application, and child processes through n2n-server. This works in WSL and on Linux SSH hosts, not on a Mac. It keeps the terminal running if it finds unsent input or a tool subprocess, or if verification fails. Select a tab marked with a moon to resume the session. Hibernation discards the original terminal scrollback. Programs started manually from a shell are exempt.
+
+## Hand off text to another client
+
+Select text and choose **Edit → Hand Off Selection to AI** to preview it. Choose and launch the target client, then confirm to place the text in its input field. You press Enter yourself after either a drop or a handoff.

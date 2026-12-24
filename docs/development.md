@@ -1,0 +1,82 @@
+# Development
+
+This document covers building, packaging and testing N2N Terminal. For a Mac, also read [macos.md](macos.md#building-and-testing-on-the-mac). [architecture.md](architecture.md) explains the code.
+
+## Build on Windows
+
+Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1) with the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets (`rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin`), [Zig](https://ziglang.org/) on `PATH` (`winget install zig.zig`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux and for Macs with Apple silicon, with Zig for its bundled SQLite and Rust's own linker, and embeds both in `n2n-terminal.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `n2n-terminal.exe`. Keep them with the executable. See [the ConPTY notes](../vendor/conpty/N2N.md).
+
+```powershell
+cargo build --release --locked
+cargo fmt --check
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+```
+
+A release build also collects the licenses of the Rust packages, the Rust library, musl and the syntax definitions in `licenses` next to the executable.
+
+## Packages
+
+### Windows installer
+
+With the build prerequisites above and Inno Setup 6 installed, run
+`& .\windows\build-installer.ps1` in PowerShell. The script prints the path to
+`target\installer\N2N-Terminal-<version>-x64-Setup.exe` under the default Cargo target directory.
+Run the installer as the intended user. It installs the app and ConPTY helpers in
+`%LOCALAPPDATA%\Programs\N2N Terminal` by default, creates a Start menu shortcut,
+and registers an uninstaller in Windows Settings. WSL and AI clients are installed separately.
+
+### macOS bundle
+
+On a Mac, `sh macos/bundle.sh` builds `target/release/N2N Terminal.app`, and `--debug` builds the debug version. The bundle needs macOS 11 or later. It is signed ad hoc and runs only on the Mac that built it.
+
+## Tests
+
+`cargo test --locked` runs the tests that need no WSL, window or AI client. The others are ignored by default. The [test skill](../.agents/skills/n2n-terminal-test/SKILL.md) describes how to select them, where to run the binaries and how to clean up.
+
+**Do not run all ignored tests at once.** `cargo test --locked -- --ignored` also starts real Claude and Codex sessions that send prompts and use model quota. For terminal and window tests without them, use:
+
+```powershell
+cargo test --locked -- --ignored --test-threads=1 --skip claude_test --skip codex_test
+```
+
+On Windows, the ignored tests need a WSL distribution named `Ubuntu_26`. The window, Claude and Codex tests also need a `~/_projects` directory in it. For the live tests, the clients must already trust it.
+
+### Window test
+
+Run the ordinary window suite with `N2N_TEST_LIVE` unset. On Windows use
+`cargo test --release --locked --bin n2n-terminal wsl_window_switch_and_render -- --ignored --test-threads=1 --nocapture`.
+On macOS use `cargo run --release --locked --features window-test` from the desktop session.
+Each case runs in a fresh process. The parent reports all failures after the last case.
+Set `N2N_WINDOW_CASE` to one of `launch`, `dialogs`, `navigation`, `settings`, `drag`, `alerts`, `projects`,
+`grid`, `focus`, `clipboard`, `glyphs`, `activity`, `pointer` or `exit` to run only that case.
+Unset it to restore full coverage. The ordinary suite uses a private text clipboard
+and controlled foreground processes. It does not exercise native clipboard integration
+or send prompts to AI services. Do not combine `N2N_WINDOW_CASE` with `N2N_TEST_LIVE`.
+
+The window test requires an unlocked desktop and a GPU. It checks terminal isolation, echo, colors, titles, splits, focus, zoom, and exit behavior.
+
+### Live AI tests
+
+Set `N2N_TEST_LIVE` for the window test to use real AI clients. All modes except `file-draft` and `ime` can use model quota.
+
+| Value | What it tests |
+| --- | --- |
+| `1` | Windows only. Sends one short prompt to Pi and loads only the explicitly specified Pi status extension. The test advances the idle timer to check hibernation, session recovery from history, handoff to a Codex draft, and layout restoration. Codex leaves the draft unsent. |
+| `launch-default` | Launching a client as the default terminal type |
+| `resume-tab` | Not on macOS. Resuming a client in the same tab |
+| `file-draft` | Not on macOS. Inserting a file from Explorer into a real Pi draft without submitting it |
+| `four` | One short prompt to each of Codex, Claude, Pi and agy in four panes, independent replies and status, and the times of Ctrl+Tab switching. All four clients must be logged in and trust the test directory. |
+| `restart-save`, `restart-load` | Restoring four clients in a second process |
+| `codex-save`, `codex-load` | The same with two Codex sessions |
+| `opencode-save`, `opencode-load` | The same with two OpenCode sessions |
+| `ime` | Windows only. Microsoft Pinyin in two WSL shells and four AI drafts, without submitting prompts |
+| `ime-stream` | Windows only. Pinyin drafts while all four clients stream output |
+
+The save and load modes run in two processes and need `N2N_TEST_RESTART_DIR`: a directory directly in the temporary directory whose name starts with `n2n-restart-`. It must not exist before the save run. The live modes use a separate N2N configuration directory and create real CLI conversations.
+
+For the `ime` modes, use a dedicated, unlocked desktop with Simplified Chinese Microsoft Pinyin active, and leave the mouse and keyboard idle. They move the pointer and send virtual keys to the foreground window, and expect the standard first candidates for the test words.
+
+### Wrapper tests
+
+After changing the wrappers of agy or Claude, run `python3 tests/agy.py` and `python3 tests/claude.py` in WSL. They use the n2n-server that N2N installed in the distribution, or the one named in `N2N_TEST_HELPER`.

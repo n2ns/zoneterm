@@ -73,7 +73,7 @@ if [ "$n2n_mode" = "--agent" ]; then
     @HELPER@ report 7506 "fg:$2" 2>/dev/null
     if [ "$1" = --restore-agent ]; then
         # WSL may have fallen back to another folder. Recheck the physical cwd,
-        # home and the default session store from saved.py after loading profiles.
+        # home and the default session store after loading profiles.
         (
             [ "$#" -ge 4 ] && [ "$3" -ef . ] || exit 1
             name=$2

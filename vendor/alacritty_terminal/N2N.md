@@ -41,8 +41,8 @@ startup then still exits, and any other has time to signal its jobs. The tests
 `closing_ends_a_shell_that_missed_the_hangup_signal` and
 `closing_busy_tab_reaps_its_shell_and_its_jobs` cover this.
 
-In `grid/storage.rs`, spare rows grow in batches of 128
-without reducing the history limit.
+In `grid/storage.rs`, spare rows grow in batches of 128 on Windows (1,000
+elsewhere, as upstream) without reducing the history limit.
 The alternate screen is allocated at its first use with the current grid
 dimensions, retained across screen switches and released on full reset.
 

@@ -32,6 +32,9 @@ N2N checks [configured actions](../src/shortcuts.rs) before [terminal key encodi
 | `Ctrl+Tab` | Next terminal | OpenCode session navigation |
 | `Ctrl+1` … `Ctrl+9` | Select workspace | OpenCode numbered tabs |
 | `F8`, `F9` | Next completed AI task, next AI awaiting input | Codex voice and voice mute |
+| `F11` | Full screen | None in the tables below |
+| `Shift+Insert` | Paste | None in the tables below |
+| `Shift+PageUp`, `Shift+PageDown` | Scroll the terminal | None in the tables below |
 
 Windows leaves `Ctrl+O` and `Ctrl+P` available to the terminal by default. Use the workspace **+** to browse folders and the title bar search box to find terminals or directories.
 

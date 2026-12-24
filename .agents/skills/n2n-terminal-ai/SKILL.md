@@ -1,13 +1,13 @@
 ---
 name: n2n-terminal-ai
-description: Implement or diagnose N2N Terminal integrations for Codex, Claude Code, Pi and agy. Use for CLI discovery, launch policy, foreground identity, AI status, session titles, handoff and recovery.
+description: Implement or diagnose N2N Terminal integrations for Codex, Claude Code, Pi, agy and OpenCode. Use for CLI discovery, launch policy, foreground identity, AI status, session titles, handoff and recovery.
 ---
 
 # AI CLI integration
 
-Register a client once in `src/ai/adapters/mod.rs`. The macro in `src/ai/registry.rs` generates the client list and static dispatch. Each adapter owns its launch options, status rules and saved-record verifier. Declare its store overrides once in `LaunchSpec.store_env`. Both verification and the login shell use that list. Keep the registry order stable for settings and menus.
+Register a client once in `src/ai/adapters/mod.rs`. The macro in `src/ai/registry.rs` generates the client list and static dispatch. Each adapter owns its launch options, resume arguments and status rules. The saved-record verifiers are in `server/src/session.rs`, and events from client hooks pass through `server/src/event.rs`. Declare its store overrides once in `LaunchSpec.store_env`. Both verification and the login shell use that list. Keep the registry order stable for settings and menus.
 
-Separate a missing launcher from a missing event. Check the WSL login-shell probe in `src/cli.rs` for the former. For the latter, trace `src/ai/launch.rs` and `src/foreground.sh`. Keep the compiled bridge in the child environment and user data in positional arguments. A direct executable path can bypass the interactive Bash wrapper.
+Separate a missing launcher from a missing event. Check the login-shell probe in `src/cli.rs` for the former. For the latter, trace `src/ai/launch.rs` and `src/foreground.sh`. Keep the compiled bridge in the child environment and user data in positional arguments. A direct executable path can bypass the Bash or zsh wrapper. Only adapters with `LaunchSpec::zsh` have a zsh wrapper. [ai-clients.md](../../../docs/ai-clients.md#support-by-location) lists what works on each system.
 
 ## Locate the signal
 
@@ -17,6 +17,7 @@ Separate a missing launcher from a missing event. Check the WSL login-shell prob
 | Claude Code | Check the temporary plugin in `src/ai/adapters/claude/hooks.json` and event forwarding in `server/src/event.rs`. |
 | Pi | Follow the extension in `src/ai/adapters/pi/pi.ts`. Distinguish an explicit session name from the current branch's first eligible user message. |
 | agy | Inspect `src/ai/adapters/agy/agy.sh` for custom status and title commands. When forwarding a user's title command, preserve its input, output and exit status. |
+| OpenCode | Follow the signed plugin in `src/ai/adapters/opencode/tui.ts` and the configuration overlay in `server/src/opencode.rs`. Its aggregate OSC 7501 status can include other tabs and is ignored. |
 
 ## Resolve competing events
 
