@@ -17,11 +17,20 @@ for name do
         printf '\000n2n-cli:%s\000' "$name"
     fi
 done
+printf '\000n2n-shell:%s\000' "${SHELL##*/}"
 printf '\000n2n-probe-done\000'
 "#;
 
+/// What a login shell on the host finds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Probe {
+    pub agents: Vec<Agent>,
+    /// The clients that N2N wraps in this login shell. Only a wrapper adds automatic approval.
+    pub wrapped: Vec<Agent>,
+}
+
 /// A failed login must never look like a distribution with no CLIs.
-pub fn probe(host: &str) -> Option<Vec<Agent>> {
+pub fn probe(host: &str) -> Option<Probe> {
     let check = CHECK.replace("@CLIENT_PATH@", CLIENT_PATH);
     let mut login = vec!["/bin/sh", "-c", LOGIN, "n2n-lookup", &check, "n2n-lookup"];
     login.extend(Agent::ALL.map(Agent::command));
@@ -35,7 +44,10 @@ pub fn probe(host: &str) -> Option<Vec<Agent>> {
     output
         .windows(marker.len())
         .any(|part| part == marker)
-        .then(|| detected(&output))
+        .then(|| Probe {
+            agents: detected(&output),
+            wrapped: wrapped(&output),
+        })
 }
 
 /// The output of a command on an SSH host, which is stopped there after `seconds`.
@@ -45,7 +57,7 @@ fn limited(host: &str, seconds: &str, command: &[&str], timeout: Duration) -> Op
 }
 
 pub fn installed(host: &str) -> Vec<Agent> {
-    probe(host).unwrap_or_default()
+    probe(host).unwrap_or_default().agents
 }
 
 /// Only compiled adapter metadata can reach the installer, never UI or project text.
@@ -82,6 +94,18 @@ fn run_installer(host: &str, agent: Agent, script: &str) -> bool {
         })
     };
     output.is_some_and(|output| output.ends_with(b"\0n2n-installed\0"))
+}
+
+fn wrapped(stdout: &[u8]) -> Vec<Agent> {
+    let in_shell = |shell: &str| {
+        let marker = format!("\0n2n-shell:{shell}\0");
+        stdout.windows(marker.len()).any(|s| s == marker.as_bytes())
+    };
+    let (bash, zsh) = (in_shell("bash"), in_shell("zsh"));
+    Agent::ALL
+        .into_iter()
+        .filter(|agent| bash || zsh && agent.adapter().launch.zsh)
+        .collect()
 }
 
 fn detected(stdout: &[u8]) -> Vec<Agent> {
@@ -154,6 +178,17 @@ codex() {{ command codex "$@"; }}
     }
 
     #[test]
+    fn only_bash_wraps_every_client() {
+        assert_eq!(wrapped(b"\0n2n-shell:bash\0"), Agent::ALL);
+        assert_eq!(
+            wrapped(b"banner\n\0n2n-cli:pi\0\0n2n-shell:zsh\0\0n2n-probe-done\0"),
+            [Agent::Codex, Agent::Claude]
+        );
+        assert!(wrapped(b"\0n2n-shell:fish\0").is_empty());
+        assert!(wrapped(b"n2n-shell:bash").is_empty());
+    }
+
+    #[test]
     fn ignores_invalid_distributions() {
         assert!(installed("--shutdown").is_empty());
         assert!(installed("").is_empty());
@@ -162,6 +197,9 @@ codex() {{ command codex "$@"; }}
     #[test]
     #[cfg(target_os = "macos")]
     fn probes_the_local_login_shell_within_the_time_limit() {
-        assert!(probe(crate::host::TEST_HOST).is_some());
+        let shell = std::env::var("SHELL").unwrap();
+        let expected =
+            wrapped(format!("\0n2n-shell:{}\0", shell.rsplit('/').next().unwrap()).as_bytes());
+        assert_eq!(probe(crate::host::TEST_HOST).unwrap().wrapped, expected);
     }
 }

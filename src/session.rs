@@ -433,11 +433,13 @@ impl Session {
                     #[cfg(windows)]
                     leave_job: policy.is_none(),
                     // WSL sets these on Windows. A local PTY inherits only N2N's own environment,
-                    // which has no TERM when the app starts from the Dock.
+                    // which has no TERM and no locale when the app starts from the Dock.
                     #[cfg(unix)]
                     env: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]
+                        .into_iter()
+                        .chain(crate::platform::locale::shell_lang().map(|lang| ("LANG", lang)))
                         .map(|(key, value)| (key.to_owned(), value.to_owned()))
-                        .into(),
+                        .collect(),
                     #[cfg(windows)]
                     env: shell.env.into_iter().collect(),
                     ..Default::default()
@@ -2340,6 +2342,33 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    // Started from the Dock, N2N has no locale, and the system Bash reads no file that sets one.
+    // Run this test without LANG, LC_ALL and LC_CTYPE to check that.
+    #[test]
+    #[cfg(target_os = "macos")]
+    #[ignore = "starts local shells"]
+    fn local_shells_get_a_utf8_locale() {
+        let size = WindowSize {
+            num_cols: 80,
+            num_lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let shell = monitored(
+            host::shell(host::TEST_HOST, "/"),
+            &[
+                "/bin/bash",
+                "--noprofile",
+                "--norc",
+                "-c",
+                "printf '<%s>' \"$(locale charmap)\"; read -r line",
+            ],
+        );
+        let (session, _rx) =
+            Session::start(move || shell, size, Some(LaunchPolicy::default()), None).unwrap();
+        wait_for(&session, "<UTF-8>");
     }
 
     // A login shell can miss the only HUP while it starts, so closing must also end its input.

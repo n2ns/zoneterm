@@ -1,4 +1,4 @@
-use crate::{Agent, SessionId, Status, Tab, settings};
+use crate::{Agent, SessionId, Status, Tab, session::LaunchPolicy, settings};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -25,6 +25,10 @@ pub(crate) struct Conversation<Id = SessionId> {
     pub root: Option<String>,
     pub directory: String,
     pub title: String,
+    /// Whether N2N started the client with automatic approval. Older entries do not say, so
+    /// they resume without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_approve: bool,
 }
 
 impl Conversation {
@@ -98,6 +102,7 @@ impl History {
                     root: row.root,
                     directory: row.directory,
                     title: row.title,
+                    auto_approve: row.auto_approve,
                 })
             })
             .filter(|item| item.valid() && seen.insert((item.agent.command(), item.id.clone())))
@@ -126,17 +131,39 @@ impl History {
         &self.entries
     }
 
-    pub fn record(&mut self, tab: &Tab) -> bool {
-        let (Some(agent), Some(id)) = (tab.agent, tab.thread.clone()) else {
-            return false;
-        };
+    fn entry(&self, agent: Agent, id: &SessionId) -> Option<&Conversation> {
+        self.entries
+            .iter()
+            .find(|item| item.agent == agent && item.id == *id)
+    }
+
+    /// Resume a listed session with no more permissions than it had.
+    pub(crate) fn restrict(&self, policy: &mut LaunchPolicy, agent: Agent, id: &SessionId) {
+        let allowed = self.entry(agent, id).is_some_and(|item| item.auto_approve);
+        policy.restrict_approval(agent, allowed);
+    }
+
+    fn conversation(&self, tab: &Tab) -> Option<Conversation> {
+        let (agent, id) = (tab.agent?, tab.thread.clone()?);
         let root = crate::root::path(&tab.directory);
-        let item = Conversation {
+        // While the terminal cannot tell, or is already in another session, keep what is known.
+        let auto_approve = match tab.resume_choice() {
+            Some((a, i, auto_approve)) if a == agent && i == id => auto_approve,
+            _ => self.entry(agent, &id).is_some_and(|item| item.auto_approve),
+        };
+        Some(Conversation {
             agent,
             id,
             root: (root != tab.cwd).then(|| root.to_owned()),
             directory: tab.cwd.clone(),
             title: tab.display_name(),
+            auto_approve,
+        })
+    }
+
+    pub fn record(&mut self, tab: &Tab) -> bool {
+        let Some(item) = self.conversation(tab) else {
+            return false;
         };
         if tab.exited || !update(&mut self.entries, &item, tab.status != Status::Idle) {
             return false;
@@ -310,7 +337,70 @@ mod tests {
             root: None,
             directory: "/home/demo".into(),
             title: "重构字体设置".into(),
+            auto_approve: false,
         }
+    }
+
+    #[test]
+    fn a_listed_session_resumes_with_no_more_permissions_than_it_had() {
+        let agent = Agent::Codex;
+        let id = codex_id(1);
+        let approves = |history: &History| {
+            let mut policy = LaunchPolicy::default();
+            history.restrict(&mut policy, agent, &id);
+            assert!(policy.auto_approves(Agent::Claude));
+            policy.auto_approves(agent)
+        };
+        let mut history = History::default();
+        assert!(!approves(&history));
+        // An entry of an older version does not say how the client was started.
+        let mut row = serde_json::to_value(conversation()).unwrap();
+        assert!(row.get("auto_approve").is_none());
+        history.entries = vec![serde_json::from_value(row.clone()).unwrap()];
+        assert!(!approves(&history));
+        row["auto_approve"] = true.into();
+        let mut file: Snapshot =
+            serde_json::from_value(serde_json::json!({ "One": [row] })).unwrap();
+        history.entries = History::for_host(&mut file, "One");
+        assert!(approves(&history));
+        // A setting that is off stays off.
+        let mut off = LaunchPolicy::default();
+        off.restrict_approval(agent, false);
+        history.restrict(&mut off, agent, &id);
+        assert!(!off.auto_approves(agent));
+    }
+
+    #[test]
+    fn history_records_how_the_client_was_started() {
+        use crate::{Session, session::Launch};
+        let agent = Agent::Codex;
+        let mut history = History::default();
+        let mut tab = Tab::new(1, 1, "/work".into(), Session::dormant(), Default::default());
+        tab.agent = Some(agent);
+        tab.thread = Some(codex_id(1));
+        // Nothing confirms that N2N started this client.
+        assert!(!history.conversation(&tab).unwrap().auto_approve);
+        // The state between two clients does not change what is known.
+        history.entries = vec![Conversation {
+            auto_approve: true,
+            ..conversation()
+        }];
+        assert!(history.conversation(&tab).unwrap().auto_approve);
+        history.entries.clear();
+        // A hibernated terminal keeps the choice it was launched with.
+        tab.track_launch(Some(Launch::Resume(agent, codex_id(1))));
+        tab.idle.sleeping = true;
+        assert!(history.conversation(&tab).unwrap().auto_approve);
+        // The client can switch to another session before the tab shows it.
+        history.entries = vec![Conversation {
+            auto_approve: true,
+            ..conversation()
+        }];
+        tab.track_launch(Some(Launch::Resume(agent, codex_id(2))));
+        assert!(history.conversation(&tab).unwrap().auto_approve);
+        tab.track_launch(Some(Launch::Resume(agent, codex_id(1))));
+        tab.launch_policy.restrict_approval(agent, false);
+        assert!(!history.conversation(&tab).unwrap().auto_approve);
     }
 
     #[test]

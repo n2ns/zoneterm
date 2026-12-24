@@ -219,9 +219,16 @@ impl Workspace {
     fn cli_option(&self, agent: Agent, cx: &Context<Self>) -> Div {
         let ink = self.ink();
         let state = self.cli_state(agent);
-        let installed = state == CliState::Installed;
+        let enabled = self.can_auto_approve(agent);
         let (notice, action) = match state {
-            CliState::Installed => (None, None),
+            CliState::Installed if enabled => (None, None),
+            CliState::Installed => (
+                Some(tr!(
+                    "当前登录 shell 中不支持",
+                    "Not supported in this login shell yet"
+                )),
+                None,
+            ),
             CliState::Unsupported => (
                 Some(tr!(
                     "Windows 终端暂不支持",
@@ -301,10 +308,10 @@ impl Workspace {
             .child(
                 self.toggle(
                     agent.command(),
-                    installed && self.settings().auto_allow(agent),
+                    enabled && self.settings().auto_allow(agent),
                 )
-                .when(!installed, |s| s.cursor_default().opacity(0.45))
-                .when(installed, |s| {
+                .when(!enabled, |s| s.cursor_default().opacity(0.45))
+                .when(enabled, |s| {
                     s.on_click(cx.listener(move |app, _, _, cx| {
                         app.toggle_auto_allow(agent, cx);
                     }))

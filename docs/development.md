@@ -28,7 +28,7 @@ and registers an uninstaller in Windows Settings. WSL and AI clients are install
 
 ### macOS bundle
 
-On a Mac, `sh macos/bundle.sh` builds `target/release/N2N Terminal.app`, and `--debug` builds the debug version. The bundle needs macOS 11 or later. It is signed ad hoc and runs only on the Mac that built it.
+On a Mac, `sh macos/bundle.sh` builds `target/release/N2N Terminal.app`, and `--debug` builds the debug version. With a custom Cargo target directory, the bundle is created there. It needs macOS 11 or later. It is signed ad hoc and runs only on the Mac that built it.
 
 ## Tests
 

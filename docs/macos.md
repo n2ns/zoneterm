@@ -17,11 +17,10 @@ N2N runs on macOS 11 or later with local shells and SSH hosts. Development and t
 - **Full screen.** The title bar and sidebar stay, because the system slides its menu bar over the top edge.
 - **Text.** GPUI draws text on macOS only with the `font-kit` feature of `gpui_platform`, which `Cargo.toml` enables.
 - **System tools.** macOS ships Bash 3.2. N2N uses Perl only to install AI clients (`src/cli/install.sh`), for the lock and through `shasum`, and no Python.
-- **Terminal type.** An app started from the Dock has no `TERM`. Local shells get `TERM=xterm-256color` and `COLORTERM=truecolor` (tested).
+- **Environment.** An app started from the Dock has no `TERM` and no `LANG`. Local shells get `TERM=xterm-256color` and `COLORTERM=truecolor` (tested). Without `LANG`, `LC_ALL` and `LC_CTYPE` in the environment of N2N, they also get `LANG=C.UTF-8`, or `en_US.UTF-8` on systems that lack it (`src/platform/macos/locale.rs`). `/etc/zprofile` sets the same value for zsh, but the system Bash would otherwise use US-ASCII and break non-ASCII input (tested).
 
 ## Known limits
 
-- **Locale.** An app started from Finder or the Dock has no `LANG`. N2N does not set one. A zsh login shell still gets `LANG=C.UTF-8` from the system `/etc/zprofile`, so Chinese input works in the default shell (tested). The system Bash 3.2 sets no locale, so a user whose login shell is Bash gets US-ASCII and broken non-ASCII input (tested). The session tests start `/bin/sh` without a profile and set `LANG` themselves.
 - **Process cleanup.** Closing a terminal sends SIGHUP to its shell, which passes it to its jobs. One second later the PTY closes, which ends a shell that missed the signal. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.
 - **Shared settings.** Changes in one window reach other open windows only after they restart.
 - **Hibernation.** AI tabs are not hibernated, on the local Mac or on a Mac reached over SSH.

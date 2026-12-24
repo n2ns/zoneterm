@@ -14,7 +14,7 @@ What works depends on the system and the login shell. An SSH host behaves like W
 | OpenCode | Full | Basic | Basic | Auto-approval and basic status | – |
 
 - **Full**: status events, session ID, restore, automatic approval and hibernation.
-- **Basic**: the icon, the title sent by the client and a status inferred from the terminal. The auto-approval switch has no effect.
+- **Basic**: the icon, the title sent by the client and a status inferred from the terminal. The auto-approval switch is off and disabled, and Settings shows **Not supported in this login shell yet**.
 - **–**: the client runs as an ordinary program. Settings shows **Not supported in Windows terminals yet**.
 
 zsh is the default login shell on macOS.
@@ -88,7 +88,7 @@ Missing clients, invalid or duplicate references and unverified records fall bac
 
 ### AI history
 
-**File → AI History** lists the sessions that N2N has identified in the current location, including closed ones, grouped by project. Search by title, path, CLI, or ID. N2N switches to an existing terminal if possible. Otherwise, it asks the corresponding CLI to resume the session by ID. The `ai-history.json` index stores only the location, workspace root, working directory, title, client, and session ID. Conversation content stays out of the index. Resuming a session depends on the CLI's own saved records and uses the current automatic approval setting.
+**File → AI History** lists the sessions that N2N has identified in the current location, including closed ones, grouped by project. Search by title, path, CLI, or ID. N2N switches to an existing terminal if possible. Otherwise, it asks the corresponding CLI to resume the session by ID. The `ai-history.json` index stores only the location, workspace root, working directory, title, client, session ID and approval choice. Conversation content stays out of the index. Resuming a session depends on the CLI's own saved records and uses automatic approval only if N2N last ran the session with it and the setting is still on. Sessions saved by version 0.4.0 or earlier resume without it.
 
 ### Hibernation
 

@@ -234,6 +234,19 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         {
             continue;
         }
+        // The switch has no effect without a wrapper in the login shell, so it stays as it is.
+        let wrapped = handle
+            .update(cx, |app, _, _| {
+                std::mem::take(&mut app.host.clients.wrapped)
+            })
+            .unwrap();
+        click(1110., permission_y(index), cx);
+        handle
+            .update(cx, |app, _, _| {
+                assert!(!app.can_auto_approve(agent) && app.settings.auto_allow(agent));
+                app.host.clients.wrapped = Agent::ALL.to_vec();
+            })
+            .unwrap();
         for enabled in [false, true] {
             click(1110., permission_y(index), cx);
             handle
@@ -244,6 +257,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 })
                 .unwrap();
         }
+        handle
+            .update(cx, |app, _, _| app.host.clients.wrapped = wrapped)
+            .unwrap();
     }
     fit_viewport(window, settings_width, 740., cx).await;
     // Recording must suppress existing commands and

@@ -546,7 +546,14 @@ async fn resume_without_detection(t: Desktop, cx: &mut gpui::AsyncApp) {
                 crate::SessionId::parse(Agent::Claude, "00000000-0000-0000-0000-000000000005");
             let root = app.project_root().unwrap().to_owned();
             let resume = crate::session::Launch::Resume(Agent::Claude, session.unwrap());
-            let policy = app.settings.launch_policy();
+            // AI History does not know this session, so it must ask before it acts.
+            let policy = app.policy_for(&root, Some(&resume));
+            assert!(!policy.auto_approves(Agent::Claude));
+            let new = crate::session::Launch::New(Agent::Claude);
+            assert!(
+                app.policy_for(&root, Some(&new))
+                    .auto_approves(Agent::Claude)
+            );
             let id = app.queue_resume(root, TMP.into(), policy, resume, true);
             app.activate(id, cx);
             let tab = app.current().unwrap();

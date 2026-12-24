@@ -64,7 +64,7 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 | `src/workspace/sync.rs` | Shared settings between windows, compiled only on Windows |
 | `src/workspace/hibernate.rs` | `HeapOptimizeResources` on Windows |
 | `src/foreground.sh`, `src/ai/foreground.ts` | Bash and zsh setup, `/proc` reads for Pi and OpenCode |
-| `src/ai/adapters/opencode/install.sh` | `/proc/cpuinfo` |
+| `src/ai/adapters/opencode/install.sh` | AVX2 check through `/proc/cpuinfo` on Linux and `sysctl` on macOS |
 | `build.rs`, `app.rc`, `macos/`, `windows/` | Resources, icons and packages |
 
 Only `platform/windows/`, `desktop/windows/`, `host/` and Windows-only tests use `windows-sys`.

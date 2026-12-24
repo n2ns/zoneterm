@@ -60,6 +60,7 @@ impl Entry {
             title,
             directory,
             root,
+            auto_approve: _,
         } = item;
         Self {
             target: Target::History(*agent, id.clone()),
@@ -417,6 +418,7 @@ pub(crate) fn history_grouping_survives_multi_term_filtering() {
         title: title.into(),
         directory: path.into(),
         root: None,
+        auto_approve: false,
     };
     let mut records = [
         item(1, Agent::Codex, "/a", "设置"),

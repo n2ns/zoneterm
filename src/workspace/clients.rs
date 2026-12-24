@@ -23,6 +23,8 @@ pub(super) struct Clients {
     pub(super) available: Option<bool>,
     pub(super) checking: bool,
     installs: [Option<CliState>; Agent::ALL.len()],
+    /// The clients that N2N wraps in the login shell of the host.
+    pub(super) wrapped: Vec<Agent>,
 }
 
 impl Clients {
@@ -88,6 +90,11 @@ impl Workspace {
             .state(agent, self.host.agents.contains(&agent))
     }
 
+    /// Whether the automatic approval switch of `agent` has an effect on this host.
+    pub(crate) fn can_auto_approve(&self, agent: Agent) -> bool {
+        self.cli_state(agent) == CliState::Installed && self.host.clients.wrapped.contains(&agent)
+    }
+
     pub(crate) fn refresh_clients(&mut self, host: &str, cx: &mut Context<Self>) {
         let Some(context) = self.host.named_mut(host).filter(|host| host.loaded) else {
             return;
@@ -100,7 +107,7 @@ impl Workspace {
         let name = host.clone();
         let probe = cx.background_spawn(async move { cli::probe(&name) });
         cx.spawn(async move |view, cx| {
-            let agents = probe.await;
+            let found = probe.await;
             let _ = view.update(cx, |app, cx| {
                 let Some(context) = app.host.named_mut(&host) else {
                     return;
@@ -112,8 +119,9 @@ impl Workspace {
                 }
                 let first = !clients.probed();
                 clients.checking = false;
-                clients.available = Some(agents.is_some());
-                if let Some(agents) = agents {
+                clients.available = Some(found.is_some());
+                if let Some(cli::Probe { agents, wrapped }) = found {
+                    clients.wrapped = wrapped;
                     for agent in &agents {
                         let slot = &mut clients.installs[*agent as usize];
                         if *slot != Some(CliState::Installing) {

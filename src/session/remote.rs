@@ -399,7 +399,12 @@ pub(super) mod tests {
         assert!(matches!(read(&file, 5), FileRead::Data(data) if data == b"hello"));
         assert!(matches!(read(&file, 4), FileRead::TooLarge));
         assert!(matches!(read(&directory, 5), FileRead::NotFile));
-        assert!(crate::cli::probe(&host).unwrap().contains(&Agent::Claude));
+        assert!(
+            crate::cli::probe(&host)
+                .unwrap()
+                .agents
+                .contains(&Agent::Claude)
+        );
 
         // A terminal starts in its directory, follows `cd` and shows no part of its script.
         let size = WindowSize {

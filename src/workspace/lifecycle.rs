@@ -1,6 +1,10 @@
 //! Start and close terminals. Restoration registers sessions before installing any layout.
 use super::*;
-use crate::{root, session::Launch, ui::LaunchTarget};
+use crate::{
+    root,
+    session::{Launch, LaunchPolicy},
+    ui::LaunchTarget,
+};
 
 pub(super) enum PaneTarget {
     InsertAfter(usize),
@@ -123,6 +127,17 @@ impl Workspace {
         self.remember_dir(&directory, cx);
     }
 
+    /// The settings, limited for a session from AI History to what that session had. Saved
+    /// layouts bring their own policy.
+    pub(super) fn policy_for(&self, root: &str, launch: Option<&Launch>) -> LaunchPolicy {
+        let mut policy = self.settings.launch_policy();
+        if let Some(Launch::Resume(agent, id)) = launch {
+            let history = &self.host.of(root).history;
+            history.restrict(&mut policy, *agent, id);
+        }
+        policy
+    }
+
     pub(super) fn register_session(
         &mut self,
         root: String,
@@ -159,7 +174,7 @@ impl Workspace {
             .map(|t| t.view.bounds.size)
             .unwrap_or_default();
         let size = self.initial_grid(area);
-        let policy = self.settings.launch_policy();
+        let policy = self.policy_for(&root, launch.as_ref());
         #[cfg(any(test, feature = "window-test"))]
         let policy = n2n_terminal::ai::LaunchPolicy {
             isolate_extensions: super::window_test::isolate_extensions(),

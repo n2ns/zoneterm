@@ -55,6 +55,20 @@ pub fn system_language() -> Language {
     language(&tag.to_string_lossy())
 }
 
+/// The `LANG` for local shells when N2N itself has no locale, as when it starts from the Dock.
+/// The system Bash then treats input as US-ASCII. This is the value that `/etc/zprofile` sets
+/// for zsh, or one that older systems have.
+pub fn shell_lang() -> Option<&'static str> {
+    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    if ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().any(set) {
+        None
+    } else if std::path::Path::new("/usr/share/locale/C.UTF-8").exists() {
+        Some("C.UTF-8")
+    } else {
+        Some("en_US.UTF-8")
+    }
+}
+
 #[test]
 fn chinese_display_languages_and_english_fallback() {
     for tag in ["zh", "zh-Hans", "zh-Hans-SG", "zh-Hant-TW", "zh-HK"] {

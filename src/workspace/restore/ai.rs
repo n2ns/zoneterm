@@ -20,21 +20,31 @@ impl SavedAi {
         if !enabled || tab.exited && !tab.disconnected {
             return None;
         }
-        let (agent, id, managed) = if tab.disconnected {
-            tab.lost_ai()?
-        } else if tab.idle.sleeping {
-            let (agent, id) = tab
-                .pending_resume()
-                .or_else(|| tab.agent.zip(tab.thread.clone()))?;
-            (agent, id, true)
-        } else {
-            tab.session.resume_target(tab.pending_resume())?
-        };
+        let (agent, id, auto_approve) = tab.resume_choice()?;
         Some(Self {
             agent,
             id,
-            auto_approve: managed && tab.launch_policy.auto_approves(agent),
+            auto_approve,
         })
+    }
+}
+
+impl Tab {
+    /// The session to resume later and whether that may use automatic approval. A client
+    /// started from the shell has its own permissions, which N2N does not know.
+    pub(crate) fn resume_choice(&self) -> Option<(Agent, SessionId, bool)> {
+        let (agent, id, managed) = if self.disconnected {
+            self.lost_ai()?
+        } else if self.idle.sleeping {
+            let (agent, id) = self
+                .pending_resume()
+                .or_else(|| self.agent.zip(self.thread.clone()))?;
+            (agent, id, true)
+        } else {
+            self.session.resume_target(self.pending_resume())?
+        };
+        let auto_approve = managed && self.launch_policy.auto_approves(agent);
+        Some((agent, id, auto_approve))
     }
 }
 

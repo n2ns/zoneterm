@@ -471,7 +471,7 @@ impl Workspace {
     }
 
     pub(crate) fn toggle_auto_allow(&mut self, agent: crate::Agent, cx: &mut Context<Self>) {
-        if self.cli_state(agent) != super::CliState::Installed {
+        if !self.can_auto_approve(agent) {
             return;
         }
         self.settings.toggle_auto_allow(agent);

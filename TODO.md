@@ -25,9 +25,7 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 ## AI clients
 
 - [ ] Integrate Pi, Antigravity and OpenCode in zsh. Their wrappers use Bash-only syntax, so `LaunchSpec::zsh` is off for them (`src/ai/adapters/*/launch.rs`).
-- [ ] Show in Settings that automatic approval has no effect for these three clients when the login shell is zsh. The switch currently looks active (`src/ui/preferences/options.rs`).
-- [ ] Decide whether resuming from **AI History** may add automatic approval to a session that was started manually. It uses the current setting (`src/workspace/lifecycle.rs`), while **Resume** in the tab does not add it (`src/workspace/restart.rs`).
-- [ ] Check whether clients that run through `node` can hibernate. `server/src/process.rs` requires the foreground process to have the name of the client command and no child process. Not verified with real clients.
+- [ ] Check whether the npm version of Codex can hibernate. It starts through `codex.js`, and `server/src/process.rs` requires the foreground process to be named `codex` and to have no child process. Not verified with that version.
 
 ## macOS
 
@@ -35,10 +33,13 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 - [ ] Sync settings, recent directories, pins and AI history between open windows. `src/workspace/sync.rs` is compiled only on Windows, and macOS has no file watcher.
 - [ ] Support hibernation on Macs, local and over SSH. The check needs `/proc` (`server/src/process.rs`), and `check_session` in `src/host/server.rs` refuses it for Mac hosts.
 - [ ] Sign Pi reports and send OpenCode reports without `/proc` (`src/ai/foreground.ts`), so that both get session IDs and restore in Bash. Then make the live modes `1`, `resume-tab` and `file-draft` in `src/workspace/window_test/live.rs` work on a Mac. They wait for a Pi session ID, and `1` also names `Ubuntu_26` directly.
-- [ ] Set a UTF-8 locale for local shells. With the system Bash 3.2 as login shell, non-ASCII input is broken because no `LANG` is set (`src/session.rs`).
 - [ ] Reap processes started with `nohup` or `setsid` when a terminal closes. Windows does this with a job object.
 - [ ] Add a Unix counterpart to the tests in `src/session/exit_test.rs`, which run only on Windows.
 - [ ] Check in the running app that Option+B and other Option keys act as Meta (`src/keys.rs`).
 - [ ] Install a real AI client with `src/cli/install.sh` on a Mac. Only stand-ins for the downloads have been tested.
-- [ ] Choose the right OpenCode build on Intel Macs. `src/ai/adapters/opencode/install.sh` looks for AVX2 in `/proc/cpuinfo`, which macOS lacks, so it always picks the `-baseline` build. Found by reading, not yet reproduced.
-- [ ] Respect a custom Cargo target directory in `macos/bundle.sh`, which always uses `target/`.
+- [ ] Check on an Intel Mac that OpenCode is installed in the right build. `src/ai/adapters/opencode/install.sh` asks `sysctl` for AVX2 there. Only a stand-in for `sysctl` has been tested.
+
+## Window tests
+
+- [ ] Find out why the `navigation` window test fails on Windows. The first check finds the About dialog or its menu still open (`src/workspace/window_test/navigation.rs`). The same test passes on a Mac.
+- [ ] Run the `projects` window test on smaller screens. It needs a client area 1100 pixels high, which `fit_viewport` in `src/workspace/window_test.rs` could not reach on the Windows and Mac screens used for testing.
