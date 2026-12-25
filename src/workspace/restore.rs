@@ -92,7 +92,8 @@ impl Snapshot {
 
     pub(super) fn capture(app: &Workspace) -> Self {
         let projects = app
-            .project_states()
+            .projects
+            .states(&app.tabs, &app.host)
             .map(|(root, panes, active, cwd)| ProjectLayout {
                 root: root.into(),
                 cwd: cwd.into(),
@@ -265,7 +266,12 @@ impl Workspace {
         // Read the final project's directory only after all shells have been installed.
         for t in saved.tabs {
             let id = match t.resume.filter(|_| self.settings.restore_ai) {
-                Some(resume) => Some(self.defer_ai(t.directory, t.cwd, resume)),
+                Some(resume) => Some(resume.defer(
+                    &mut self.tabs,
+                    t.directory,
+                    t.cwd,
+                    self.settings.launch_policy(),
+                )),
                 None => {
                     let launch = t.cmd.then_some(crate::session::Launch::Cmd);
                     self.register_session(t.directory, t.cwd, launch, cx)
@@ -301,7 +307,8 @@ impl Workspace {
             })
             .collect();
         self.sidebar.collapsed = saved.collapsed;
-        self.install_projects(items, current, cx);
+        self.projects.install(items, &mut self.tabs);
+        self.switch_project_index(current, cx);
         if saved.tree_selected {
             self.open_project_tree(cx);
         }

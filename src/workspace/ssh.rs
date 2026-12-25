@@ -174,7 +174,7 @@ impl Workspace {
             || self.tabs.iter().any(|tab| {
                 self.host.name_of(&tab.directory) == host
                     && (!tab.idle.sleeping && !tab.disconnected
-                        || self.panes.visible().contains(&tab.id))
+                        || self.projects.panes().visible().contains(&tab.id))
             })
     }
 
@@ -334,7 +334,7 @@ impl Workspace {
         for index in 0..self.tabs.len() {
             let tab = &mut self.tabs[index];
             if tab.idle.sleeping
-                && self.panes.visible().contains(&tab.id)
+                && self.projects.panes().visible().contains(&tab.id)
                 && root::host(&tab.directory) == Some(host)
             {
                 let session = tab.pending_resume();
@@ -406,7 +406,7 @@ impl Workspace {
                     return;
                 }
             };
-            session.set_visible(self.panes.visible().contains(&id));
+            session.set_visible(self.projects.panes().visible().contains(&id));
             self.tabs
                 .get_mut(id)
                 .unwrap()

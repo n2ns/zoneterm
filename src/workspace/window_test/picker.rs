@@ -185,7 +185,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs[0].directory, PROJECTS.as_str());
             assert_eq!(app.host.directory, HOME.as_str());
             assert_eq!(app.tabs.len(), 2);
-            assert_eq!(&*app.panes, [3]);
+            assert_eq!(&app.panes()[..], [3]);
             app.open(app.host.directory.clone(), cx);
             assert_eq!(
                 app.tabs.len(),
@@ -233,7 +233,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs.active, Some(4));
             app.split_right(2, 4, cx);
             assert_eq!(
-                &*app.panes,
+                &app.panes()[..],
                 [4],
                 "a background tab cannot enter this layout"
             );
@@ -241,15 +241,15 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             app.move_tab(5, 4, cx);
             app.activate(4, cx);
             app.split_right(5, 4, cx);
-            assert_eq!(&*app.panes, [4, 5]);
+            assert_eq!(&app.panes()[..], [4, 5]);
             app.relocate(
                 3,
                 crate::panes::Destination::Merge { target: 5, slot: 1 },
                 cx,
             );
-            assert_eq!(&*app.panes, [4, 3]);
+            assert_eq!(&app.panes()[..], [4, 3]);
             app.split_right(3, 3, cx);
-            assert_eq!(&*app.panes, [4, 5, 3]);
+            assert_eq!(&app.panes()[..], [4, 5, 3]);
             assert_eq!(app.tabs.active, Some(3));
         })
         .unwrap();

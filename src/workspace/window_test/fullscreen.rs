@@ -77,7 +77,7 @@ pub(super) async fn round_trip(
                 assert!(app.sidebar.hidden && app.settings.sidebar_hidden);
                 assert!(app.focus.is_focused(win));
                 assert_eq!(app.tabs.active, Some(2));
-                assert_eq!(app.panes.members(2), [1, 2]);
+                assert_eq!(app.panes().members(2), [1, 2]);
                 app.current().unwrap().view.bounds
             })
             .unwrap();

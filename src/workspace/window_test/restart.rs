@@ -177,7 +177,7 @@ impl Phase {
                             }
                         }
                         let panes = app
-                            .panes
+                            .panes()
                             .visible()
                             .iter()
                             .map(|id| {
@@ -200,8 +200,12 @@ impl Phase {
         let started = Instant::now();
         until(handle, cx, "pane identities and replies", |app| {
             if started.elapsed().as_secs() >= 7 && !reported.replace(true) {
-                for (index, (id, (agent, thread))) in
-                    app.panes.visible().iter().zip(&expected.panes).enumerate()
+                for (index, (id, (agent, thread))) in app
+                    .panes()
+                    .visible()
+                    .iter()
+                    .zip(&expected.panes)
+                    .enumerate()
                 {
                     let tab = app.tabs.get(*id).unwrap();
                     let word = clients[index].1;
@@ -217,9 +221,9 @@ impl Phase {
             for tab in &app.tabs {
                 skip_codex_update(tab, &skipped);
             }
-            app.panes.visible().len() == count
+            app.panes().visible().len() == count
                 && app
-                    .panes
+                    .panes()
                     .visible()
                     .iter()
                     .zip(&expected.panes)
@@ -280,8 +284,8 @@ impl Phase {
                 assert!(app.settings.restore_ai);
                 assert_eq!(app.tabs.len(), count);
                 assert_eq!(app.project_root(), Some(PROJECTS.as_str()));
-                assert!(app.panes.layout().mode() == layout_for(clients));
-                for (index, id) in app.panes.visible().iter().enumerate() {
+                assert!(app.panes().layout().mode() == layout_for(clients));
+                for (index, id) in app.panes().visible().iter().enumerate() {
                     let tab = app.tabs.get(*id).unwrap();
                     assert_eq!(tab.cwd, *PROJECTS);
                     assert!(!tab.exited);

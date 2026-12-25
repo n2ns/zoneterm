@@ -457,7 +457,7 @@ pub(super) async fn lost_ssh_host(t: Desktop, cx: &mut gpui::AsyncApp) {
     .await;
     t.handle
         .update(cx, |app, _, cx| {
-            let visible = app.panes.visible().to_vec();
+            let visible = app.panes().visible().to_vec();
             assert!(visible.contains(&second) || visible.contains(&first));
             for id in visible {
                 assert!(app.tabs.get(id).unwrap().disconnected);
@@ -467,7 +467,9 @@ pub(super) async fn lost_ssh_host(t: Desktop, cx: &mut gpui::AsyncApp) {
             let session =
                 crate::SessionId::parse(Agent::Claude, "00000000-0000-0000-0000-000000000005");
             let resume = crate::session::Launch::Resume(Agent::Claude, session.unwrap());
-            let chosen = app.wait_for_login(root.clone(), "/srv".into(), policy, Some(resume));
+            let chosen = app
+                .tabs
+                .defer_launch(root.clone(), "/srv".into(), policy, Some(resume));
             assert!(app.tabs.get(chosen).unwrap().idle.manual_resume);
             app.close_now(chosen, cx);
             // It starts when it is shown, not with the next login.
@@ -547,14 +549,18 @@ async fn resume_without_detection(t: Desktop, cx: &mut gpui::AsyncApp) {
             let root = app.project_root().unwrap().to_owned();
             let resume = crate::session::Launch::Resume(Agent::Claude, session.unwrap());
             // AI History does not know this session, so it must ask before it acts.
-            let policy = app.policy_for(&root, Some(&resume));
+            let policy = app.host.of(&root).policy_for(&app.settings, Some(&resume));
             assert!(!policy.auto_approves(Agent::Claude));
             let new = crate::session::Launch::New(Agent::Claude);
             assert!(
-                app.policy_for(&root, Some(&new))
+                app.host
+                    .of(&root)
+                    .policy_for(&app.settings, Some(&new))
                     .auto_approves(Agent::Claude)
             );
-            let id = app.queue_resume(root, TMP.into(), policy, resume, true);
+            let id = app
+                .tabs
+                .defer_launch(root, TMP.into(), policy, Some(resume));
             app.activate(id, cx);
             let tab = app.current().unwrap();
             assert!(tab.idle.sleeping && app.error.is_none());
@@ -689,13 +695,13 @@ pub(super) async fn live_agent(t: Desktop, cx: &mut gpui::AsyncApp) {
     // So do a split and every pane an arrangement adds.
     h.update(cx, |app, win, cx| {
         app.split_in_direction(app.tabs.active.unwrap(), false, win, cx);
-        assert_eq!(app.panes.len(), 2);
+        assert_eq!(app.panes().len(), 2);
         app.arrange(crate::panes::Arrangement::Grid, win, cx);
-        assert_eq!(app.panes.len(), 4);
+        assert_eq!(app.panes().len(), 4);
     })
     .unwrap();
     live::until(h, cx, "Pi in every pane", |app| {
-        app.panes
+        app.panes()
             .iter()
             .all(|&id| app.tabs.get(id).unwrap().agent == Some(Agent::Pi))
     })

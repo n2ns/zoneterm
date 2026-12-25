@@ -58,7 +58,8 @@ impl Workspace {
         if refresh {
             self.refresh_find(id, cx);
         }
-        if self.text.edit.is_some() && Some(id) == self.panes.visible().first().copied() {
+        if self.text.edit.is_some() && Some(id) == self.projects.panes().visible().first().copied()
+        {
             self.text.caret = Bounds::new(
                 point(
                     bounds.left() + px(32.),

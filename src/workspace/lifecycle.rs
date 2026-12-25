@@ -1,10 +1,6 @@
 //! Start and close terminals. Restoration registers sessions before installing any layout.
 use super::*;
-use crate::{
-    root,
-    session::{Launch, LaunchPolicy},
-    ui::LaunchTarget,
-};
+use crate::{root, session::Launch, ui::LaunchTarget};
 
 pub(super) enum PaneTarget {
     InsertAfter(usize),
@@ -30,8 +26,8 @@ impl Workspace {
     }
 
     pub(crate) fn split_current(&mut self, id: usize, win: &mut Window, cx: &mut Context<Self>) {
-        if self.panes.members(id).len() > 1 {
-            self.panes.split_cell(id, id, false);
+        if self.projects.panes().members(id).len() > 1 {
+            self.projects.split_cell(id, id, false);
             self.activate(id, cx);
         } else {
             self.split_in_direction(id, false, win, cx);
@@ -56,7 +52,7 @@ impl Workspace {
         launch: Option<Launch>,
         cx: &mut Context<Self>,
     ) {
-        if self.panes.index(id).is_none() {
+        if self.projects.panes().index(id).is_none() {
             return;
         }
         let Some(tab) = self.tabs.get(id) else {
@@ -119,23 +115,12 @@ impl Workspace {
         match beside {
             Some(PaneTarget::InsertAfter(target)) => self.split_right(id, target, cx),
             Some(PaneTarget::Split { target, down }) => {
-                self.panes.split_cell(id, target, down);
+                self.projects.split_cell(id, target, down);
                 self.activate(id, cx);
             }
             None => self.activate(id, cx),
         }
         self.remember_dir(&directory, cx);
-    }
-
-    /// The settings, limited for a session from AI History to what that session had. Saved
-    /// layouts bring their own policy.
-    pub(super) fn policy_for(&self, root: &str, launch: Option<&Launch>) -> LaunchPolicy {
-        let mut policy = self.settings.launch_policy();
-        if let Some(Launch::Resume(agent, id)) = launch {
-            let history = &self.host.of(root).history;
-            history.restrict(&mut policy, *agent, id);
-        }
-        policy
     }
 
     pub(super) fn register_session(
@@ -145,82 +130,30 @@ impl Workspace {
         launch: Option<Launch>,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
-        if !restore::can_launch(self.tabs.len()) {
-            let limit = restore::MAX_TERMINALS;
-            self.error = Some(tr_fmt!(
-                "每个窗口最多打开 {limit} 个终端",
-                "A window can have up to {limit} terminals"
-            ));
-            cx.notify();
-            return None;
-        }
-        if self.host.of(&root).name.is_empty() {
-            self.error = Some(if cfg!(windows) {
-                tr!("WSL 不可用", "WSL is not available.").into()
-            } else {
-                tr!("本机 shell 不可用", "The local shell is not available.").into()
-            });
-            cx.notify();
-            return None;
-        }
-        #[cfg(any(test, feature = "window-test"))]
-        assert!(
-            matches!(launch, None | Some(Launch::Cmd))
-                || crate::workspace::window_test::live_enabled(),
-            "普通窗口测试不能启动真实 AI 客户端"
-        );
         let area = self
             .current()
             .map(|t| t.view.bounds.size)
             .unwrap_or_default();
         let size = self.initial_grid(area);
-        let policy = self.policy_for(&root, launch.as_ref());
-        #[cfg(any(test, feature = "window-test"))]
-        let policy = n2n_terminal::ai::LaunchPolicy {
-            isolate_extensions: super::window_test::isolate_extensions(),
-            ..policy
-        };
-        if !self.host.of(&root).ready() {
-            // The terminal starts when it is shown, after the login.
-            return Some(self.wait_for_login(root, directory, policy, launch));
-        }
-        let launch = match launch {
-            Some(resume @ Launch::Resume(agent, _)) if agent.requires_verified_resume() => {
-                return Some(self.queue_resume(root, directory, policy, resume, true));
+        match self.tabs.register(
+            self.host.of(&root),
+            &self.settings,
+            root,
+            directory,
+            launch,
+            size,
+        ) {
+            Ok((id, rx)) => {
+                if let Some(rx) = rx {
+                    self.watch_session(id, rx, cx);
+                }
+                Some(id)
             }
-            other => other,
-        };
-        let host = self.host.name_of(&root);
-        let (session, rx) = match Session::launch(host, &directory, size, launch.clone(), &policy) {
-            Ok(s) => s,
-            Err(e) => {
-                self.error = Some(self.host.of(&root).start_error(e));
+            Err(message) => {
+                self.error = Some(message);
                 cx.notify();
-                return None;
+                None
             }
-        };
-        let id = self.tabs.insert(root, session, policy);
-        let tab = self.tabs.get_mut(id).unwrap();
-        tab.cwd = directory;
-        tab.track_launch(launch);
-        self.watch_session(id, rx, cx);
-        Some(id)
-    }
-
-    /// Add a terminal that starts when it is shown, after the login to its host.
-    pub(super) fn wait_for_login(
-        &mut self,
-        root: String,
-        directory: String,
-        policy: n2n_terminal::ai::LaunchPolicy,
-        launch: Option<Launch>,
-    ) -> usize {
-        match launch {
-            // The user chose this session, so it resumes whatever the settings say.
-            Some(resume @ Launch::Resume(..)) => {
-                self.queue_resume(root, directory, policy, resume, true)
-            }
-            launch => self.queue(root, directory, policy, launch),
         }
     }
 
@@ -237,25 +170,18 @@ impl Workspace {
     }
 
     pub(super) fn close_now(&mut self, id: usize, cx: &mut Context<Self>) {
-        if !self.tabs.contains(id) {
+        let Some(closed) = self.projects.remove_tab(&mut self.tabs, &mut self.host, id) else {
             return;
-        }
+        };
         self.alerts.notifications.dismiss(id);
-        let tab = self.tabs.remove(id).unwrap();
-        let next = self.remove_from_project(&tab);
         self.overlays.context_menu = None;
-        if self.project_tabs(&tab.directory).is_empty() {
-            self.sidebar.collapsed.remove(&tab.directory);
+        if self.project_tabs(&closed.root).is_empty() {
+            self.sidebar.collapsed.remove(&closed.root);
         }
-        if self.tabs.active == Some(id) {
-            self.tabs.active = None;
-            self.pointer.pressed.clear();
-            self.text.cancel_composition();
-            self.text.edit = None;
-            if let Some(next) = next {
+        if closed.was_active {
+            self.clear_tab_input();
+            if let Some(next) = closed.next {
                 self.activate(next, cx);
-            } else {
-                self.host.directory.clone_from(&tab.cwd);
             }
         }
         // A choice for a pane that is gone would do nothing.

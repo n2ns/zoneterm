@@ -225,7 +225,9 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
         })
         .unwrap();
     wait(cx, "native window activation", &|app| {
-        app.window_active && app.tabs.active.is_some() && app.focus_reported == app.tabs.active
+        app.terminal_focus.active
+            && app.tabs.active.is_some()
+            && app.terminal_focus.reported == app.tabs.active
     })
     .await;
     wait(cx, "focus reporting", &|app| {
@@ -800,7 +802,7 @@ pub(super) async fn unreported_presses(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     super::fit_viewport(window, 1500., 740., cx).await;
     let (upper, lower) = handle
-        .update(cx, |app, _, _| (app.panes[0], app.tabs.active.unwrap()))
+        .update(cx, |app, _, _| (app.panes()[0], app.tabs.active.unwrap()))
         .unwrap();
     assert_ne!(upper, lower);
     live::until(handle, cx, "two shells", |app| {

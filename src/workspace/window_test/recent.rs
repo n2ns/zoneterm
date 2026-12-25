@@ -61,7 +61,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         handle
             .update(cx, |app, _, _| {
                 assert_eq!(app.project_root(), Some(TMP));
-                assert!(app.tabs.is_empty() && app.panes.is_empty());
+                assert!(app.tabs.is_empty() && app.panes().is_empty());
                 assert!(app.overlays.launcher.is_none());
             })
             .unwrap();
@@ -193,7 +193,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs[5].number, 6);
             assert_eq!(app.tabs[6].id, seventh_id);
             assert!(
-                app.panes
+                app.panes()
                     .members(seventh_id)
                     .iter()
                     .copied()
@@ -237,16 +237,28 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     // The recent row starts the default terminal type.
     // In a narrow window the folders go below the cards.
+    // Leave space for the nonclient area on the monitor that owns the window.
+    let height = window
+        .update(cx, |_, win, cx| {
+            if win
+                .display(cx)
+                .is_some_and(|d| d.visible_bounds().size.height >= px(1200.))
+            {
+                1100.
+            } else {
+                740.
+            }
+        })
+        .unwrap();
     for (width, beside) in [(880., true), (1200., true), (1400., true), (670., false)] {
-        fit_viewport(window, width, 1100., cx).await;
+        fit_viewport(window, width, height, cx).await;
         let [page, cards, recent] = start_page(t, cx);
-        // The page lies between the sidebar, the title bar and the status bar.
-        let middle = point(px((212. + width) / 2.), px((38. + 1100. - 22.) / 2.));
-        let distance = page.center() - middle;
-        assert!(
-            distance.x.abs() < px(1.) && distance.y.abs() < px(1.),
-            "{page:?}"
-        );
+        // Center the content when it fits. Otherwise its first row must stay reachable.
+        let center_x = px((212. + width) / 2.);
+        let center_y = px((38. + height - 22.) / 2.);
+        let top = (center_y - page.size.height / 2.).max(px(38. + 40.));
+        assert!((page.center().x - center_x).abs() < px(1.), "{page:?}");
+        assert!((page.top() - top).abs() < px(1.), "{page:?}");
         assert_eq!(recent.left() >= cards.right(), beside);
         assert_eq!(recent.top() == cards.top(), beside);
     }

@@ -8,7 +8,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.tabs.active, Some(6));
-            assert_eq!(app.panes.members(6), [3, 6]);
+            assert_eq!(app.panes().members(6), [3, 6]);
         })
         .unwrap();
     let close_current = point(px(834.), px(55.));
@@ -16,7 +16,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.tabs.active, Some(3));
-            assert_eq!(app.panes.members(3), [3]);
+            assert_eq!(app.panes().members(3), [3]);
             assert!(!app.tabs.contains(6));
         })
         .unwrap();
@@ -42,7 +42,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.mouse_gesture(MouseButton::Middle, label, content, cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [3, 8]);
+            assert_eq!(&app.panes()[..], [3, 8]);
             assert_eq!(app.tabs.active, Some(8));
             assert_eq!(app.tabs[0].label(), "终端 1");
             assert_eq!(app.current().unwrap().label(), "终端 2");
@@ -54,7 +54,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.mouse_gesture(MouseButton::Middle, label, label, cx);
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(&*app.panes, [8]);
+            assert_eq!(&app.panes()[..], [8]);
             assert_eq!(app.tabs.active, Some(8));
             assert_eq!(app.tabs.len(), 1);
             assert!(app.focus.is_focused(win));
@@ -183,7 +183,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.current().unwrap().directory, TMP);
             assert_eq!(app.current().unwrap().cwd, TMP);
             app.close(10, cx);
-            assert!(app.tabs.active.is_none() && app.panes.is_empty());
+            assert!(app.tabs.active.is_none() && app.panes().is_empty());
             assert_eq!(app.project_root(), Some(TMP));
             app.activate(8, cx);
         })
@@ -210,7 +210,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.tabs.is_empty());
-            assert!(app.panes.is_empty() && app.tabs.active.is_none());
+            assert!(app.panes().is_empty() && app.tabs.active.is_none());
             assert_eq!(app.host.directory, TMP);
             assert_eq!(app.status_path().as_deref(), Some(TMP));
         })

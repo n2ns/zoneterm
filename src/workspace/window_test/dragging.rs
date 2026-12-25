@@ -62,7 +62,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.gesture(tab2, tab2, cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [2]);
+            assert_eq!(&app.panes()[..], [2]);
             assert_eq!(app.tabs.active, Some(2));
         })
         .unwrap();
@@ -80,7 +80,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         t.drag(tab2, end, None, cx);
     }
     handle
-        .update(cx, |app, _, _| assert_eq!(&*app.panes, [2]))
+        .update(cx, |app, _, _| assert_eq!(&app.panes()[..], [2]))
         .unwrap();
     // Losing mouse capture can hide MouseUp. The next move
     // or click after release must cancel the stale drag.
@@ -138,7 +138,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         handle
             .update(cx, |app, _, _| {
                 assert!(app.pointer.drag.is_none());
-                assert_eq!(&*app.panes, [2]);
+                assert_eq!(&app.panes()[..], [2]);
             })
             .unwrap();
     }
@@ -147,14 +147,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.press("ctrl-tab", cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [1, 2]);
+            assert_eq!(&app.panes()[..], [1, 2]);
             assert_eq!(app.tabs.active, Some(1));
         })
         .unwrap();
     t.press("ctrl-tab", cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [1, 2]);
+            assert_eq!(&app.panes()[..], [1, 2]);
             assert_eq!(app.tabs.active, Some(2));
             let left = app.tabs[0].view.bounds;
             let right = app.tabs[1].view.bounds;

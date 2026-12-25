@@ -1,23 +1,16 @@
-use std::ops::Range;
+//! Text entry, paste and IME composition.
+mod keyboard;
+mod routing;
 
+use super::{clipboard, paste_bytes};
+use crate::Workspace;
+use alacritty_terminal::{grid::Scroll, term::TermMode};
 use gpui::{
     Bounds, ClipboardItem, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window,
 };
-
-use crate::Workspace;
-use alacritty_terminal::grid::Scroll;
+use routing::{Field, Target, Text};
+use std::ops::Range;
 use zeroize::{Zeroize, Zeroizing};
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Target {
-    Terminal(usize),
-    Rename(usize),
-    Search(bool),
-    Find(usize),
-    Preferences(Option<crate::settings::FontTarget>),
-    Prompt,
-    Blocked,
-}
 
 #[cfg(windows)]
 use crate::desktop::ime as native;
@@ -58,26 +51,98 @@ impl Workspace {
     }
 
     fn input_target(&self) -> Target {
-        if self.overlays.prompt.is_some() {
-            Target::Prompt
-        } else if self.overlays.blocks_text() || self.overlays.menu.is_some() {
-            Target::Blocked
-        } else if let Some(search) = &self.overlays.search {
-            Target::Search(search.history)
-        } else if let Some(page) = &self.overlays.preferences {
-            Target::Preferences(page.choosing)
-        } else if let Some(find) = &self.overlays.find {
-            Target::Find(find.id)
-        } else if let Some(id) = self.tabs.active {
-            if self.text.edit.is_some() {
-                Target::Rename(id)
-            } else if self.tabs.live(id).is_some() {
-                Target::Terminal(id)
-            } else {
-                Target::Blocked
+        routing::composition_target(
+            &self.overlays,
+            self.text.edit.is_some(),
+            self.tabs.active,
+            |id| self.tabs.live(id).is_some(),
+        )
+    }
+
+    pub(crate) fn begin_edit(&mut self, cx: &mut Context<Self>) {
+        self.text.cancel_composition();
+        // The macOS menu bar can start this while another field has the text input.
+        self.overlays.search = None;
+        self.overlays.find = None;
+        self.error = None;
+        self.text.edit = self.current().map(|_| String::new());
+        cx.notify();
+    }
+
+    pub(crate) fn submit(&mut self, cx: &mut Context<Self>) {
+        if !self.text.marked.is_empty() {
+            return;
+        }
+        if let Some(name) = self.text.edit.take()
+            && let Some(tab) = self.tabs.current_mut()
+        {
+            let name = name.trim();
+            tab.name = (!name.is_empty()).then(|| name.into());
+            let id = tab.id;
+            self.record_history(id);
+            self.refresh_search_tab(id);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn commit(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.insert_text(text, false, cx);
+    }
+
+    pub(super) fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.insert_text(text, true, cx);
+    }
+
+    fn insert_text(&mut self, text: &str, paste: bool, cx: &mut Context<Self>) {
+        match routing::field(&self.overlays, self.text.edit.is_some(), Text::Committed) {
+            Field::Blocked => return,
+            Field::Prompt => self.overlays.prompt.as_mut().unwrap().insert(text),
+            Field::Search(_) => return self.search_input(text, cx),
+            Field::Find(_) => return self.find_input(text, cx),
+            Field::Preferences(_) => self
+                .overlays
+                .preferences
+                .as_mut()
+                .unwrap()
+                .insert_query(text),
+            Field::Rename => {
+                self.text
+                    .edit
+                    .as_mut()
+                    .unwrap()
+                    .extend(text.chars().filter(|c| !c.is_control()));
+                self.error = None;
             }
-        } else {
-            Target::Blocked
+            Field::Terminal if paste => {
+                if let Some(id) = self.tabs.active {
+                    self.paste_into(id, text, cx);
+                }
+                return;
+            }
+            Field::Terminal => {
+                if let Some(tab) = self.tabs.active.and_then(|id| self.tabs.live_mut(id)) {
+                    tab.cancel_restart_check();
+                    tab.session.input(text.as_bytes().to_vec());
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn paste_into(&mut self, id: usize, text: &str, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.live_mut(id) {
+            tab.cancel_restart_check();
+            let s = &tab.session;
+            let bracketed = s.mode().contains(TermMode::BRACKETED_PASTE);
+            s.input(paste_bytes(text, bracketed));
+            cx.notify();
+        }
+    }
+
+    pub(super) fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
+        // It can be a password for the SSH login.
+        if let Some(text) = clipboard::read(cx).map(Zeroizing::new) {
+            self.paste_text(&text, cx);
         }
     }
 }

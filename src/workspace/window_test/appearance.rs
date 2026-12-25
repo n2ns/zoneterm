@@ -148,7 +148,7 @@ pub(super) fn check_grid(handle: gpui::WindowHandle<Workspace>, cx: &mut gpui::A
                         "{theme:?}"
                     );
                 }
-                for &id in app.panes.visible() {
+                for &id in app.panes().visible() {
                     let bounds = app.tabs.get(id).unwrap().view.bounds;
                     let x = (f32::from(bounds.right() - px(6.)) * scale) as u32;
                     let y = (f32::from(bounds.bottom() - px(6.)) * scale) as u32;

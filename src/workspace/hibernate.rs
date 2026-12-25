@@ -123,7 +123,7 @@ impl Workspace {
             || tab.status != Status::Done
             || self.tabs.active == Some(tab.id)
             || tab.idle.visible
-            || self.panes.visible().contains(&tab.id)
+            || self.projects.panes().visible().contains(&tab.id)
             || tab.idle.since.elapsed() < DELAY
             || self.overlays.handoff.is_some()
             || self.overlays.pending_close.is_some()
@@ -142,7 +142,7 @@ impl Workspace {
     }
 
     fn trim_background_tabs(&mut self, cx: &mut Context<Self>) {
-        let visible = self.panes.visible();
+        let visible = self.projects.panes().visible();
         let mut work = Vec::new();
         for tab in &mut self.tabs {
             if visible.contains(&tab.id) {

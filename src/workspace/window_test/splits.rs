@@ -8,11 +8,11 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     let left = point(px(400.), px(216.));
     t.drag(tab2, left, Some(2), cx);
     handle
-        .update(cx, |app, _, _| assert_eq!(&*app.panes, [2, 1]))
+        .update(cx, |app, _, _| assert_eq!(&app.panes()[..], [2, 1]))
         .unwrap();
     t.drag(tab2, right_pane, Some(2), cx);
     handle
-        .update(cx, |app, _, _| assert_eq!(&*app.panes, [1, 2]))
+        .update(cx, |app, _, _| assert_eq!(&app.panes()[..], [1, 2]))
         .unwrap();
     t.gesture(left, left, cx);
     // The far end of a wide title must activate the pane and initiate a drag.
@@ -30,13 +30,13 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     t.gesture(right_title, point(px(302.), px(51.)), cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [2]);
-            assert_eq!(app.panes.members(2), [2, 1]);
+            assert_eq!(&app.panes()[..], [2]);
+            assert_eq!(app.panes().members(2), [2, 1]);
         })
         .unwrap();
     t.gesture(point(px(310.), px(51.)), point(px(678.), px(51.)), cx);
     handle
-        .update(cx, |app, _, _| assert_eq!(app.panes.members(1), [1, 2]))
+        .update(cx, |app, _, _| assert_eq!(app.panes().members(1), [1, 2]))
         .unwrap();
     t.drag(point(px(580.), px(51.)), right_pane, Some(2), cx);
     t.gesture(left, left, cx);
@@ -50,7 +50,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     t.click(1050., 341., cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [1]);
+            assert_eq!(&app.panes()[..], [1]);
             assert_eq!(app.tabs.len(), 2);
             assert_eq!(app.tabs.active, Some(1));
         })
@@ -91,7 +91,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
                 use alacritty_terminal::grid::Dimensions;
                 assert!(app.focus.is_focused(win));
                 assert_eq!(app.tabs.active, Some(1));
-                assert_eq!(&*app.panes, [1, 2]);
+                assert_eq!(&app.panes()[..], [1, 2]);
                 assert_eq!(app.sidebar.hidden, width == 48.);
                 assert!(app.sidebar.drag_offset.is_none());
                 assert_eq!(app.tabs[0].view.bounds.left(), px(width + 16.));
@@ -109,7 +109,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     t.gesture(row_divider(278.), row_divider(304.), cx);
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(&*app.panes, [1, 2]);
+            assert_eq!(&app.panes()[..], [1, 2]);
             assert_eq!(app.tabs.active, Some(1));
             assert!(app.focus.is_focused(win));
             assert_eq!(app.tabs[0].view.bounds.bottom().round(), px(292.));
@@ -123,7 +123,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     t.gesture(point(px(300.), px(63.)), point(px(350.), px(410.)), cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [2, 1]);
+            assert_eq!(&app.panes()[..], [2, 1]);
             assert_eq!(app.tabs.active, Some(1));
             assert_eq!(app.tabs[0].view.bounds.top().round(), px(351.));
         })
@@ -133,8 +133,8 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     let check_split = |x: f32, cx: &mut gpui::AsyncApp| {
         handle
             .update(cx, |app, _, _| {
-                assert_eq!(app.panes.layout().zoomed(), None);
-                assert_eq!(&*app.panes, [1, 2]);
+                assert_eq!(app.panes().layout().zoomed(), None);
+                assert_eq!(&app.panes()[..], [1, 2]);
                 assert_eq!(app.tabs[0].view.bounds.right(), px(x - 16.));
                 assert_eq!(app.tabs[1].view.bounds.left().round(), px(x + 17.));
             })
@@ -182,10 +182,10 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
         double_click_tab(x, 1, cx);
         handle
             .update(cx, |app, win, _| {
-                assert_eq!(&*app.panes, [1, 2]);
+                assert_eq!(&app.panes()[..], [1, 2]);
                 assert_eq!(app.tabs.len(), 2);
                 assert_eq!(app.tabs.active, Some(id));
-                assert_eq!(app.panes.layout().zoomed(), Some(id));
+                assert_eq!(app.panes().layout().zoomed(), Some(id));
                 let bounds = app.current().unwrap().view.bounds;
                 assert_eq!(bounds.left(), px(228.));
                 assert_eq!(bounds.right(), px(864.));
@@ -205,7 +205,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     t.click(546., 55., cx);
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.panes.layout().zoomed(), Some(1));
+            assert_eq!(app.panes().layout().zoomed(), Some(1));
             assert_eq!(app.tabs.active, Some(1));
             assert!(app.focus.is_focused(win));
         })
@@ -291,11 +291,11 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
         .update(cx, |app, win, cx| {
             assert_eq!(app.tabs.active, Some(2));
             assert_eq!(app.tabs.len(), 1);
-            assert_eq!(&*app.panes, [2]);
+            assert_eq!(&app.panes()[..], [2]);
             assert_eq!(app.tabs[0].agent, None);
             assert_eq!(app.tabs[0].label(), "第二个会话");
             app.split_right(2, 2, cx);
-            assert_eq!(&*app.panes, [2]);
+            assert_eq!(&app.panes()[..], [2]);
             assert!(app.focus.is_focused(win));
         })
         .unwrap();

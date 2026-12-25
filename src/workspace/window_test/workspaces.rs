@@ -30,14 +30,14 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.press("ctrl-tab", cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [2]);
+            assert_eq!(&app.panes()[..], [2]);
             assert_eq!(app.tabs.active, Some(2));
         })
         .unwrap();
     t.press(shortcut!("2"), cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [4, 5, 3]);
+            assert_eq!(&app.panes()[..], [4, 5, 3]);
             assert_eq!(app.tabs.active, Some(3));
         })
         .unwrap();
@@ -61,7 +61,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.project_root(), Some(TMP));
-            assert!(app.panes.is_empty());
+            assert!(app.panes().is_empty());
         })
         .unwrap();
     t.workspace_arrow(true, Some(2), cx);
@@ -69,7 +69,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     assert!(original == explorer::search_pixels(window, cx));
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [4, 5, 3]);
+            assert_eq!(&app.panes()[..], [4, 5, 3]);
             assert_eq!(app.project_root(), Some(HOME.as_str()));
         })
         .unwrap();
@@ -116,7 +116,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     }
     handle
         .update(cx, |app, _, cx| {
-            assert_eq!(&*app.panes, [4, 5, 3]);
+            assert_eq!(&app.panes()[..], [4, 5, 3]);
             app.settings.directory_themes = original_themes;
             app.tabs.get_mut(5).unwrap().theme = None;
             cx.notify();
@@ -129,7 +129,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         cx,
     );
     handle
-        .update(cx, |app, _, _| assert_eq!(&*app.panes, [4, 5, 3]))
+        .update(cx, |app, _, _| assert_eq!(&app.panes()[..], [4, 5, 3]))
         .unwrap();
     // Drag a tab onto the target column's content,
     // then test dropping it back on its own column.
@@ -148,7 +148,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         );
         handle
             .update(cx, |app, win, _| {
-                assert_eq!(&*app.panes, order);
+                assert_eq!(&app.panes()[..], order);
                 assert_eq!(app.tabs.active, Some(active));
                 assert!(app.focus.is_focused(win));
                 assert!(app.tabs.iter().map(|tab| tab.id).eq([2, 5, 4, 3]));
@@ -157,18 +157,18 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     }
     handle
         .update(cx, |app, win, cx| {
-            for pair in app.panes.windows(2) {
+            for pair in app.panes().windows(2) {
                 let bounds = |id| app.tabs.get(id).unwrap().view.bounds;
                 assert!(bounds(pair[0]).right() <= bounds(pair[1]).left());
                 assert!(bounds(pair[1]).size.width > px(150.));
             }
             app.split_right(4, 5, cx);
-            assert_eq!(&*app.panes, [5, 4, 3]);
+            assert_eq!(&app.panes()[..], [5, 4, 3]);
             app.collapse(4, win, cx);
-            assert_eq!(&*app.panes, [5, 3]);
+            assert_eq!(&app.panes()[..], [5, 3]);
             assert_eq!(app.tabs.len(), 4);
             app.activate(4, cx);
-            assert_eq!(&*app.panes, [5, 4]);
+            assert_eq!(&app.panes()[..], [5, 4]);
         })
         .unwrap();
     // Inserting a hidden session between two columns should
@@ -199,7 +199,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.drag(third, point(px(675.), px(220.)), Some(3), cx);
     handle
         .update(cx, |app, win, cx| {
-            assert_eq!(&*app.panes, [5, 3, 4]);
+            assert_eq!(&app.panes()[..], [5, 3, 4]);
             assert_eq!(app.tabs.get(5).unwrap().view.bounds.left(), px(458.));
             app.collapse(3, win, cx);
         })
@@ -217,7 +217,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, _| {
             assert!(app.overlays.context_menu.is_none() && app.tabs.is_pinned(2));
             assert_eq!(app.tabs.active, Some(4));
-            assert_eq!(&*app.panes, [5, 4]);
+            assert_eq!(&app.panes()[..], [5, 4]);
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
@@ -226,7 +226,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.mouse_gesture(MouseButton::Middle, tab1, tab1, cx);
     handle
         .update(cx, |app, _, cx| {
-            assert_eq!(&*app.panes, [5, 4]);
+            assert_eq!(&app.panes()[..], [5, 4]);
             assert_eq!(app.project_roots().count(), 2);
             assert_eq!(app.tabs.active, Some(4));
             app.request_close_project(PROJECTS.as_str(), cx);
@@ -266,7 +266,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.mouse_gesture(MouseButton::Middle, body, tab1, cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(&*app.panes, [5, 4]);
+            assert_eq!(&app.panes()[..], [5, 4]);
             assert_eq!(app.tabs.active, Some(4));
             assert_eq!(app.tabs.len(), 3);
         })
@@ -274,7 +274,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.mouse_gesture(MouseButton::Middle, tab1, tab1, cx);
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(&*app.panes, [4]);
+            assert_eq!(&app.panes()[..], [4]);
             assert_eq!(app.tabs.active, Some(4));
             assert_eq!(app.tabs.len(), 2);
             assert!(app.tabs.iter().all(|tab| tab.id != 5));
@@ -283,7 +283,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     t.mouse_gesture(MouseButton::Middle, tab1, tab1, cx);
     handle
-        .update(cx, |app, _, _| assert_eq!(&*app.panes, [3]))
+        .update(cx, |app, _, _| assert_eq!(&app.panes()[..], [3]))
         .unwrap();
     t.file_action(56., shortcut!("n"), cx);
     t.select_shell(cx);
@@ -302,7 +302,7 @@ fn check_empty_workspace_clicks(t: Desktop, cx: &mut gpui::AsyncApp) {
     // The first workspace has one terminal, Home has three, and TMP has none.
     let ids = |app: &Workspace| app.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>();
     let layout = |app: &Workspace| {
-        app.panes
+        app.panes()
             .iter()
             .map(|&id| (id, app.tabs.get(id).unwrap().view.bounds))
             .collect::<Vec<_>>()
@@ -328,7 +328,7 @@ fn check_empty_workspace_clicks(t: Desktop, cx: &mut gpui::AsyncApp) {
                 if active.is_some() {
                     assert_eq!(layout(app), panes);
                 } else {
-                    assert!(app.panes.is_empty());
+                    assert!(app.panes().is_empty());
                 }
             })
             .unwrap();

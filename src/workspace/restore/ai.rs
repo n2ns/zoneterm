@@ -1,6 +1,6 @@
 //! Restore only an exact conversation in its original terminal, never the latest in a folder.
 use super::Terminal;
-use crate::{Agent, Session, SessionId, Tab, Workspace, root, session::Launch};
+use crate::{Agent, SessionId, Tab, Workspace, root, session::Launch};
 use gpui::{AppContext, Context};
 use n2n_terminal::{ai::recovery::check_session, host::ssh};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -74,51 +74,26 @@ pub(super) fn reject_duplicates(tabs: &mut [Terminal]) {
     }
 }
 
-impl Workspace {
-    pub(super) fn defer_ai(&mut self, root: String, cwd: String, saved: SavedAi) -> usize {
-        let mut policy = self.settings.launch_policy();
-        policy.restrict_approval(saved.agent, saved.auto_approve);
-        self.queue_resume(
+impl SavedAi {
+    pub(super) fn defer(
+        self,
+        tabs: &mut crate::tabs::Tabs,
+        root: String,
+        cwd: String,
+        mut policy: crate::session::LaunchPolicy,
+    ) -> usize {
+        policy.restrict_approval(self.agent, self.auto_approve);
+        tabs.defer(
             root,
             cwd,
             policy,
-            Launch::Resume(saved.agent, saved.id),
+            Some(Launch::Resume(self.agent, self.id)),
             false,
         )
     }
+}
 
-    pub(in crate::workspace) fn queue_resume(
-        &mut self,
-        root: String,
-        cwd: String,
-        policy: crate::session::LaunchPolicy,
-        launch: Launch,
-        manual: bool,
-    ) -> usize {
-        let id = self.queue(root, cwd, policy, Some(launch));
-        self.tabs.get_mut(id).unwrap().idle.manual_resume = manual;
-        id
-    }
-
-    /// Add a terminal that starts when it is shown.
-    pub(in crate::workspace) fn queue(
-        &mut self,
-        root: String,
-        cwd: String,
-        policy: crate::session::LaunchPolicy,
-        launch: Option<Launch>,
-    ) -> usize {
-        let id = self.tabs.insert(root, Session::dormant(), policy);
-        let tab = self.tabs.get_mut(id).unwrap();
-        tab.cwd = cwd;
-        if let Some(Launch::New(agent)) = launch {
-            tab.idle.start = Some(agent);
-        }
-        tab.track_launch(launch);
-        tab.idle.sleeping = true;
-        id
-    }
-
+impl Workspace {
     pub(in crate::workspace) fn verify_resume(
         &mut self,
         index: usize,
@@ -229,7 +204,13 @@ mod tests {
 
     #[test]
     fn sleeping_and_deferred_tabs_keep_their_ids_without_raising_permissions() {
-        let mut tab = Tab::new(1, 1, "/work".into(), Session::dormant(), Default::default());
+        let mut tab = Tab::new(
+            1,
+            1,
+            "/work".into(),
+            crate::Session::dormant(),
+            Default::default(),
+        );
         let agent = Agent::Claude;
         let id = SessionId::parse(agent, "00000000-0000-0000-0000-000000000005").unwrap();
         tab.idle.sleeping = true;
@@ -244,6 +225,21 @@ mod tests {
         let saved = SavedAi::capture(&tab, true).unwrap();
         assert_eq!((saved.agent, &saved.id), (agent, &id));
         assert!(!saved.auto_approve);
+        let mut tabs = crate::tabs::Tabs::default();
+        let restored = saved.defer(
+            &mut tabs,
+            "/work".into(),
+            "/work/src".into(),
+            LaunchPolicy {
+                auto_approve: Agent::ALL.map(|_| true),
+                ..Default::default()
+            },
+        );
+        let restored = tabs.get(restored).unwrap();
+        assert!(!restored.idle.manual_resume && restored.idle.sleeping);
+        assert!(!restored.launch_policy.auto_approves(agent));
+        assert_eq!(restored.pending_resume(), Some((agent, id.clone())));
+
         assert!(SavedAi::capture(&tab, false).is_none());
         tab.exited = true;
         assert!(SavedAi::capture(&tab, true).is_none());
@@ -253,7 +249,7 @@ mod tests {
             auto_approve: Agent::ALL.map(|_| true),
             ..Default::default()
         };
-        tab.lose(agent, saved.id);
+        tab.lose(agent, id);
         assert!(SavedAi::capture(&tab, true).unwrap().auto_approve);
         tab.launch_policy.restrict_approval(agent, false);
         assert!(!SavedAi::capture(&tab, true).unwrap().auto_approve);

@@ -1,4 +1,4 @@
-//! Overlay priority, modal keyboard handling and navigation from notifications.
+//! Overlay state and navigation from notifications.
 
 use super::{
     Workspace,
@@ -120,32 +120,6 @@ impl Workspace {
         self.text.cancel_composition();
         self.close_menu(cx);
         self.focus.focus(win, cx);
-    }
-
-    pub(super) fn handle_modal_key(
-        &mut self,
-        name: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.overlays.pending_close.is_some() {
-            if name == "escape" {
-                self.cancel_close(window, cx);
-            }
-        } else if self.overlays.about {
-            if matches!(name, "escape" | "enter") {
-                self.set_about(false, window, cx);
-            }
-        } else if self.overlays.handoff.is_some() {
-            if name == "escape" {
-                self.cancel_handoff(window, cx);
-            }
-        } else if self.overlays.hosts.is_some() {
-            self.host_key(name, cx);
-        } else {
-            return false;
-        }
-        true
     }
 }
 

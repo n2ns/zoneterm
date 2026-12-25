@@ -14,6 +14,7 @@ pub(crate) mod hibernate;
 pub(crate) mod hosts;
 pub(crate) use hosts::{HostContext, Hosts};
 pub(crate) mod input;
+mod launch;
 mod lifecycle;
 mod overlays;
 pub(crate) use overlays::ContextMenu;
@@ -22,6 +23,7 @@ pub(crate) mod pointer;
 mod preferences;
 pub(crate) mod preview;
 pub(crate) mod preview_content;
+mod project_actions;
 mod projects;
 pub(crate) mod restart;
 mod restore;
@@ -41,9 +43,8 @@ pub(crate) mod window_test;
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::term::TermMode;
 use gpui::{AppContext, Context, KeyDownEvent, Modifiers, Size, Window, px, size};
-use zeroize::Zeroizing;
 
-use crate::{Agent, Pixels, Session, Tab, keys, screen::Metrics, settings, shortcuts::Action};
+use crate::{Agent, Pixels, Session, Tab, screen::Metrics, settings, shortcuts::Action};
 
 /// The window's application state. Each field is one area of responsibility; the
 /// methods that change several areas at once live on `Workspace` itself.
@@ -51,14 +52,10 @@ pub(crate) struct Workspace {
     /// Terminals, selection and pins.
     tabs: crate::tabs::Tabs,
     projects: projects::Projects,
-    /// Which terminals each pane holds and how panes are arranged.
-    panes: crate::panes::Panes,
     /// The window's own host and the SSH hosts it has used.
     host: Hosts,
-    settings: crate::settings::Settings,
-    settings_writer: settings::Writer,
+    settings: preferences::SettingsState,
     pub(crate) storage: std::rc::Rc<settings::Storage>,
-    settings_error: Option<String>,
     appearance: gpui::WindowAppearance,
     light: bool,
     metrics: crate::screen::Metrics,
@@ -74,9 +71,7 @@ pub(crate) struct Workspace {
     scroll: gpui::ScrollHandle,
     error: Option<String>,
     fullscreen: bool,
-    window_active: bool,
-    /// The terminal last told it has focus, for focus reporting (DECSET 1004).
-    focus_reported: Option<usize>,
+    terminal_focus: selection::TerminalFocus,
 }
 
 /// Read-only views of the state. Views render from these; every change goes through
@@ -86,7 +81,7 @@ impl Workspace {
         &self.tabs
     }
     pub fn panes(&self) -> &crate::panes::Panes {
-        &self.panes
+        self.projects.panes()
     }
     /// The hosts, which stand for the one of the current workspace.
     pub fn host(&self) -> &Hosts {
@@ -126,7 +121,7 @@ impl Workspace {
         if self.error.is_some() {
             &self.error
         } else {
-            &self.settings_error
+            self.settings.error()
         }
     }
     pub fn fullscreen(&self) -> bool {
@@ -161,16 +156,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         gpui_base::GlobalState::init(cx);
-        let settings = settings::Settings::load(cx);
-        crate::i18n::set_language(settings.language);
-        #[cfg(target_os = "macos")]
-        crate::ui::app_menu::install(&settings.shortcuts, cx);
-        let error = settings.unreadable().map(|e| {
-            tr_fmt!(
-                "无法读取设置，已禁用 AI 自动允许和设置保存 · {e}",
-                "Could not read settings. Auto-approval and saving are disabled · {e}"
-            )
-        });
+        let settings = preferences::SettingsState::load(cx);
         let light = settings.theme.is_light(window.appearance());
         let metrics = Metrics::new(
             &settings,
@@ -181,17 +167,14 @@ impl Workspace {
         );
         let mut this = Self {
             alerts: crate::notifications::Alerts::attach(window, cx),
-            window_active: window.is_window_active(),
-            focus_reported: None,
+            terminal_focus: selection::TerminalFocus::new(window.is_window_active()),
             frame: Default::default(),
             host: Default::default(),
             sidebar: crate::ui::SidebarState {
                 hidden: settings.sidebar_hidden,
                 ..Default::default()
             },
-            settings_writer: Self::settings_writer(&settings, cx),
             storage,
-            settings_error: error,
             settings,
             appearance: window.appearance(),
             light,
@@ -199,7 +182,6 @@ impl Workspace {
             fullscreen: false,
             tabs: Default::default(),
             projects: Default::default(),
-            panes: Default::default(),
             overlays: Default::default(),
             text: Default::default(),
             pointer: Default::default(),
@@ -218,12 +200,12 @@ impl Workspace {
             .detach();
         cx.observe_window_activation(window, |this, win, cx| {
             this.set_window_active(win.is_window_active(), cx);
-            if !this.window_active {
+            if !this.terminal_focus.active {
                 this.reveal_panel(None, cx);
                 this.overlays.context_menu = None;
                 this.pointer.pressed.clear();
                 this.cancel_terminal_drag(win, cx);
-                if this.panes.layout_mut().cancel_resize() {
+                if this.projects.layout_mut().cancel_resize() {
                     cx.notify();
                 }
             }
@@ -241,287 +223,6 @@ impl Workspace {
     #[cfg(any(test, feature = "window-test"))]
     pub(super) fn active_session(&self) -> Option<&Session> {
         self.tabs.live(self.tabs.active?).map(|t| &t.session)
-    }
-
-    pub(super) fn begin_edit(&mut self, cx: &mut Context<Self>) {
-        self.text.cancel_composition();
-        // The macOS menu bar can start this while another field has the text input.
-        self.overlays.search = None;
-        self.overlays.find = None;
-        self.error = None;
-        self.text.edit = self.current().map(|_| String::new());
-        cx.notify();
-    }
-
-    pub(super) fn submit(&mut self, cx: &mut Context<Self>) {
-        if !self.text.marked.is_empty() {
-            return;
-        }
-        if let Some(name) = self.text.edit.take()
-            && let Some(tab) = self.tabs.current_mut()
-        {
-            let name = name.trim();
-            tab.name = (!name.is_empty()).then(|| name.into());
-            let id = tab.id;
-            self.record_history(id);
-            self.refresh_search_tab(id);
-        }
-        cx.notify();
-    }
-
-    pub(super) fn commit(&mut self, text: &str, cx: &mut Context<Self>) {
-        if let Some(prompt) = &mut self.overlays.prompt {
-            prompt.insert(text);
-            cx.notify();
-            return;
-        }
-        if self.overlays.blocks_text() {
-            return;
-        }
-        if self.overlays.search.is_some() {
-            self.search_input(text, cx);
-            return;
-        }
-        if self.overlays.find.is_some() {
-            self.find_input(text, cx);
-            return;
-        }
-        if let Some(page) = &mut self.overlays.preferences {
-            page.insert_query(text);
-        } else if let Some(edit) = &mut self.text.edit {
-            edit.extend(text.chars().filter(|c| !c.is_control()));
-            self.error = None;
-        } else if let Some(tab) = self.tabs.active.and_then(|id| self.tabs.live_mut(id)) {
-            tab.cancel_restart_check();
-            tab.session.input(text.as_bytes().to_vec());
-        }
-        cx.notify();
-    }
-
-    pub(super) fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        if self.overlays.prompt.is_none() && self.overlays.blocks_text() {
-            return;
-        }
-        if self.overlays.prompt.is_some()
-            || self.overlays.search.is_some()
-            || self.overlays.find.is_some()
-            || self.overlays.preferences.is_some()
-            || self.text.edit.is_some()
-        {
-            self.commit(text, cx);
-        } else if let Some(id) = self.tabs.active {
-            self.paste_into(id, text, cx);
-        }
-    }
-
-    pub(super) fn paste_into(&mut self, id: usize, text: &str, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs.live_mut(id) {
-            tab.cancel_restart_check();
-            let s = &tab.session;
-            let bracketed = s.mode().contains(TermMode::BRACKETED_PASTE);
-            s.input(paste_bytes(text, bracketed));
-            cx.notify();
-        }
-    }
-
-    pub(super) fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
-        // It can be a password for the SSH login.
-        if let Some(text) = clipboard::read(cx).map(Zeroizing::new) {
-            self.paste_text(&text, cx);
-        }
-    }
-
-    pub(super) fn cancel_terminal_drag(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.pointer.drag.take().is_none() {
-            return false;
-        }
-        cx.stop_active_drag(window)
-    }
-
-    pub(super) fn key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let key = &event.keystroke;
-        if key.key_char.is_some() {
-            self.text.start_character();
-        }
-        let name = key.key.as_str();
-        let m = key.modifiers;
-        // Leave Quit, Hide and Minimize to the application menu in every state.
-        #[cfg(target_os = "macos")]
-        if crate::ui::app_menu::system_key(key) {
-            return;
-        }
-        let shortcut = self.settings.shortcuts.resolve(key);
-        if shortcut == Some(Action::Fullscreen)
-            && self.host.own().loaded
-            && self.text.marked.is_empty()
-            && !self
-                .overlays
-                .preferences
-                .as_ref()
-                .is_some_and(|p| p.recording())
-        {
-            if !event.is_held {
-                self.toggle_fullscreen(window, cx);
-            }
-            cx.stop_propagation();
-            return;
-        }
-        if self.overlays.prompt.is_some() {
-            self.prompt_key(event, cx);
-            return;
-        }
-        // Nothing else applies before the window has a host.
-        if !self.host.own().loaded {
-            return;
-        }
-        if self.handle_modal_key(name, window, cx) {
-            cx.stop_propagation();
-            return;
-        }
-        if name == "escape" && self.cancel_terminal_drag(window, cx) {
-            cx.stop_propagation();
-            return;
-        }
-        // A key the window leaves unhandled runs the menu item that shows it. The window
-        // decides alone, as on Windows, whether a shortcut or Cmd key applies now.
-        #[cfg(target_os = "macos")]
-        if shortcut.is_some() || m.platform {
-            cx.stop_propagation();
-        }
-        if self.overlays.context_menu.take().is_some() {
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        }
-        if self.overlays.search.is_some() {
-            self.search_key(event, window, cx);
-            return;
-        }
-        if let Some(page) = &self.overlays.preferences {
-            if page.recording() {
-                if !event.is_held {
-                    self.capture_shortcut(key, cx);
-                }
-                cx.stop_propagation();
-                return;
-            }
-            if !self.text.marked.is_empty() {
-                return;
-            }
-            if page.searching()
-                && ((m == Modifiers::secondary_key(cx) && name == "v")
-                    || (m == Modifiers::shift() && name == "insert"))
-            {
-                self.paste_clipboard(cx);
-            } else if matches!(name, "escape" | "backspace") {
-                self.preference_key(name, cx);
-            } else if page.searching() && !m.platform && (!m.control || m.alt) {
-                // Let the font search field's text handler process plain text and IME commits.
-                return;
-            }
-            cx.stop_propagation();
-            return;
-        }
-        if self.overlays.launcher.take().is_some() {
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        }
-        let menu = self.overlays.menu.take();
-        if menu.is_some() {
-            cx.notify();
-            // The menus show shortcuts, so these still work. Another key only closes the menu.
-            if shortcut.is_none() {
-                cx.stop_propagation();
-                return;
-            }
-        }
-        if self.overlays.picker.is_some() {
-            if m == Modifiers::default() {
-                self.folder_key(name, window, cx);
-            }
-            cx.stop_propagation();
-            return;
-        }
-        let ctrl = m == Modifiers::control();
-        if self.overlays.preview.is_some() {
-            if name == "escape" {
-                self.close_preview(window, cx);
-            } else if let Some(action) = shortcut
-                && !event.is_held
-            {
-                self.run_shortcut(action, window, cx);
-            }
-            cx.stop_propagation();
-            return;
-        }
-        if self.overlays.find.is_some() {
-            self.find_key(event, shortcut, window, cx);
-            return;
-        }
-        if !self.text.marked.is_empty()
-            && !matches!(shortcut, Some(Action::Next | Action::Previous))
-        {
-            return;
-        }
-        if let Some(action) = shortcut
-            && (self.text.edit.is_none()
-                || matches!(action, Action::Next | Action::Previous | Action::Paste))
-        {
-            let dismiss = action == Action::Terminals && menu == Some(crate::ui::Menu::Terminals);
-            if !dismiss
-                && (!event.is_held
-                    || matches!(
-                        action,
-                        Action::PageUp
-                            | Action::PageDown
-                            | Action::ZoomIn
-                            | Action::ZoomOut
-                            | Action::Next
-                            | Action::Previous
-                    ))
-            {
-                self.run_shortcut(action, window, cx);
-            }
-        } else if m == Modifiers::secondary_key(cx) && name == "v" && self.text.edit.is_some() {
-            self.paste_clipboard(cx);
-        } else if let Some(edit) = &mut self.text.edit {
-            if m.control && m.shift {
-                return;
-            }
-            match name {
-                "escape" => {
-                    self.text.edit = None;
-                    self.error = None;
-                }
-                "enter" => self.submit(cx),
-                "backspace" => {
-                    edit.pop();
-                }
-                "u" if ctrl => edit.clear(),
-                _ => return,
-            }
-        } else if let Some(tab) = self.tabs.active.and_then(|id| self.tabs.live_mut(id)) {
-            if let Some(bytes) = keys::encode(key, || tab.session.mode()) {
-                tab.cancel_restart_check();
-                tab.session.input(bytes);
-            } else {
-                return;
-            }
-        } else {
-            return;
-        }
-        cx.stop_propagation();
-        cx.notify();
     }
 }
 

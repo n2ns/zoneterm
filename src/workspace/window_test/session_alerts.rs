@@ -385,7 +385,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, cx| {
             assert_eq!(app.overlays.pending_close, Some(CloseTarget::Tab(1)));
             assert_eq!(app.tabs.len(), 2);
-            let was_active = app.window_active;
+            let was_active = app.terminal_focus.active;
             app.set_window_active(false, cx);
             app.alerts
                 .inbox
@@ -429,7 +429,7 @@ async fn covered_terminal(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
     let was_active = handle
         .update(cx, |app, _, cx| {
-            let active = app.window_active;
+            let active = app.terminal_focus.active;
             app.set_window_active(true, cx);
             assert_eq!(app.tabs.active, Some(2));
             active

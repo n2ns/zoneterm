@@ -170,7 +170,7 @@ impl Workspace {
             return;
         }
         let pos = win.mouse_position();
-        let visible = self.panes.visible();
+        let visible = self.projects.panes().visible();
         let id = self
             .tabs
             .iter()

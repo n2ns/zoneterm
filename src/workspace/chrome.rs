@@ -6,12 +6,12 @@ use crate::panes::{Arrangement, Destination, Direction, Divider, DividerId};
 use crate::ui::{LaunchTarget, Menu, overlays::FullscreenPanel};
 use crate::{root, session::Launch};
 use gpui::Point;
-use n2n_terminal::host::{ssh, windows};
+use n2n_terminal::host::ssh;
 
 impl Workspace {
     pub(crate) fn toggle_fullscreen(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.cancel_terminal_drag(win, cx);
-        self.panes.layout_mut().cancel_resize();
+        self.projects.layout_mut().cancel_resize();
         self.end_sidebar_drag();
         self.overlays.menu = None;
         self.overlays.context_menu = None;
@@ -106,7 +106,11 @@ impl Workspace {
 impl Workspace {
     pub(crate) fn resize_sidebar(&mut self, x: gpui::Pixels, window: &Window) {
         let width = f32::from(window.viewport_size().width);
-        let count = self.panes.layout().outer_count(self.panes.len());
+        let count = self
+            .projects
+            .panes()
+            .layout()
+            .outer_count(self.projects.panes().len());
         let value = self.sidebar_width(width, Some(f32::from(x).round()), count);
         if value != self.sidebar_width(width, self.sidebar.width, count) {
             self.sidebar.width = Some(value);
@@ -140,16 +144,17 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(index) = self.panes.index(id) else {
+        let Some(index) = self.projects.panes().index(id) else {
             return;
         };
-        if let Some(i) =
-            self.panes
-                .layout()
-                .neighbor(index, self.panes.len(), self.pane_area(window), direction)
-        {
-            let target = self.panes[i];
-            let slot = self.panes.members(target).len();
+        if let Some(i) = self.projects.panes().layout().neighbor(
+            index,
+            self.projects.panes().len(),
+            self.pane_area(window),
+            direction,
+        ) {
+            let target = self.projects.panes()[i];
+            let slot = self.projects.panes().members(target).len();
             self.relocate(id, Destination::Merge { target, slot }, cx);
         }
     }
@@ -164,7 +169,7 @@ impl Workspace {
         let Some(active) = self.tabs.active else {
             return;
         };
-        if self.panes.len() < min_panes(mode) {
+        if self.projects.panes().len() < min_panes(mode) {
             self.new_near(active, LaunchTarget::Arrange(mode), win, cx);
         } else {
             self.arrange_with(mode, None, cx);
@@ -181,12 +186,12 @@ impl Workspace {
         let Some(active) = self.tabs.active else {
             return;
         };
-        self.panes.layout_mut().arrange(mode);
+        self.projects.layout_mut().arrange(mode);
         // Only a failure below may skip activation. Activation clears older errors anyway.
         self.error = None;
         let directory = self.host.directory.clone();
-        for _ in self.panes.len()..min_panes(mode) {
-            let last = self.panes.last().copied();
+        for _ in self.projects.panes().len()..min_panes(mode) {
+            let last = self.projects.panes().last().copied();
             self.launch_at(directory.clone(), last, launch.clone(), cx);
             if self.error.is_some() {
                 break;
@@ -230,23 +235,10 @@ impl Workspace {
             LaunchTarget::Arrange(_) => self.project_root().unwrap_or(&self.host.directory),
         };
         let host = self.target_host(&target);
-        let launch = match self
-            .settings
-            .launch_default(&host.name, Some(root::path(root)))
-        {
+        let launch = match host.default_launch(&self.settings, root) {
             LaunchDefault::Shell => None,
-            // On an SSH host that cannot run the helper there is nothing to choose.
-            _ if ssh::alias(&host.name).is_some() && host.clients.unavailable() => None,
-            LaunchDefault::Agent(agent) if host.agents.contains(&agent) => Some(Launch::New(agent)),
-            // The clients of an SSH host are known only after the login.
-            LaunchDefault::Agent(agent) if !host.loaded && ssh::alias(&host.name).is_some() => {
-                Some(Launch::New(agent))
-            }
-            // N2N starts no AI client on Windows itself.
-            LaunchDefault::Agent(_) if host.name == windows::NAME => None,
-            LaunchDefault::Ask | LaunchDefault::Agent(_) => {
-                return self.open_launcher(target, bounds, win, cx);
-            }
+            LaunchDefault::Agent(agent) => Some(Launch::New(agent)),
+            LaunchDefault::Ask => return self.open_launcher(target, bounds, win, cx),
         };
         self.launch_target(target, launch, win, cx);
     }
@@ -280,7 +272,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // The pane may be showing another of its tabs.
-        let shown = self.panes.index(id).map(|index| self.panes[index]);
+        let shown = self
+            .projects
+            .panes()
+            .index(id)
+            .map(|index| self.projects.panes()[index]);
         if let Some(tab) = shown.and_then(|id| self.tabs.get(id)) {
             let anchor = gpui::Bounds::new(tab.view.bounds.top_right(), Default::default());
             self.new_terminal(target, anchor, win, cx);
@@ -366,21 +362,21 @@ impl Workspace {
     }
 
     pub(crate) fn start_divider_drag(&mut self, id: DividerId, offset: f32) {
-        self.panes.layout_mut().start_resize(id, offset);
+        self.projects.layout_mut().start_resize(id, offset);
     }
 
     pub(crate) fn drag_divider(&mut self, divider: Divider, position: f32) {
-        self.panes.layout_mut().drag_divider(divider, position);
+        self.projects.layout_mut().drag_divider(divider, position);
     }
 
     pub(crate) fn end_divider_drag(&mut self) {
-        self.panes.layout_mut().cancel_resize();
+        self.projects.layout_mut().cancel_resize();
     }
 
     pub(crate) fn zoom_pane(&mut self, id: usize, win: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(win, cx);
         self.activate(id, cx);
-        self.panes.layout_mut().toggle_zoom(id);
+        self.projects.layout_mut().toggle_zoom(id);
         self.sync_visible_tabs(cx);
         cx.notify();
     }

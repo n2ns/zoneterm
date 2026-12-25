@@ -53,7 +53,7 @@ impl Tab {
     }
 
     /// Whether a new client ended a check that Resume still waits for.
-    pub(super) fn update_restart(&mut self, update: &crate::session::Update) -> bool {
+    pub(crate) fn update_restart(&mut self, update: &crate::session::Update) -> bool {
         if update.agent.is_some() {
             return self.restart.take().is_some_and(|offer| offer.checking());
         } else if update.exited
@@ -326,7 +326,8 @@ impl Workspace {
         };
         tab.resume_shell(*shell);
         let id = tab.id;
-        tab.session.set_visible(self.panes.visible().contains(&id));
+        tab.session
+            .set_visible(self.projects.panes().visible().contains(&id));
         tab.session.request_update();
         self.pty_changed(id);
         cx.notify();
@@ -336,7 +337,7 @@ impl Workspace {
         if self.tabs.active == Some(id) {
             self.text.cancel_composition();
             self.pointer.pressed.clear();
-            self.focus_reported = None;
+            self.terminal_focus.reported = None;
             self.host
                 .directory
                 .clone_from(&self.tabs.get(id).unwrap().cwd);
@@ -425,9 +426,7 @@ fn a_connection_lost_during_a_resume_keeps_its_session() {
     let mut asks = auto;
     asks.restrict_approval(agent, false);
     let update = |tab: &mut Tab, update: Update| {
-        tab.disconnected |= update.disconnected;
-        tab.update_identity(&update);
-        tab.update_restart(&update);
+        tab.apply_update(update);
     };
     let lost = |ended| Update {
         ended,

@@ -29,7 +29,7 @@ This document describes how the code is divided, where system-specific code belo
 
 | Path in `src/` | Responsibility |
 | --- | --- |
-| `workspace.rs`, `workspace/` | Window state and every action: startup, hosts, projects, restore, hibernation, input, pointer, search, previews, settings. `window_test/` holds the window test. |
+| `workspace.rs`, `workspace/` | Window construction, GPUI event handling and coordination between projects, terminals and views. `window_test/` holds the window tests. |
 | `ui.rs`, `ui/` | View construction: title bar, sidebar, panes, menus, dialogs, settings pages |
 | `screen.rs`, `screen/` | Capturing, caching and painting the terminal grid |
 | `desktop.rs`, `desktop/` | Services bound to the window: notifications, and placement and IME on Windows, quit handling and menu defaults on macOS |
@@ -38,6 +38,16 @@ This document describes how the code is divided, where system-specific code belo
 | `shortcuts.rs`, `keys.rs` | Configurable actions and terminal key encoding |
 | `theme/`, `directory_overrides.rs`, `glyph.rs` | Themes, per-folder settings and icons |
 | `inbox.rs`, `notifications.rs` | The notification center and system notifications |
+
+### Window state and actions
+
+Each window has one `Workspace`. Views read its state and call the same actions from menus, shortcuts and pointer handlers. The following modules own the decisions behind those actions.
+
+- `workspace/projects.rs` owns project order and pane layouts. When switching projects it exchanges the selected tab and current directory with `Tabs` and `Hosts`. `workspace/project_actions.rs` updates the sidebar and overlays. `TerminalFocus` in `workspace/selection.rs` tracks which terminal received focus.
+- `workspace/input/routing.rs` chooses the recipient of a key, paste or IME composition. `workspace/input/keyboard.rs` and `workspace/input.rs` deliver the event.
+- In `workspace/launch.rs`, `HostContext` resolves the launch default and applies history restrictions. `Tabs` registers the session or defers startup. `workspace/restore/ai.rs` limits automatic resumes to the permissions saved with the layout and verifies the conversation before launch.
+- `tabs/updates.rs` applies a PTY report to one tab and returns the next action. `workspace/updates.rs` handles shell return, closure, notifications and repaint scheduling.
+- `SettingsState` in `workspace/preferences/state.rs` owns the settings, writer and save errors. Each host tracks pending directory edits in `workspace/preferences/directories.rs`. On Windows, `workspace/sync.rs` checks revisions before applying changes from another window.
 
 ## Hosts and workspace roots
 
@@ -54,12 +64,15 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 
 | File | What is specific |
 | --- | --- |
-| `src/session.rs`, `src/workspace.rs`, `src/main.rs` | Process ownership, environment of local shells, window creation and quitting |
+| `src/session.rs`, `src/main.rs` | Process ownership, environment of local shells, window creation and quitting |
 | `src/ui/drop_files/paths.rs` | `wslpath` and WSL share paths on Windows, unchanged paths on macOS |
 | `src/tabs.rs` | Shell program names that do not count as titles |
 | `src/settings/fonts.rs` | Default fonts |
 | `src/shortcuts.rs` | Cmd instead of Ctrl on macOS, which leaves Ctrl to the shell |
 | `src/ui/titlebar.rs`, `src/ui/app_menu.rs` | Menus and window buttons in the title bar on Windows, the system menu bar on macOS |
+| `src/workspace/input/keyboard.rs` | Shortcut handling before the macOS application menu |
+| `src/workspace/preferences.rs` | macOS menu installation and Windows system path settings |
+| `src/workspace/launch.rs` | Shell availability messages for WSL and macOS |
 | `src/workspace/chrome.rs` | Full screen with edge reveal on Windows only |
 | `src/workspace/sync.rs` | Shared settings between windows, compiled only on Windows |
 | `src/workspace/hibernate.rs` | `HeapOptimizeResources` on Windows |

@@ -41,4 +41,4 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 
 ## Window tests
 
-- [ ] Run the `projects` window test on smaller screens. It needs a client area 1100 pixels high, which `fit_viewport` in `src/workspace/window_test.rs` could not reach on the Windows and Mac screens used for testing.
+- [ ] Run the `projects` window test on a smaller Mac display. The shorter viewport in `src/workspace/window_test/recent.rs` has passed on Windows.

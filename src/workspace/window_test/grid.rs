@@ -20,7 +20,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.launcher.is_none());
-            assert_eq!(app.panes.len(), 1);
+            assert_eq!(app.panes().len(), 1);
         })
         .unwrap();
     t.choose_layout(2, cx);
@@ -29,9 +29,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.gesture(divider(546.), divider(585.), cx);
     let grid = handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.panes.len(), 4);
-            assert_eq!(app.tabs.active, Some(app.panes[0]));
-            let bounds = |i: usize| app.tabs.get(app.panes[i]).unwrap().view.bounds;
+            assert_eq!(app.panes().len(), 4);
+            assert_eq!(app.tabs.active, Some(app.panes()[0]));
+            let bounds = |i: usize| app.tabs.get(app.panes()[i]).unwrap().view.bounds;
             assert_eq!(bounds(0).right().round(), px(575.));
             assert_eq!(bounds(0).bottom().round(), px(281.));
             assert_eq!(bounds(0).left(), bounds(2).left());
@@ -39,7 +39,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(bounds(2).top(), bounds(3).top());
             assert!(bounds(0).bottom() < bounds(2).top());
             assert!(app.focus.is_focused(win));
-            [0, 1, 2, 3].map(|i| (app.panes[i], bounds(i)))
+            [0, 1, 2, 3].map(|i| (app.panes()[i], bounds(i)))
         })
         .unwrap();
     appearance::check_grid(handle, cx);
@@ -48,7 +48,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.select_shell(cx);
     let added = handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.panes.len(), 5);
+            assert_eq!(app.panes().len(), 5);
             let added = app.current().unwrap();
             assert!(!grid.iter().any(|(id, _)| *id == added.id));
             for (id, bounds) in [grid[0], grid[1], grid[3]] {
@@ -74,7 +74,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(!app.tabs.contains(added));
-            assert_eq!(&*app.panes, grid.map(|(id, _)| id));
+            assert_eq!(&app.panes()[..], grid.map(|(id, _)| id));
             assert_eq!(app.tabs.active, Some(grid[2].0));
             for (id, bounds) in grid {
                 assert_eq!(app.tabs.get(id).unwrap().view.bounds, bounds);
@@ -85,7 +85,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.new_shell(cx);
     let existing = handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.panes.len(), 4);
+            assert_eq!(app.panes().len(), 4);
             assert_eq!(app.tabs.len(), 5);
             app.tabs.active.unwrap()
         })
@@ -94,9 +94,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, _| {
             assert_eq!(app.tabs.len(), 5);
-            assert_eq!(app.panes.len(), 5);
-            assert_eq!(app.panes[2], grid[2].0);
-            assert_eq!(app.panes[3], existing);
+            assert_eq!(app.panes().len(), 5);
+            assert_eq!(app.panes()[2], grid[2].0);
+            assert_eq!(app.panes()[3], existing);
             assert_eq!(app.tabs.active, Some(existing));
             assert!(app.focus.is_focused(win));
         })
@@ -106,13 +106,13 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert_eq!(app.tabs.len(), 4);
             assert_eq!(app.tabs.active, Some(grid[2].0));
-            assert_eq!(&*app.panes, grid.map(|(id, _)| id));
+            assert_eq!(&app.panes()[..], grid.map(|(id, _)| id));
         })
         .unwrap();
     t.click(710., 431., cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.tabs.active, Some(app.panes[3]))
+            assert_eq!(app.tabs.active, Some(app.panes()[3]))
         })
         .unwrap();
     // Handle the initial switch from mouse to keyboard
@@ -129,8 +129,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let expected = handle
         .update(cx, |app, win, cx| {
             use alacritty_terminal::vte::ansi::Processor;
-            for i in 0..app.panes.len() {
-                let id = app.panes[i];
+            for i in 0..app.panes().len() {
+                let id = app.panes()[i];
                 let index = app.tabs.index_of(id).unwrap();
                 let tab = &app.tabs[index];
                 let mut parser: Processor = Processor::new();
@@ -210,7 +210,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let first_label = point(px(260.), px(51.));
     let second_label = point(px(625.), px(51.));
     let keep = handle
-        .update(cx, |app, _, _| (app.panes[0], app.panes[1]))
+        .update(cx, |app, _, _| (app.panes()[0], app.panes()[1]))
         .unwrap();
     t.mouse_gesture(MouseButton::Right, first_label, first_label, cx);
     t.click(300., 101., cx);
@@ -228,7 +228,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.click(625., 326., cx);
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(&*app.panes, [keep.0, keep.1]);
+            assert_eq!(&app.panes()[..], [keep.0, keep.1]);
             assert_eq!(app.tabs.active, Some(keep.1));
             assert!(app.focus.is_focused(win));
         })
@@ -238,7 +238,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.launcher.is_none());
-            assert_eq!(&*app.panes, [keep.0, keep.1]);
+            assert_eq!(&app.panes()[..], [keep.0, keep.1]);
         })
         .unwrap();
     t.open_explorer(cx);

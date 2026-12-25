@@ -336,7 +336,7 @@ exit 2
             app.settings.restore_ai = false;
             app.save_layout();
             let count = app.tabs.len();
-            let layout = app.panes.len();
+            let layout = app.panes().len();
             eprintln!("handoff verified; restoring {count} tabs in {layout} panes");
             while let Some(id) = app.tabs.last().map(|tab| tab.id) {
                 app.close_now(id, cx);
@@ -344,7 +344,7 @@ exit 2
             app.storage.flush();
             let snapshot = crate::workspace::restore::Snapshot::load(&app.host.name);
             assert!(app.restore_layout(snapshot, cx));
-            assert_eq!((app.tabs.len(), app.panes.len()), (count, layout));
+            assert_eq!((app.tabs.len(), app.panes().len()), (count, layout));
             assert_eq!(app.project_roots().count(), 2);
             assert_eq!(app.project_root(), Some(HOME.as_str()));
             assert!(app.tabs.iter().all(|t| t.agent.is_none()));
@@ -460,7 +460,7 @@ async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients)
                     cx,
                 );
             }
-            assert_eq!(app.panes.len(), clients.len());
+            assert_eq!(app.panes().len(), clients.len());
             assert_eq!(app.tabs.len(), clients.len());
             app.arrange_with(layout_for(clients), None, cx);
         })

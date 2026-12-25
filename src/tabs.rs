@@ -2,6 +2,7 @@
 //! collection the sidebar, panes and persistence share.
 
 pub(crate) mod activity;
+pub(crate) mod updates;
 
 use crate::session::LaunchPolicy;
 use gpui::{Bounds, Pixels};

@@ -100,7 +100,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, _| {
             assert!(app.overlays.search.is_none() && app.focus.is_focused(win));
             assert_eq!(app.tabs.active, Some(2));
-            assert_eq!(app.panes.members(2), [1, 2]);
+            assert_eq!(app.panes().members(2), [1, 2]);
         })
         .unwrap();
     fullscreen::round_trip(handle, &press, &click, cx).await;
@@ -137,7 +137,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             // The folder and the scrollbar.
             assert_eq!(app.scroll.children_count(), 2);
             assert_eq!(app.tabs.len(), 2);
-            assert_eq!(&*app.panes, [2]);
+            assert_eq!(&app.panes()[..], [2]);
             assert!(app.focus.is_focused(win));
             let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
             parser.advance(&mut *app.tabs[0].session.grid_lock(), b"\x07");

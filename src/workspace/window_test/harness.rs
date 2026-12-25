@@ -52,7 +52,7 @@ impl Desktop {
             .update(cx, |app, _, _| {
                 app.tabs
                     .iter()
-                    .filter(|tab| app.panes.contains(&tab.id))
+                    .filter(|tab| app.panes().contains(&tab.id))
                     .map(|tab| (tab.view.bounds, app.tabs.active == Some(tab.id)))
                     .collect::<Vec<_>>()
             })

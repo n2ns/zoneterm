@@ -12,43 +12,31 @@ use crate::shortcuts::{Action, Shortcuts};
 use crate::ui::Preferences;
 use gpui::Keystroke;
 
-impl super::HostContext {
-    fn directories(&mut self, edit: DirectoryEdit) -> &mut Vec<String> {
-        match edit {
-            DirectoryEdit::Visit | DirectoryEdit::Forget => &mut self.recent,
-            DirectoryEdit::Pin(_) => &mut self.pinned,
-        }
-    }
-}
+mod directories;
+mod state;
+pub(super) use state::SettingsState;
 
 fn folders_not_saved(e: &std::io::Error) -> String {
     tr_fmt!("无法保存目录 · {e}", "Could not save folders · {e}")
 }
 
-impl Workspace {
-    pub(super) fn settings_writer(
-        initial: &settings::Settings,
-        cx: &mut Context<Self>,
-    ) -> settings::Writer {
-        let (tx, rx) = async_channel::bounded::<Result<(), settings::SaveError>>(1);
+impl SettingsState {
+    pub(super) fn load(cx: &mut Context<Workspace>) -> Self {
+        let settings = settings::Settings::load(cx);
+        crate::i18n::set_language(settings.language);
+        #[cfg(target_os = "macos")]
+        crate::ui::app_menu::install(&settings.shortcuts, cx);
+        let (state, rx) = Self::new(settings);
         cx.spawn(async move |view, cx| {
             while let Ok(result) = rx.recv().await {
                 if view
                     .update(cx, |app, cx| {
-                        let error = result.err().map(|failure| {
-                            if let Some((rejected, previous)) = failure.shortcuts
-                                && app.settings.shortcuts == rejected
-                            {
-                                app.settings.shortcuts = previous;
-                                #[cfg(target_os = "macos")]
-                                crate::ui::app_menu::install(&app.settings.shortcuts, cx);
-                                cx.notify();
-                            }
-                            let e = failure.error;
-                            tr_fmt!("无法保存设置 · {e}", "Could not save settings · {e}")
-                        });
-                        if app.settings_error != error {
-                            app.settings_error = error;
+                        let changed = app.settings.saved(result);
+                        #[cfg(target_os = "macos")]
+                        if changed.shortcuts {
+                            crate::ui::app_menu::install(&app.settings.shortcuts, cx);
+                        }
+                        if changed.shortcuts || changed.error {
                             cx.notify();
                         }
                     })
@@ -59,9 +47,11 @@ impl Workspace {
             }
         })
         .detach();
-        settings::Writer::new(initial, tx)
+        state
     }
+}
 
+impl Workspace {
     pub(crate) fn set_language(&mut self, language: LanguagePreference, cx: &mut Context<Self>) {
         if self.settings.language != language {
             self.settings.language = language;
@@ -134,67 +124,34 @@ impl Workspace {
         path: &str,
         cx: &mut Context<Self>,
     ) {
-        let Some(context) = self.host.named_mut(host) else {
+        let Some(write) = self
+            .host
+            .named_mut(host)
+            .and_then(|h| h.edit_directory(edit, path))
+        else {
             return;
         };
-        let dirs = context.directories(edit);
-        let previous = dirs.clone();
-        edit.apply(host, dirs, path);
-        // The file can hold a folder to drop that this window does not know.
-        let drop = matches!(edit, DirectoryEdit::Forget | DirectoryEdit::Pin(false));
-        if *dirs == previous && !drop {
-            return;
-        }
-        context.directory_revision = context.directory_revision.wrapping_add(1);
-        let revision = context.directory_revision;
-        context.directory_pending += 1;
-        let (tx, rx) = async_channel::bounded(1);
-        let host = host.to_owned();
-        let name = host.clone();
-        let path = path.to_owned();
-        self.storage.submit(move || {
-            let _ = tx.try_send(edit.save(name, path, previous));
-        });
+        let pending = write.submit(&self.storage);
         cx.spawn(async move |view, cx| {
-            let result = rx
-                .recv()
-                .await
-                .map_err(std::io::Error::other)
-                .and_then(|r| r);
+            let saved = pending.await;
             let _ = view.update(cx, |app, cx| {
-                let Some(context) = app.host.named_mut(&host) else {
+                let Some(context) = app.host.named_mut(&saved.host) else {
                     return;
                 };
-                // The host was removed in the meantime and has returned without this edit.
-                let Some(pending) = context.directory_pending.checked_sub(1) else {
-                    return;
-                };
-                context.directory_pending = pending;
-                match result {
-                    Ok(dirs) if context.directory_revision == revision => {
-                        let local = context.directories(edit);
-                        if *local != dirs {
-                            *local = dirs;
-                            app.refresh_shared_search(true, false);
-                            cx.notify();
-                        }
-                    }
-                    Ok(_) => (),
-                    Err(e) => {
-                        app.error = Some(folders_not_saved(&e));
-                        cx.notify();
-                    }
+                match context.folders_saved(saved) {
+                    Ok(true) => app.refresh_shared_search(true, false),
+                    Ok(false) => return,
+                    Err(e) => app.error = Some(folders_not_saved(&e)),
                 }
+                cx.notify();
             });
         })
         .detach();
     }
+
     pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) {
-        if let Err(e) = self.settings_writer.save(&self.settings) {
-            self.error = Some(tr_fmt!(
-                "无法保存设置 · {e}",
-                "Could not save settings · {e}"
-            ));
+        if let Err(message) = self.settings.save() {
+            self.error = Some(message);
         }
         cx.notify();
     }
@@ -345,15 +302,8 @@ impl Workspace {
         else {
             return;
         };
-        // Validate the new bindings before queueing them or changing the live map.
-        let mut next = self.settings.clone();
-        match edit(&mut next.shortcuts).and_then(|_| {
-            self.settings_writer
-                .save(&next)
-                .map_err(|e| tr_fmt!("保存失败 · {e}", "Save failed · {e}"))
-        }) {
+        match self.settings.change_shortcut(edit) {
             Ok(()) => {
-                self.settings = next;
                 editor.cancel();
                 #[cfg(target_os = "macos")]
                 crate::ui::app_menu::install(&self.settings.shortcuts, cx);

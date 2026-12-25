@@ -1,6 +1,6 @@
 //! Deliver PTY updates to their owning session and coalesce screen invalidations.
 use super::*;
-use crate::Status;
+use crate::{Status, tabs::updates::UpdateAction};
 
 /// Coalesces terminal output into at most one repaint per frame.
 #[derive(Default)]
@@ -148,53 +148,32 @@ impl Workspace {
                 format!("{name} · {error}")
             });
         }
-        let searchable_change = tab.agent != update.agent
-            || update.cwd.as_ref().is_some_and(|cwd| *cwd != tab.cwd)
-            || tab.conversation_title != update.conversation_title
-            || update
-                .title
-                .as_ref()
-                .is_some_and(|title| tab.title != *title);
-        let history_change =
-            searchable_change || tab.thread != update.thread || tab.status != update.status;
-        // Settings covers terminal output but still shows the status bar.
-        let panes_visible = self.overlays.preferences.is_none() && self.overlays.preview.is_none();
-        let mut redraw = tab.view.previews.bind(update.input_generation)
-            || update.ended.is_some()
-            || tab.reply_preview != update.reply_preview
-            || update.exited
-            || history_change
-            || (panes_visible && update.output && self.panes.visible().contains(&id));
-        if update.output || history_change {
-            tab.idle.touch();
-        }
-        tab.disconnected |= update.disconnected;
-        tab.update_identity(&update);
-        if tab.update_restart(&update) {
+        let result = tab.apply_update(update);
+        if result.restart_interrupted {
             self.error = Some(super::restart::state_changed());
         }
-        if update.exited && tab.shell.is_some() {
-            self.return_to_shell(index, cx);
-            return false;
-        }
-        if update.exited && update.shell_eof {
-            self.close_now(id, cx);
-            return false;
-        }
-        if let Some(path) = update.cwd {
-            if active == Some(id) && self.host.directory != path {
-                self.host.directory.clone_from(&path);
-                redraw = true;
+        let changes = match result.action {
+            UpdateAction::ReturnToShell => {
+                self.return_to_shell(index, cx);
+                return false;
             }
-            tab.cwd = path;
+            UpdateAction::Close => {
+                self.close_now(id, cx);
+                return false;
+            }
+            UpdateAction::Refresh(changes) => changes,
+        };
+        // Settings covers terminal output but still shows the status bar.
+        let mut redraw = changes.redraw
+            || (changes.output
+                && self.overlays.preferences.is_none()
+                && self.overlays.preview.is_none()
+                && self.projects.panes().visible().contains(&id));
+        if changes.reported_cwd && active == Some(id) && self.host.directory != tab.cwd {
+            self.host.directory.clone_from(&tab.cwd);
+            redraw = true;
         }
-        if let Some(title) = update.title {
-            tab.title = title;
-        }
-        tab.conversation_title = update.conversation_title;
-        tab.reply_preview = update.reply_preview;
-        if update.status != tab.status {
-            tab.status = update.status;
+        if changes.status_changed {
             self.alerts.status_changed(
                 tab,
                 focused != Some(id),
@@ -203,13 +182,13 @@ impl Workspace {
             );
         }
         let running = !tab.exited;
-        if history_change && tab.thread.is_some() {
+        if changes.record_history {
             self.record_history(id);
         }
-        if update.output {
+        if changes.output {
             self.refresh_find(id, cx);
         }
-        if searchable_change {
+        if changes.refresh_search {
             redraw |= self.refresh_search_tab(id);
         }
         if redraw {

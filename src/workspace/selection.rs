@@ -1,41 +1,69 @@
 //! Selection, pane membership and terminal focus reporting.
 use super::*;
-use crate::order::pane_insert_index;
+use crate::{inbox::Inbox, tabs::Tabs};
 
-impl Workspace {
-    pub(super) fn focused_terminal(&self) -> Option<usize> {
-        self.tabs.active.filter(|_| {
-            self.window_active
-                && self.overlays.preview.is_none()
-                && self.overlays.preferences.is_none()
-                && !self.overlays.protects_confirmation()
+/// Native window activation and DECSET 1004 reporting are independent of the
+/// GPUI focus handle shared by the text fields.
+pub(super) struct TerminalFocus {
+    pub(super) active: bool,
+    pub(super) reported: Option<usize>,
+}
+
+impl TerminalFocus {
+    pub(super) fn new(active: bool) -> Self {
+        Self {
+            active,
+            reported: None,
+        }
+    }
+
+    fn target(&self, tabs: &Tabs, overlays: &overlays::Overlays) -> Option<usize> {
+        tabs.active.filter(|_| {
+            self.active
+                && overlays.preview.is_none()
+                && overlays.preferences.is_none()
+                && !overlays.protects_confirmation()
         })
     }
 
-    pub(super) fn set_window_active(&mut self, active: bool, cx: &mut Context<Self>) {
-        self.window_active = active;
-        self.report_focus();
-        cx.notify();
-    }
-
-    /// Send focus in/out (CSI I / CSI O) when the focused terminal changes, to
-    /// terminals whose programs enabled focus reporting.
-    pub(super) fn report_focus(&mut self) {
-        let focused = self.focused_terminal();
-        if focused == self.focus_reported {
+    fn report(&mut self, focused: Option<usize>, tabs: &Tabs, inbox: &mut Inbox) {
+        if focused == self.reported {
             return;
         }
         if let Some(id) = focused {
-            self.alerts.inbox.mark_read(id);
+            inbox.mark_read(id);
         }
-        for (id, bytes) in [(self.focus_reported, b"\x1b[O"), (focused, b"\x1b[I")] {
-            if let Some(tab) = id.and_then(|id| self.tabs.live(id))
+        for (id, bytes) in [(self.reported, b"\x1b[O"), (focused, b"\x1b[I")] {
+            if let Some(tab) = id.and_then(|id| tabs.live(id))
                 && tab.session.mode().contains(TermMode::FOCUS_IN_OUT)
             {
                 tab.session.reply(bytes.to_vec());
             }
         }
-        self.focus_reported = focused;
+        self.reported = focused;
+    }
+}
+
+impl Workspace {
+    pub(super) fn clear_tab_input(&mut self) {
+        self.text.cancel_composition();
+        self.text.edit = None;
+        self.pointer.pressed.clear();
+    }
+
+    pub(super) fn focused_terminal(&self) -> Option<usize> {
+        self.terminal_focus.target(&self.tabs, &self.overlays)
+    }
+
+    pub(super) fn set_window_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        self.terminal_focus.active = active;
+        self.report_focus();
+        cx.notify();
+    }
+
+    pub(super) fn report_focus(&mut self) {
+        self.terminal_focus
+            .report(self.focused_terminal(), &self.tabs, &mut self.alerts.inbox);
     }
 
     pub(super) fn sync_visible_tabs(&mut self, cx: &mut Context<Self>) {
@@ -51,7 +79,11 @@ impl Workspace {
             if Some(self.tabs[index].id) != self.tabs.active {
                 self.tabs[index].cancel_restart_check();
             }
-            let visible = self.panes.visible().contains(&self.tabs[index].id);
+            let visible = self
+                .projects
+                .panes()
+                .visible()
+                .contains(&self.tabs[index].id);
             if self.tabs[index].idle.set_visible(visible) {
                 self.tabs[index].session.set_visible(visible);
             }
@@ -78,22 +110,13 @@ impl Workspace {
             let project = self.projects.ensure(&self.tabs[index].directory);
             self.load_project(project, cx);
         }
-        let tab = &self.tabs[index];
-        self.panes.select(id, self.tabs.active, |members| {
-            let peers = self
-                .tabs
-                .iter()
-                .filter(|t| t.directory == tab.directory && !self.tabs.is_pinned(t.id))
-                .map(|t| (t.id, t.number));
-            pane_insert_index(members, peers, tab.number)
-        });
         self.overlays.context_menu = None;
         self.overlays.preview = None;
         if self.tabs.active != Some(id) || self.text.edit.is_some() {
             self.text.cancel_composition();
         }
-        self.tabs.active = Some(id);
-        self.host.directory.clone_from(&self.tabs[index].cwd);
+        self.projects
+            .select_tab(&mut self.tabs, &mut self.host, index);
         self.text.edit = None;
         self.error = None;
         self.sync_visible_tabs(cx);
@@ -111,14 +134,7 @@ impl Workspace {
         dest: crate::panes::Destination,
         cx: &mut Context<Self>,
     ) {
-        if !self
-            .tabs
-            .get(id)
-            .is_some_and(|tab| self.project_root() == Some(&tab.directory))
-        {
-            return;
-        }
-        if self.panes.relocate(id, dest, &self.tabs.pinned) {
+        if self.projects.relocate(&self.tabs, id, dest) {
             self.activate(id, cx);
         }
     }
@@ -136,15 +152,8 @@ impl Workspace {
 
     pub(crate) fn collapse(&mut self, id: usize, win: &Window, cx: &mut Context<Self>) {
         let area = self.pane_area(win);
-        if let Some(next) = self.panes.collapse(id, area, &self.tabs.pinned) {
-            self.activate(
-                if self.tabs.active == Some(id) {
-                    next
-                } else {
-                    self.tabs.active.unwrap_or(next)
-                },
-                cx,
-            );
+        if let Some(next) = self.projects.collapse(&self.tabs, id, area) {
+            self.activate(next, cx);
         }
     }
 

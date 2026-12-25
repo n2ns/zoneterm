@@ -94,7 +94,7 @@ impl Workspace {
             }
             Action::Collapse => {
                 if let Some(id) = self.tabs.active
-                    && self.panes.len() > 1
+                    && self.projects.panes().len() > 1
                 {
                     self.collapse(id, win, cx);
                 }
