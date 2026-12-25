@@ -3,7 +3,7 @@
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::ExitStatusExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// Like GNU timeout: run `command` in a new process group and kill the whole group after
@@ -14,14 +14,25 @@ pub fn time_limit(seconds: &str, command: &[String]) -> i32 {
     };
     // The group is this process and everything it starts.
     unsafe { libc::setpgid(0, 0) };
-    let Ok(mut child) = Command::new(program).args(args).spawn() else {
+    let Ok(mut child) = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .spawn()
+    else {
         return 127;
     };
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(seconds));
         unsafe { libc::kill(-libc::getpid(), libc::SIGKILL) };
     });
+    // Keep the deadline alive until the last writer closes stdout, even if the
+    // login shell exits first. Drain before waiting so large output cannot block it.
+    let mut pipe = child.stdout.take().expect("piped stdout");
+    let mut out = std::io::stdout().lock();
+    let copied = std::io::copy(&mut pipe, &mut out).and_then(|_| out.flush());
+    drop(pipe);
     match child.wait() {
+        Ok(_) if copied.is_err() => 125,
         Ok(status) => status
             .code()
             .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)),
@@ -109,6 +120,10 @@ mod tests {
         assert!(elapsed < Duration::from_secs(10));
         assert_eq!(output.status.signal(), Some(libc::SIGKILL));
         assert!(!String::from_utf8_lossy(&output.stdout).contains("late"));
+        // A login script can finish while a descendant still holds stdout.
+        let (output, elapsed) = run(&["1", "/bin/sh", "-c", "sleep 4 & exit 0"]);
+        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+        assert_eq!(output.status.signal(), Some(libc::SIGKILL));
     }
 
     #[test]

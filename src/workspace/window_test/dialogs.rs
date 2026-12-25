@@ -228,8 +228,25 @@ fn closing(t: Desktop, cx: &mut gpui::AsyncApp) {
     assert_eq!(opened(t, cx), (false, false));
 }
 
+pub(super) fn open_about(t: Desktop, cx: &mut gpui::AsyncApp) {
+    // macOS opens About from the system menu bar.
+    if cfg!(windows) {
+        t.click(244., 18., cx);
+        t.click(280., 260., cx);
+    } else {
+        t.handle
+            .update(cx, |app, win, cx| app.set_about(true, win, cx))
+            .unwrap();
+    }
+    t.handle
+        .update(cx, |app, _, _| {
+            assert!(app.overlays.about && app.overlays.menu.is_none());
+        })
+        .unwrap();
+}
+
 /// The middle of the button in the upper right corner of a dialog.
-fn close_button(t: Desktop, name: &str, cx: &mut gpui::AsyncApp) -> gpui::Point<Pixels> {
+pub(super) fn close_button(t: Desktop, name: &str, cx: &mut gpui::AsyncApp) -> gpui::Point<Pixels> {
     t.window
         .update(cx, |_, win, cx| win.draw(cx).clear(cx))
         .unwrap();
@@ -347,22 +364,39 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     #[cfg(not(windows))]
     let _ = original;
     fit_viewport(t.window, 1160., 740., cx).await;
-    // The confirm button of the handoff pastes the text into the shell, which stands in for an AI
-    // client that waits. The second click of a double click belongs to the step before. macOS
-    // counts a slow click as zero.
+    // The shell already owns the PTY but the window can still show its previous AI client.
     let agent = n2n_terminal::ai::Agent::Claude;
     live::until(t.handle, cx, "a shell that takes pasted text", |app| {
         let mode = app.current().unwrap().session.mode();
         mode.contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE)
     })
     .await;
-    for (count, open) in [(2, true), (0, false)] {
+    let index = t
+        .handle
+        .update(cx, |app, _, _| {
+            app.tabs.index_of(app.tabs.active.unwrap()).unwrap()
+        })
+        .unwrap();
+    // The second click of a double click belongs to the previous step. macOS counts
+    // a slow click as zero.
+    for (count, open) in [(1, true), (2, true), (0, false)] {
+        if count == 2 {
+            t.foreground(index, Some(agent), cx).await;
+            t.handle
+                .update(cx, |app, _, _| {
+                    let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
+                    parser.advance(&mut *app.tabs[index].session.grid_lock(), b"\x1b[?2004h");
+                })
+                .unwrap();
+        }
         let button = t
             .handle
             .update(cx, |app, win, cx| {
                 let id = app.tabs.active.unwrap();
                 let tab = app.tabs.get_mut(id).unwrap();
-                tab.agent = Some(agent);
+                if count == 1 {
+                    tab.agent = Some(agent);
+                }
                 tab.status = Status::Idle;
                 app.overlays.handoff = Some(Handoff {
                     source: usize::MAX,
@@ -379,9 +413,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .unwrap();
         recent::click(t, button, count, cx);
         t.handle
-            .update(cx, |app, _, _| {
+            .update(cx, |app, win, cx| {
                 assert_eq!(app.overlays.handoff.is_some(), open, "{count}");
+                if count == 1 {
+                    app.tabs[index].agent = None;
+                    app.cancel_handoff(win, cx);
+                }
             })
             .unwrap();
     }
+    t.foreground(index, None, cx).await;
 }

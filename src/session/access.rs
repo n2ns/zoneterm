@@ -1,6 +1,6 @@
 //! Narrow handles for asynchronous work and short-lived grid access.
 use super::{Agent, Proxy, Session, State};
-use crate::SessionId;
+use crate::{SessionId, Status};
 use alacritty_terminal::{Term, sync::FairMutex, term::TermMode};
 use std::ops::DerefMut;
 use std::sync::{Arc, Weak};
@@ -54,7 +54,20 @@ impl InputTarget {
     }
 
     pub fn deliver(&self, session: &Session, encode: impl FnOnce(TermMode) -> Vec<u8>) -> bool {
-        session.input_checked(Some(self), encode)
+        session.input_checked(Some(self), |mode| Some(encode(mode)))
+    }
+
+    /// Recheck the foreground and paste mode under the grid lock before queueing the draft.
+    pub fn deliver_handoff(&self, session: &Session, bytes: Vec<u8>) -> bool {
+        session.input_checked(Some(self), |mode| {
+            let state = session.proxy.state.lock();
+            (mode.contains(TermMode::BRACKETED_PASTE)
+                && state.activity.agent().is_some()
+                && !state.activity.session_ended()
+                && !state.binding.has_pending_source()
+                && matches!(state.activity.current(), Status::Idle | Status::Done))
+            .then_some(bytes)
+        })
     }
 }
 
@@ -113,6 +126,7 @@ impl Session {
     ) -> Option<InputTarget> {
         let state = self.proxy.state.lock();
         if state.update.exited
+            || state.activity.session_ended()
             || (agent.is_some() && state.binding.has_pending_source())
             || state.activity.agent() != agent
             || state.activity.thread() != thread.as_ref()

@@ -97,12 +97,16 @@ if [ "$n2n_mode" = "--agent" ]; then
                 "$@"
             ' n2n-launch "$(/bin/pwd -P)" "${HOME-}" "$name" "$@"
         )
-    elif [ -n "$n2n_return" ]; then
-        shift
-        ( login_shell -ilc '[ "$1" -ef . ] || exit 1; shift; "$@"' n2n-launch "$n2n_return" "$@" )
     else
-        shift
-        ( login_shell -ilc '"$@"' n2n-launch "$@" )
+        # Host startup can fall back to another directory, and a profile can change it again.
+        (
+            name=$2
+            directory=$3
+            if [ "$directory" = "~" ]; then directory=${HOME-}; fi
+            [ "$directory" -ef . ] || exit 1
+            shift 3
+            login_shell -ilc '[ "$1" -ef . ] || exit 1; shift; "$@"' n2n-launch "$directory" "$name" "$@"
+        )
     fi
     @HELPER@ report 7506 "exit:$?" 2>/dev/null
     # An in-place launch already has a shell waiting in the original PTY.

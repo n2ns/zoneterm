@@ -21,7 +21,7 @@ zsh is the default login shell on macOS.
 
 ## Launch integration
 
-Launch a client from the menu, or type its command in an interactive Bash or zsh login shell in WSL, on macOS or on an SSH host. N2N places adapter scripts in a private temporary directory for that terminal and removes them when it exits. Your shell startup files and AI configuration stay unchanged. Launches through an absolute path, `command`, another shell, or custom arguments may rely solely on terminal protocols and fallback detection.
+Launch a client from the menu, or type its command in an interactive Bash or zsh login shell in WSL, on macOS or on an SSH host. N2N places adapter scripts in a private temporary directory for that terminal and removes them when it exits. Your shell startup files and AI configuration stay unchanged. When N2N launches a client, it checks the working directory before and after loading the login profile. If the selected folder is missing or the profile switches folders, the client does not start. Launches through an absolute path, `command`, another shell, or custom arguments may rely solely on terminal protocols and fallback detection.
 
 OpenCode integration targets [OpenCode CLI V2](https://opencode.ai/docs/cli/) (tested with `@opencode/cli` 2.6.4). For a standard local launch N2N uses `--standalone` and adds its plugin through a process-local CLI configuration overlay. N2N hides OpenCode's shared tab strip unless a tab preference is configured. Existing plugin entries are retained. If the overlay cannot be merged safely, N2N skips the plugin and session tracking is unavailable. Startup recovery checks the exact `ses_` key in the default local database before using `--session`. It excludes child sessions, remote workspaces and archived records.
 
@@ -78,7 +78,7 @@ System notifications are off by default. Enable **Settings → AI Agents → Win
 
 ### Resume in the same tab
 
-After a detected AI client exits, use **Resume** or **New chat** in the terminal. Dismissing the prompt keeps the actions in the tab menu as **Resume AI Session** and **New AI Session**. Resume requires a trusted session ID and checks the saved session before launching. If the session is already open, N2N selects that terminal. A new launch uses the original directory and leaves the shell and any unsent input intact. Exiting the client returns to that shell.
+After a detected AI client exits, use **Resume** or **New chat** in the terminal. Dismissing the prompt keeps the actions in the tab menu as **Resume AI Session** and **New AI Session**. Resume requires a trusted session ID and checks the saved session before launching. If the session is already open, N2N selects that terminal. A new launch uses the original directory and leaves the shell and any unsent input intact. Exiting the client returns to that shell. Repeated resumes keep the client's approval restrictions even if the underlying shell allows automatic approval.
 
 ### Restore on startup
 
@@ -96,4 +96,4 @@ Missing clients, invalid or duplicate references and unverified records fall bac
 
 ## Hand off text to another client
 
-Select text and choose **Edit → Hand Off Selection to AI** to preview it. Choose and launch the target client, then confirm to place the text in its input field. You press Enter yourself after either a drop or a handoff.
+Select text and choose **Edit → Hand Off Selection to AI** to preview it. Choose and launch the target client, then confirm to place the text in its input field. N2N checks that the same client and conversation are still ready for bracketed paste when you confirm. You press Enter yourself after either a drop or a handoff.

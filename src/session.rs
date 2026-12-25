@@ -513,19 +513,21 @@ impl Session {
     }
 
     pub fn input(&self, bytes: Vec<u8>) {
-        self.input_checked(None, |_| bytes);
+        self.input_checked(None, |_| Some(bytes));
     }
 
     fn input_checked(
         &self,
         target: Option<&InputTarget>,
-        encode: impl FnOnce(alacritty_terminal::term::TermMode) -> Vec<u8>,
+        encode: impl FnOnce(alacritty_terminal::term::TermMode) -> Option<Vec<u8>>,
     ) -> bool {
         let mut term = self.term.lock();
         if target.is_some_and(|target| !target.matches(self)) {
             return false;
         }
-        let bytes = encode(*term.mode());
+        let Some(bytes) = encode(*term.mode()) else {
+            return false;
+        };
         self.anchor.take();
         term.selection = None;
         if term.grid().display_offset() != 0 {
@@ -767,11 +769,11 @@ mod tests {
         ] {
             assert_eq!(
                 Launch::New(agent).arguments(cwd).unwrap(),
-                ["--agent", command]
+                ["--agent", command, cwd]
             );
             assert_eq!(
                 Launch::Resume(agent, id.clone()).arguments(cwd).unwrap(),
-                ["--agent", command, flag, &key]
+                ["--agent", command, cwd, flag, &key]
             );
             assert_eq!(
                 Launch::Restore(agent, id.clone()).arguments(cwd).unwrap(),
@@ -1363,6 +1365,50 @@ mod tests {
         );
         assert!(
             matches!(&proxy.endpoint.lock().writer, Writer::Starting(bytes) if bytes.is_empty())
+        );
+    }
+
+    #[test]
+    fn handoff_requires_the_same_idle_client_and_bracketed_paste_at_delivery() {
+        let (session, _) = Session::pending(WindowSize {
+            num_cols: 20,
+            num_lines: 4,
+            cell_width: 8,
+            cell_height: 16,
+        });
+        let proxy = &session.proxy;
+        proxy.state.lock().binding = Binding::new(KEY.into());
+        let send = |body: &str| proxy.private_osc(monitor(body).as_bytes());
+        let id = test_id(1);
+        send("fg:pi:42");
+        send(&format!("source:pi:42:start:{id}"));
+        let target = session
+            .input_target(Some(Agent::Pi), Some(id.clone()))
+            .unwrap();
+        let deliver = || target.deliver_handoff(&session, b"draft".to_vec());
+        assert!(!deliver());
+        let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
+        parser.advance(&mut *session.grid_lock(), b"\x1b[?2004h");
+        send(&format!("source:pi:42:running:{id}"));
+        assert!(!deliver());
+        send(&format!("source:pi:42:done:{id}"));
+        assert!(deliver());
+        send("fg:");
+        assert!(!deliver());
+        send("fg:claude:43");
+        send(&format!("source:claude:43:start:{id}"));
+        send(&format!("source:claude:43:end:{id}"));
+        assert!(session.input_target(Some(Agent::Claude), None).is_none());
+        let next = test_id(2);
+        send(&format!("source:claude:43:start:{next}"));
+        assert!(
+            session
+                .input_target(Some(Agent::Claude), Some(next))
+                .unwrap()
+                .deliver_handoff(&session, b"new".to_vec())
+        );
+        assert!(
+            matches!(&proxy.endpoint.lock().writer, Writer::Starting(bytes) if bytes == b"draftnew")
         );
     }
 

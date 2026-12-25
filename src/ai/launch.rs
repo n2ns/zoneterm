@@ -20,14 +20,13 @@ impl Launch {
             "--agent"
         };
         let (agent, id) = match self {
-            Self::New(agent) => return Ok(vec![mode.into(), agent.command().into()]),
+            Self::New(agent) => {
+                return Ok(vec![mode.into(), agent.command().into(), directory.into()]);
+            }
             Self::Resume(agent, id) | Self::Restore(agent, id) => (*agent, id),
             Self::Cmd => return Err(io::ErrorKind::Unsupported.into()),
         };
-        let mut args = vec![mode.into(), agent.command().into()];
-        if restore {
-            args.push(directory.into());
-        }
+        let mut args = vec![mode.into(), agent.command().into(), directory.into()];
         if !restore && agent.requires_verified_resume() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,

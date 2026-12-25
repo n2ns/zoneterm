@@ -155,8 +155,65 @@ fn line(text: &[u8], name: &str, key: &PublicKey, hash: bool) -> io::Result<Stri
     ))
 }
 
-/// Record `key` for `name` at the end of `file`, with the name hashed if `hash`.
-pub(super) fn add(file: &Path, name: &str, key: &PublicKey, hash: bool) -> io::Result<()> {
+/// Alias locks cannot protect a file shared by several hosts and windows. Keep
+/// one stable lock across the entire update, including replacement of the inode.
+fn write_lock(_file: &Path) -> io::Result<std::fs::File> {
+    #[cfg(not(test))]
+    let dir = crate::platform::paths::config_root()
+        .ok_or(io::ErrorKind::NotFound)?
+        .join("N2N Terminal");
+    #[cfg(test)]
+    let dir = _file.parent().expect("test fixture directory").to_owned();
+    std::fs::create_dir_all(&dir)?;
+    let lock = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join("known-hosts.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+impl Records {
+    /// A prompt can outlive a change in another window. Return false if the
+    /// decision no longer applies. Line numbers can shift when other hosts change.
+    pub(super) fn save(
+        &self,
+        files: &[PathBuf],
+        own: usize,
+        record: Option<&Path>,
+        name: &str,
+        key: &PublicKey,
+        hash: bool,
+    ) -> io::Result<bool> {
+        let Some(file) = record.or_else(|| files.first().map(PathBuf::as_path)) else {
+            return Ok(true);
+        };
+        let _lock = write_lock(file)?;
+        let current = Self::read(files, name);
+        let unchanged = self.0.len() == current.0.len()
+            && self.0.iter().zip(&current.0).all(|(a, b)| {
+                a.file == b.file && a.revoked == b.revoked && a.key.key_data() == b.key.key_data()
+            });
+        if !unchanged {
+            return Ok(matches!(current.check(key), Trust::Known));
+        }
+        match current.check(key) {
+            Trust::Known => {}
+            Trust::Revoked(_) => return Ok(false),
+            Trust::Unknown => {
+                if let Some(file) = record {
+                    append(file, name, key, hash)?;
+                }
+            }
+            Trust::Changed(_) => replace(&files[..own], record, name, key, hash)?,
+        }
+        Ok(true)
+    }
+}
+
+fn append(file: &Path, name: &str, key: &PublicKey, hash: bool) -> io::Result<()> {
     if let Some(directory) = file.parent() {
         std::fs::create_dir_all(directory)?;
     }
@@ -170,7 +227,7 @@ pub(super) fn add(file: &Path, name: &str, key: &PublicKey, hash: bool) -> io::R
 
 /// Record `key` for `name` in `record` instead of every key that `files` trust for it. What they
 /// say about other servers stays.
-pub(super) fn replace(
+fn replace(
     files: &[PathBuf],
     record: Option<&Path>,
     name: &str,
@@ -193,7 +250,7 @@ pub(super) fn replace(
             write(file, &kept)?;
         }
     }
-    missing.map_or(Ok(()), |file| add(file, name, key, hash))
+    missing.map_or(Ok(()), |file| append(file, name, key, hash))
 }
 
 /// `text` without the trusted keys of `name`.
@@ -249,14 +306,22 @@ fn write(file: &Path, text: &[u8]) -> io::Result<()> {
     // The file itself can be a link.
     let file = file.canonicalize()?;
     let mut name = file.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".n2n-{}", std::process::id()));
+    name.push(format!(
+        ".n2n-{:016x}",
+        getrandom::u64().map_err(io::Error::other)?
+    ));
     let new = file.with_file_name(name);
-    let written = std::fs::File::create(&new).and_then(|mut output| {
-        #[cfg(unix)]
-        output.set_permissions(file.metadata()?.permissions())?;
-        output.write_all(text)?;
-        output.sync_all()
-    });
+    let mut output = std::fs::File::create_new(&new)?;
+    #[cfg(unix)]
+    let permissions = file
+        .metadata()
+        .and_then(|m| output.set_permissions(m.permissions()));
+    #[cfg(windows)]
+    let permissions = Ok(());
+    let written = permissions
+        .and_then(|()| output.write_all(text))
+        .and_then(|()| output.sync_all());
+    drop(output);
     let replaced = written.and_then(|()| put(&new, &file));
     // After some failures of Windows, the new file is the only one.
     if replaced.is_err() && file.exists() {
@@ -417,6 +482,74 @@ mod tests {
         assert_eq!(state(&text, "h", &key), "unknown");
     }
 
+    fn save(files: &[PathBuf], file: &Path, host: &str, key: &PublicKey, hash: bool) {
+        assert!(
+            Records::read(files, host)
+                .save(files, files.len(), Some(file), host, key, hash)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn stale_confirmation_cannot_overwrite_a_new_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("known_hosts");
+        let files = std::slice::from_ref(&file);
+        let old = key(Algorithm::Ed25519);
+        let first = key(Algorithm::Ed25519);
+        let second = key(Algorithm::Ed25519);
+        let empty = Records::read(files, "h");
+        save(files, &file, "h", &old, false);
+        assert!(empty.save(files, 1, Some(&file), "h", &old, false).unwrap());
+        assert!(
+            !empty
+                .save(files, 1, Some(&file), "h", &second, false)
+                .unwrap()
+        );
+        assert_eq!(Records::read(files, "h").0.len(), 1);
+        let before = Records::read(files, "h");
+        assert!(matches!(before.check(&second), Trust::Changed(_)));
+        save(files, &file, "h", &first, false);
+        assert!(
+            !before
+                .save(files, 1, Some(&file), "h", &second, false)
+                .unwrap()
+        );
+        assert!(matches!(
+            Records::read(files, "h").check(&first),
+            Trust::Known
+        ));
+    }
+
+    #[test]
+    fn simultaneous_logins_keep_appended_and_replaced_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("known_hosts");
+        let old = key(Algorithm::Ed25519);
+        let new = key(Algorithm::Ed25519);
+        let hosts = ["first", "second", "third", "fourth"];
+        for host in &hosts[..2] {
+            save(std::slice::from_ref(&file), &file, host, &old, false);
+        }
+        let ready = std::sync::Barrier::new(hosts.len());
+        std::thread::scope(|scope| {
+            for host in &hosts {
+                let (ready, file, new) = (&ready, &file, &new);
+                let files = std::slice::from_ref(file);
+                let before = Records::read(files, host);
+                scope.spawn(move || {
+                    ready.wait();
+                    assert!(before.save(files, 1, Some(file), host, new, false).unwrap());
+                });
+            }
+        });
+        for host in hosts {
+            let records = Records::read(std::slice::from_ref(&file), host);
+            assert!(matches!(records.check(&new), Trust::Known), "{host}");
+            assert!(matches!(records.check(&old), Trust::Changed(_)), "{host}");
+        }
+    }
+
     #[test]
     fn a_replaced_key_keeps_what_the_files_say_about_other_servers() {
         let (old, new) = (key(Algorithm::Ed25519), key(Algorithm::Ed25519));
@@ -430,7 +563,7 @@ mod tests {
         let files = ["missing", "one", "two"].map(|name| directory.path().join(name));
         std::fs::write(&files[1], &text).unwrap();
         std::fs::write(&files[2], format!("H {o}\n\u{e4} {o}\n")).unwrap();
-        replace(&files, Some(&files[1]), "h", &new, false).unwrap();
+        save(&files, &files[1], "h", &new, false);
         let read = |file: &Path| std::fs::read_to_string(file).unwrap();
         assert_eq!(
             read(&files[1]),
@@ -441,14 +574,15 @@ mod tests {
         );
         assert_eq!(read(&files[2]), format!("\u{e4} {o}\n"));
         assert!(!files[0].exists());
-        // Nothing else is left behind, and only the new key is trusted.
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
+        // Only the files and the fixture's lock remain.
+        assert!(directory.path().join("known-hosts.lock").exists());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 3);
         let trust = |name, key| Records::read(&files, name).check(key);
         assert!(matches!(trust("h", &new), Trust::Known));
         assert!(matches!(trust("h", &old), Trust::Revoked(_)));
         assert!(matches!(trust("hy", &old), Trust::Known));
         // The first file of the user may not exist yet.
-        replace(&files, Some(&files[0]), "other", &new, true).unwrap();
+        save(&files, &files[0], "other", &new, true);
         let records = Records::read(&files, "other");
         assert!(matches!(records.check(&new), Trust::Known));
         assert!(matches!(records.check(&old), Trust::Changed(_)));
@@ -461,8 +595,8 @@ mod tests {
     fn a_replaced_key_keeps_the_access_rights_of_the_file() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("known_hosts");
-        let key = key(Algorithm::Ed25519);
-        std::fs::write(&file, format!("h {}\n", key.to_openssh().unwrap())).unwrap();
+        let old = key(Algorithm::Ed25519);
+        std::fs::write(&file, format!("h {}\n", old.to_openssh().unwrap())).unwrap();
         let rights = |args: &[&str]| {
             let mut icacls = std::process::Command::new("icacls");
             let output = icacls.arg(&file).args(args).output().unwrap();
@@ -473,11 +607,12 @@ mod tests {
         rights(&["/inheritance:r", "/grant:r", "*S-1-3-4:F", "*S-1-1-0:R"]);
         let before = rights(&[]);
         let files = [file.clone()];
-        replace(&files, Some(&file), "h", &key, true).unwrap();
+        save(&files, &file, "h", &key(Algorithm::Ed25519), true);
         assert!(!std::fs::read_to_string(&file).unwrap().starts_with("h "));
         let text = String::from_utf8_lossy;
         assert_eq!(text(&rights(&[])), text(&before));
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+        assert!(directory.path().join("known-hosts.lock").exists());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
     }
 
     #[test]
@@ -486,11 +621,17 @@ mod tests {
         // The directory of the file may not exist yet.
         let file = directory.path().join(".ssh/known_hosts");
         let (first, second) = (key(Algorithm::Ed25519), key(Algorithm::Ed25519));
-        add(&file, "a", &first, false).unwrap();
+        save(std::slice::from_ref(&file), &file, "a", &first, false);
         // The last line of an edited file may have no line end.
         let text = std::fs::read_to_string(&file).unwrap();
         std::fs::write(&file, text.trim_end()).unwrap();
-        add(&file, "[b]:2200", &second, true).unwrap();
+        save(
+            std::slice::from_ref(&file),
+            &file,
+            "[b]:2200",
+            &second,
+            true,
+        );
         let files = [file.clone()];
         assert!(matches!(
             Records::read(&files, "a").check(&first),

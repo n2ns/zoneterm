@@ -216,15 +216,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     for backdrop in [false, true] {
-        // macOS opens About from the system menu bar.
-        if cfg!(windows) {
-            t.click(244., 18., cx);
-            t.click(280., 260., cx);
-        } else {
-            handle
-                .update(cx, |app, win, cx| app.set_about(true, win, cx))
-                .unwrap();
-        }
+        dialogs::open_about(t, cx);
         t.click(580., 370., cx);
         t.press(shortcut!("n"), cx);
         handle

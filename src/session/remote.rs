@@ -25,24 +25,41 @@ impl Session {
             osc52: Osc52::OnlyCopy,
             ..Default::default()
         });
+        let agent = launcher(args);
         let token = protocol::token()?;
         let script = script(&token, args, policy, &host::ssh_helper_path(host));
         proxy.state.lock().binding = Binding::new(token);
         let (host, directory) = (host.to_owned(), directory.to_owned());
         std::thread::Builder::new()
             .name("SSH reader".into())
-            .spawn(move || match ssh::open(&host, &directory, &script, size) {
-                Ok((input, reader)) => {
-                    if proxy.attach(input) {
-                        read(&term, &proxy, reader);
+            .spawn(
+                move || match ssh::open(&host, &directory, &script, size, agent) {
+                    Ok((input, reader)) => {
+                        if proxy.attach(input) {
+                            read(&term, &proxy, reader);
+                        }
                     }
-                }
-                Err(message) => {
-                    proxy.state.lock().update.disconnected = true;
-                    proxy.fail(message);
-                }
-            })?;
+                    Err(message) => {
+                        proxy.state.lock().update.disconnected = true;
+                        proxy.fail(message);
+                    }
+                },
+            )?;
         Ok((session, rx))
+    }
+}
+
+/// Expose only a compiled client name to the remote launcher's process list.
+fn launcher(args: &[String]) -> Option<Agent> {
+    let args = match args {
+        [flag, _, args @ ..] if flag == "--return-to-shell" => args,
+        args => args,
+    };
+    match args {
+        [mode, name, ..] if matches!(mode.as_str(), "--agent" | "--restore-agent") => {
+            Agent::from_command(name)
+        }
+        _ => None,
     }
 }
 
@@ -114,6 +131,16 @@ pub(super) mod tests {
     use super::*;
     use crate::host::ssh::test_server::{PASSWORD, Policy, Server};
     use crate::host::ssh::{questions, tests::turn};
+
+    #[test]
+    fn only_client_launches_have_a_launcher() {
+        let args = Launch::New(Agent::Codex).arguments("/tmp").unwrap();
+        assert_eq!(launcher(&args), Some(Agent::Codex));
+        let mut overlay = vec!["--return-to-shell".into(), "/tmp".into()];
+        overlay.extend(args);
+        assert_eq!(launcher(&overlay), Some(Agent::Codex));
+        assert_eq!(launcher(&[]), None);
+    }
 
     const SIZE: WindowSize = WindowSize {
         num_lines: 10,
@@ -364,6 +391,63 @@ pub(super) mod tests {
             crate::ai::recovery::check_session(&host, "/tmp", Agent::Claude, &id, &query, None);
         assert!(!check.unwrap());
         assert!(begin.elapsed() > Duration::from_secs(30));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires the Ubuntu_26 WSL distribution with Python"]
+    fn ssh_ai_launch_requires_its_directory_and_has_a_verifiable_launcher() {
+        let _turn = turn();
+        let home = wsl("mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX");
+        let home = home.trim();
+        let linux = Linux::start(home);
+        let host = linux.server.host();
+        let id = "00000000-0000-0000-0000-000000000005";
+        let thread = SessionId::parse(Agent::Claude, id).unwrap();
+        let project = home.replace(['/', '.'], "-");
+        // The foreground script waits for a line without starting any subprocesses.
+        wsl(&format!(
+            r#"cd {home} && mkdir -p .claude/projects/{project} &&
+            echo 'export PATH="$HOME:/usr/bin:/bin"' > .bash_profile &&
+            printf '%s\n' '#!/bin/bash' 'echo fixture-ready' 'read -r line' > claude &&
+            chmod +x claude &&
+            echo '{{"type":"user","sessionId":"{id}","cwd":"{home}"}}' > .claude/projects/{project}/{id}.jsonl"#
+        ));
+        let launch = |cwd: &str, overlay| {
+            Session::launch_in_tab(
+                &host,
+                cwd,
+                SIZE,
+                Some(Launch::New(Agent::Claude)),
+                &LaunchPolicy::default(),
+                overlay,
+            )
+            .unwrap()
+        };
+        let (missing, rx) = launch(&format!("{home}/missing"), true);
+        wait(&missing, &rx, |u| u.exited);
+        assert!(!screen(&missing).contains("fixture-ready"));
+        for overlay in [false, true] {
+            let (session, rx) = launch(home, overlay);
+            wait_for(&session, "fixture-ready");
+            wait(&session, &rx, |_| {
+                session.proxy.state.lock().launcher.is_some()
+            });
+            let launcher = session.proxy.state.lock().launcher.unwrap();
+            assert!(
+                crate::ai::recovery::check_session(
+                    &host,
+                    home,
+                    Agent::Claude,
+                    &thread,
+                    &host::Query::default(),
+                    Some(launcher)
+                )
+                .unwrap()
+            );
+            session.input(b"done\r".to_vec());
+            wait(&session, &rx, |u| u.command_exited || u.exited);
+        }
     }
 
     #[test]

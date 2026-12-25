@@ -13,14 +13,15 @@ pub(crate) fn join(host: &str, path: &str) -> String {
 }
 
 fn split(root: &str) -> (Option<&str>, &str) {
-    let remote = ssh::alias(root).is_some_and(|rest| !rest.starts_with(':'));
-    if (remote || root.starts_with(windows::NAME))
-        && let Some(end) = root.find(":/")
-    {
-        (Some(&root[..end]), &root[end + 1..])
-    } else {
-        (None, root)
+    // Only the colon before the absolute path ends the host. An IPv6 alias
+    // can start with two colons, and the folder can itself contain ":/".
+    if let Some(end) = root.find(":/") {
+        let host = &root[..end];
+        if host == windows::NAME || ssh::alias(host).is_some_and(|alias| !alias.is_empty()) {
+            return (Some(host), &root[end + 1..]);
+        }
     }
+    (None, root)
 }
 
 /// The host that `root` names, or `None` on the window's own host.
@@ -69,11 +70,10 @@ fn a_root_keeps_its_host_and_folder_apart() {
         assert_eq!((local.as_str(), label(&local).as_str()), (folder, folder));
         assert_ne!(remote, local);
     }
-    let address = join("ssh:fe80::1", "/srv");
-    assert_eq!(
-        (host(&address), path(&address)),
-        (Some("ssh:fe80::1"), "/srv")
-    );
+    for name in ["ssh:fe80::1", "ssh:::1"] {
+        let address = join(name, "/srv/a:/b");
+        assert_eq!((host(&address), path(&address)), (Some(name), "/srv/a:/b"));
+    }
     let windows = join(windows::NAME, "/D:/a b");
     assert_eq!(
         (host(&windows), path(&windows)),

@@ -14,7 +14,7 @@ impl Workspace {
         });
         let (enabled, action) = match step {
             HandoffStep::Create => (true, tr!("新建终端", "New Terminal")),
-            HandoffStep::Insert => (true, tr!("填入输入框", "Insert Text")),
+            HandoffStep::Insert(_) => (true, tr!("填入输入框", "Insert Text")),
             HandoffStep::Unavailable => (false, tr!("目标终端已不可用", "Terminal unavailable")),
             HandoffStep::Waiting => (false, tr!("等待 AI 就绪…", "Waiting for AI…")),
         };
@@ -88,7 +88,7 @@ impl Workspace {
                             .hover(move |s| s.bg(ink.rgb(0x2c534a)))
                             .on_click(cx.listener(move |app, event: &ClickEvent, win, cx| {
                                 if event.click_count() <= 1 {
-                                    app.confirm_handoff(target, win, cx)
+                                    app.confirm_handoff(&step, win, cx)
                                 }
                             }))
                     }),

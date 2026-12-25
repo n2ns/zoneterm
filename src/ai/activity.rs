@@ -83,6 +83,10 @@ impl Activity {
         }
     }
 
+    pub(crate) fn session_ended(&self) -> bool {
+        self.ended_session.is_some()
+    }
+
     pub(crate) fn thread(&self) -> Option<&SessionId> {
         match self.session_id.as_ref()? {
             RuntimeId::Session(id) => Some(id),

@@ -1,13 +1,12 @@
 //! Sending a selection to another AI client.
 
 use super::*;
-use crate::Status;
+use crate::{Status, session::InputTarget};
 use alacritty_terminal::term::TermMode;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HandoffStep {
     Create,
-    Insert,
+    Insert(InputTarget),
     Waiting,
     Unavailable,
 }
@@ -53,16 +52,14 @@ impl Handoff {
             _ => return Some(HandoffStep::Unavailable),
         };
         Some(
-            if self.accepts(tab.id, tab.agent, tab.status, tab.session.try_mode()?) {
-                HandoffStep::Insert
+            if self.accepts(tab.id, tab.agent, tab.status, tab.session.try_mode()?)
+                && let Some(target) = tab.session.input_target(tab.agent, tab.thread.clone())
+            {
+                HandoffStep::Insert(target)
             } else {
                 HandoffStep::Waiting
             },
         )
-    }
-
-    fn ready(&self, tab: &Tab) -> bool {
-        !tab.exited && self.accepts(tab.id, tab.agent, tab.status, tab.session.mode())
     }
 }
 
@@ -114,17 +111,17 @@ impl Workspace {
     }
     pub(crate) fn confirm_handoff(
         &mut self,
-        expected: Option<usize>,
+        step: &HandoffStep,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(draft) = self.overlays.handoff.as_ref() else {
             return;
         };
-        if draft.target != expected || self.overlays.pending_close.is_some() {
+        if self.overlays.pending_close.is_some() {
             return;
         }
-        if draft.target.is_none() {
+        if matches!(step, HandoffStep::Create) && draft.target.is_none() {
             if self.tabs.active != Some(draft.source) || !self.host.agents.contains(&draft.agent) {
                 return;
             }
@@ -138,11 +135,13 @@ impl Workspace {
             }
             self.focus.focus(window, cx);
             cx.notify();
-        } else if let Some(tab) = self.current().filter(|t| draft.ready(t)) {
-            // Recheck the target on confirmation so the text can
-            // never fall back to a line-by-line shell paste.
-            tab.session
-                .input(crate::workspace::paste_bytes(&draft.text, true));
+        } else if let HandoffStep::Insert(target) = step
+            && let Some(tab) = self.current()
+            && draft.target == Some(tab.id)
+            && !tab.exited
+            && tab.agent == Some(draft.agent)
+            && target.deliver_handoff(&tab.session, paste_bytes(&draft.text, true))
+        {
             self.cancel_handoff(window, cx);
         }
     }

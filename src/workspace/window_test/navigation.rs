@@ -6,9 +6,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let press = |key, cx: &mut gpui::AsyncApp| t.press(key, cx);
     let gesture = |start, end, cx: &mut gpui::AsyncApp| t.gesture(start, end, cx);
     // Close the centered About dialog using its top-right button.
-    t.click(244., 18., cx);
-    t.click(280., 260., cx);
-    t.click(735., 276., cx);
+    dialogs::open_about(t, cx);
+    let corner = dialogs::close_button(t, "about", cx);
+    t.gesture(corner, corner, cx);
     handle
         .update(cx, |app, win, _| {
             assert!(!app.overlays.about && app.overlays.menu.is_none());

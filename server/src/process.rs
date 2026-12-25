@@ -12,18 +12,27 @@ fn field(stat: &[String], index: usize) -> Option<u32> {
     stat.get(index)?.parse().ok()
 }
 
+fn launcher(args: &[u8], client: &str) -> bool {
+    let mut args = args.split(|b| *b == 0);
+    if !args.any(|arg| arg == b"n2n-terminal") {
+        return false;
+    }
+    let mut mode = args.next();
+    if mode == Some(b"--return-to-shell") {
+        // An in-place restart also carries the directory of the parked shell.
+        args.next();
+        mode = args.next();
+    }
+    matches!(mode, Some(b"--agent" | b"--restore-agent")) && args.next() == Some(client.as_bytes())
+}
+
 /// Whether the N2N launcher `shell` of `client` has the client as its idle foreground
 /// process. Fail closed even for tool servers: a live subprocess may own a task.
 pub fn alone(shell: u32, client: &str) -> bool {
     (|| {
         // Only an N2N launcher can own a hibernation candidate.
         let args = fs::read(format!("/proc/{shell}/cmdline")).ok()?;
-        let args: Vec<&[u8]> = args.split(|b| *b == 0).collect();
-        let i = args.iter().position(|a| *a == b"n2n-terminal")?;
-        let mode = *args.get(i + 1)?;
-        if !matches!(mode, b"--agent" | b"--restore-agent")
-            || *args.get(i + 2)? != client.as_bytes()
-        {
+        if !launcher(&args, client) {
             return Some(false);
         }
         let root = stat(shell)?;
@@ -53,4 +62,20 @@ pub fn alone(shell: u32, client: &str) -> bool {
         Some(stat(shell)?.get(5)? == &pid.to_string())
     })()
     .unwrap_or(false)
+}
+
+#[test]
+fn recognizes_direct_and_in_place_launchers_only_for_the_requested_client() {
+    let direct = b"/bin/sh\0-c\0bridge\0n2n-terminal\0--agent\0codex\0";
+    let overlay =
+        b"/bin/sh\0-c\0bridge\0n2n-terminal\0--return-to-shell\0/a b\0--restore-agent\0codex\0";
+    for args in [direct.as_slice(), overlay.as_slice()] {
+        assert!(launcher(args, "codex"));
+        assert!(!launcher(args, "claude"));
+    }
+    assert!(!launcher(b"/bin/sh\0-c\0bridge\0--agent\0codex\0", "codex"));
+    assert!(!launcher(
+        b"n2n-terminal\0--return-to-shell\0--agent\0codex\0",
+        "codex"
+    ));
 }

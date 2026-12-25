@@ -12,7 +12,7 @@ pub(crate) struct Restart {
     pub thread: Option<SessionId>,
     pub cwd: String,
     pub visible: bool,
-    managed: bool,
+    auto_approve: bool,
     starting: bool,
     /// The client ended because the connection to the SSH host was lost.
     lost: bool,
@@ -78,8 +78,7 @@ impl Tab {
             agent: ended.agent,
             thread: ended.thread.clone(),
             // The shell below the client can have more permissions.
-            managed: ended.managed
-                && (!self.disconnected || self.launch_policy.auto_approves(ended.agent)),
+            auto_approve: ended.managed && self.launch_policy.auto_approves(ended.agent),
             cwd: ended.cwd.clone().unwrap_or_else(|| self.cwd.clone()),
             visible: true,
             starting: false,
@@ -109,7 +108,7 @@ impl Tab {
         self.restart = Some(Box::new(Restart {
             agent,
             thread: Some(thread),
-            managed: self.launch_policy.auto_approves(agent),
+            auto_approve: self.launch_policy.auto_approves(agent),
             cwd: self.cwd.clone(),
             visible: true,
             starting: false,
@@ -118,10 +117,10 @@ impl Tab {
         }));
     }
 
-    /// The AI session that a lost connection ended, and whether N2N had started its client.
+    /// The AI session that a lost connection ended, and whether it may auto-approve.
     pub(super) fn lost_ai(&self) -> Option<(Agent, SessionId, bool)> {
         let offer = self.restart.as_ref().filter(|offer| offer.lost)?;
-        Some((offer.agent, offer.thread.clone()?, offer.managed))
+        Some((offer.agent, offer.thread.clone()?, offer.auto_approve))
     }
 
     /// Where that session belongs. A shell below its client can be elsewhere.
@@ -287,7 +286,7 @@ impl Workspace {
         let mut policy = tab.launch_policy;
         policy.restrict_approval(
             offer.agent,
-            offer.managed && self.settings.auto_allow(offer.agent),
+            offer.auto_approve && self.settings.auto_allow(offer.agent),
         );
         let size = self.initial_grid(tab.view.bounds.size);
         let cwd = offer.cwd.clone();
@@ -390,6 +389,28 @@ fn only_a_lost_connection_marks_the_session_to_restore() {
     tab.lose(Agent::Pi, thread.clone());
     assert!(tab.disconnected && tab.exited && !tab.idle.sleeping);
     assert_eq!(tab.lost_ai().unwrap().1, thread);
+}
+
+#[test]
+fn repeated_resume_keeps_the_restriction_of_a_manual_launch() {
+    let mut tab = Tab::new(1, 1, "/work".into(), Session::dormant(), Default::default());
+    let agent = Agent::Codex;
+    let mut ended = EndedAi {
+        agent,
+        thread: SessionId::parse(agent, &uuid::Uuid::from_u128(42).to_string()),
+        cwd: None,
+        managed: false,
+    };
+    tab.note_exit(&ended);
+    let mut policy = tab.launch_policy;
+    policy.restrict_approval(agent, tab.restart_offer().unwrap().auto_approve);
+    assert!(!policy.auto_approves(agent));
+    let shell = tab.replace_pty(Session::dormant(), policy, "/work".into());
+    ended.managed = true;
+    tab.note_exit(&ended);
+    tab.resume_shell(shell);
+    assert!(tab.launch_policy.auto_approves(agent));
+    assert!(!tab.restart_offer().unwrap().auto_approve);
 }
 
 #[test]

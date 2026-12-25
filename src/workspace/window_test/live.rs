@@ -291,7 +291,7 @@ exit 2
             let source = app.tabs.active;
             app.open_from_notification(1, win, cx);
             assert_eq!(app.tabs.active, source);
-            app.confirm_handoff(None, win, cx);
+            app.confirm_handoff(&handoff::HandoffStep::Create, win, cx);
             let target = app.tabs.active;
             assert_ne!(target, source);
             app.open_from_notification(1, win, cx);
@@ -310,7 +310,14 @@ exit 2
     cx.background_executor().timer(Duration::from_secs(3)).await;
     handle
         .update(cx, |app, win, cx| {
-            app.confirm_handoff(app.tabs.active, win, cx);
+            let step = app
+                .overlays
+                .handoff
+                .as_ref()
+                .unwrap()
+                .step(app.current())
+                .unwrap();
+            app.confirm_handoff(&step, win, cx);
             assert!(app.overlays.handoff.is_none());
         })
         .unwrap();

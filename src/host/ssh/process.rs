@@ -1,5 +1,5 @@
 //! Commands without a terminal on an SSH server. n2n-server runs through them.
-use super::{READY, RUNTIME, checked_alias, position, start};
+use super::{READY, RUNTIME, Startup, checked_alias, sh, start};
 use crate::host::{Query, server::wait};
 use bytes::{Buf, Bytes};
 use russh::{ChannelMsg, ChannelWriteHalf, client};
@@ -30,7 +30,7 @@ impl Process {
         let script = format!("printf '\\033]7506;ready\\007'\n{script}");
         let (sender, started) = std::sync::mpsc::channel();
         RUNTIME.spawn(async move {
-            let channel = start(&alias, None, &script, false).await;
+            let channel = start(&alias, None, sh(&script), false).await;
             // The caller has stopped waiting.
             if let Err(SendError(Ok(channel))) = sender.send(channel) {
                 let _ = channel.close().await;
@@ -49,17 +49,19 @@ impl Process {
             let mut code = None;
             let reading = async {
                 // The user's shell configuration may print something before the script starts.
-                let mut early = Some(Vec::new());
-                while let Some(message) = read.wait().await {
+                let mut startup = Startup::new();
+                while let Some(message) = startup.wait(read.wait()).await {
                     match message {
                         ChannelMsg::Data { mut data } => {
-                            if let Some(mut bytes) = early.take() {
-                                bytes.extend_from_slice(&data);
-                                let Some(at) = position(&bytes, READY) else {
-                                    early = Some(bytes);
-                                    continue;
-                                };
-                                data = bytes.split_off(at + READY.len()).into();
+                            if startup.deadline.is_some() {
+                                match startup.push(&data) {
+                                    Ok(Some(at)) => {
+                                        data = startup.banner.split_off(at + READY.len()).into();
+                                        startup.banner = Vec::new();
+                                    }
+                                    Ok(None) => continue,
+                                    Err(()) => return,
+                                }
                             }
                             // Output that nobody reads must not hold up the connection.
                             drop(sender.send(data).await);
@@ -73,9 +75,9 @@ impl Process {
                 () = reading => {}
                 () = stopped.notified() => {}
             }
-            let _ = closing.close().await;
             drop(sender);
             status.send_replace(Some(code));
+            let _ = closing.close().await;
         });
         let input = Stdin {
             write,

@@ -177,17 +177,17 @@ fn checked_alias(host: &str) -> Result<&str, String> {
         .ok_or_else(|| tr!("SSH 主机名称无效", "Invalid SSH host name").to_owned())
 }
 
-/// Start a channel and ask it to run `script` with `/bin/sh`. Without `login`, this uses only
+/// Start a channel and run a command prepared with `sh`. Without `login`, this uses only
 /// the connections that are open.
 async fn start(
     alias: &str,
     size: Option<WindowSize>,
-    script: &str,
+    command: String,
     login: bool,
 ) -> Result<Channel, String> {
     let remote = remote(alias);
     let mut channel = remote.lock().await.channel(alias, login).await?;
-    let requested = request(&mut channel, size, script).await;
+    let requested = request(&mut channel, size, command).await;
     if let Err(message) = requested {
         // The server may still answer later.
         RUNTIME.spawn(async move { channel.close().await });
@@ -199,7 +199,7 @@ async fn start(
 async fn request(
     channel: &mut Channel,
     size: Option<WindowSize>,
-    script: &str,
+    command: String,
 ) -> Result<(), String> {
     let requests = async {
         if let Some(size) = size {
@@ -217,7 +217,7 @@ async fn request(
                 )
                 .await?;
         }
-        channel.exec(true, sh(script)).await
+        channel.exec(true, command).await
     };
     reply(requests)
         .await?
@@ -301,8 +301,49 @@ while IFS= read -r n2n_line; do
 done"#;
 const READY: &[u8] = b"\x1b]7506;ready\x07";
 
-fn position(bytes: &[u8], part: &[u8]) -> Option<usize> {
-    bytes.windows(part.len()).position(|window| window == part)
+/// The shell may print a banner before the ready marker. Bound both the total wait
+/// and retained bytes, including when the server never stops sending packets.
+const MAX_BANNER: usize = 64 * 1024;
+
+struct Startup {
+    deadline: Option<tokio::time::Instant>,
+    banner: Vec<u8>,
+}
+
+impl Startup {
+    fn new() -> Self {
+        Self {
+            deadline: Some(tokio::time::Instant::now() + REPLY_TIMEOUT),
+            banner: Vec::new(),
+        }
+    }
+
+    async fn wait(&self, message: impl Future<Output = Option<ChannelMsg>>) -> Option<ChannelMsg> {
+        match self.deadline {
+            None => message.await,
+            Some(end) if tokio::time::Instant::now() >= end => None,
+            Some(end) => tokio::time::timeout_at(end, message).await.ok().flatten(),
+        }
+    }
+
+    /// Return the offset of the marker, preserving both sides for the caller.
+    fn push(&mut self, data: &[u8]) -> Result<Option<usize>, ()> {
+        let from = self.banner.len().saturating_sub(READY.len() - 1);
+        let take = data.len().min(MAX_BANNER + READY.len() - self.banner.len());
+        self.banner.extend_from_slice(&data[..take]);
+        if let Some(at) = self.banner[from..]
+            .windows(READY.len())
+            .position(|w| w == READY)
+        {
+            self.deadline = None;
+            self.banner.extend_from_slice(&data[take..]);
+            return Ok(Some(from + at));
+        }
+        if self.banner.len() == MAX_BANNER + READY.len() {
+            return Err(());
+        }
+        Ok(None)
+    }
 }
 
 /// `script` as `RECEIVE` reads it, in lines that fit the input buffer of a terminal.
@@ -322,7 +363,7 @@ pub(super) fn start_directory(host: &str, remembered: Option<&str>) -> Option<St
     let alias = checked_alias(host).ok()?;
     let script = format!("{}; pwd", remembered.map_or("cd".into(), enter));
     let output = RUNTIME.block_on(async {
-        let mut channel = start(alias, None, &script, true).await.ok()?;
+        let mut channel = start(alias, None, sh(&script), true).await.ok()?;
         let mut output = Vec::new();
         let read = tokio::time::timeout(COMMAND_TIMEOUT, async {
             while let Some(message) = channel.wait().await {
@@ -381,16 +422,35 @@ impl Reader {
     }
 }
 
+/// Only the launcher and compiled client name go in argv for Linux process checks.
+/// The directory, session ID and bridge stay on the private terminal channel.
+fn terminal(directory: &str, script: &str, agent: Option<crate::Agent>) -> (String, Vec<u8>) {
+    let mut command = sh(RECEIVE);
+    let cd = if let Some(agent) = agent {
+        command.push_str(" n2n-terminal --agent ");
+        command.push_str(agent.command());
+        if directory == "~" {
+            "cd || exit 1".to_owned()
+        } else {
+            format!("cd -- {} || exit 1", quote(directory))
+        }
+    } else {
+        enter(directory)
+    };
+    (command, lines(&format!("{cd}\n{script}")))
+}
+
 /// Run `script` in a terminal that starts in `directory`.
 pub(crate) fn open(
     host: &str,
     directory: &str,
     script: &str,
     size: WindowSize,
+    agent: Option<crate::Agent>,
 ) -> Result<(Input, Reader), String> {
     let alias = checked_alias(host)?;
-    let script = lines(&format!("{}\n{script}", enter(directory)));
-    let channel = RUNTIME.block_on(start(alias, Some(size), RECEIVE, true))?;
+    let (command, script) = terminal(directory, script, agent);
+    let channel = RUNTIME.block_on(start(alias, Some(size), command, true))?;
     let (data, input) = mpsc::unbounded_channel();
     let (size, sizes) = watch::channel(size);
     let (output, reader) = mpsc::channel(OUTPUT_QUEUE);
@@ -413,21 +473,25 @@ async fn run(
     let reading = async {
         let mut exited = false;
         // What came before `READY`, such as output of the user's shell configuration.
-        let mut starting = Some((ready, Vec::new()));
-        while let Some(message) = read.wait().await {
+        let mut startup = Startup::new();
+        let mut starting = Some(ready);
+        while let Some(message) = startup.wait(read.wait()).await {
             match message {
                 ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
                     let data = match starting.take() {
                         None => data,
-                        Some((ready, mut early)) => {
-                            early.extend_from_slice(&data);
-                            let Some(at) = position(&early, READY) else {
-                                starting = Some((ready, early));
-                                continue;
+                        Some(ready) => {
+                            let at = match startup.push(&data) {
+                                Ok(Some(at)) => at,
+                                Ok(None) => {
+                                    starting = Some(ready);
+                                    continue;
+                                }
+                                Err(()) => return,
                             };
                             let _ = ready.send(());
-                            early.drain(at..at + READY.len());
-                            early.into()
+                            startup.banner.drain(at..at + READY.len());
+                            std::mem::take(&mut startup.banner).into()
                         }
                     };
                     if output.send(Output::Data(data)).await.is_err() {
@@ -440,8 +504,8 @@ async fn run(
                 _ => {}
             }
         }
-        if let Some((_, early)) = starting {
-            let _ = output.send(Output::Data(early.into())).await;
+        if starting.is_some() && !startup.banner.is_empty() {
+            let _ = output.send(Output::Data(startup.banner.into())).await;
         }
         if exited {
             let _ = output.send(Output::Exited).await;
@@ -470,5 +534,7 @@ async fn run(
         () = writing => {}
         () = resizing => {}
     }
+    // Release the parser even if the connection cannot accept the close message.
+    drop(output);
     let _ = write.close().await;
 }

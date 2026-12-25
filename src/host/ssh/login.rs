@@ -151,12 +151,7 @@ impl client::Handler for Client {
                 let fixed = self.records.outside(own);
                 if fixed.is_none() && self.config.unknown != Unknown::Refuse {
                     self.confirm_new_key(&record.key, key).await?;
-                    self.replace_records(key).map_err(|error| {
-                        Failure(tr_fmt!(
-                            "无法更新 known_hosts 中的密钥记录 · {error}",
-                            "Could not update the key record in known_hosts · {error}"
-                        ))
-                    })?;
+                    self.save_records(key, true)?;
                     *self.accepted.lock().unwrap() = Some(key.clone());
                     return Ok(true);
                 }
@@ -174,7 +169,7 @@ impl client::Handler for Client {
             Some(accepted) if self.config.unknown != Unknown::Refuse => {
                 self.confirm_new_key(&accepted, key).await?;
                 // The accepted key could not be recorded either.
-                let _ = self.replace_records(key);
+                self.save_records(key, false)?;
                 *self.accepted.lock().unwrap() = Some(key.clone());
                 return Ok(true);
             }
@@ -215,10 +210,7 @@ impl client::Handler for Client {
                 }
             }
         }
-        // As in OpenSSH, a file that cannot be written does not end the login.
-        if let Some(file) = &self.config.record {
-            let _ = known_hosts::add(file, &self.config.known_name, key, self.config.hash_names);
-        }
+        self.save_records(key, false)?;
         *self.accepted.lock().unwrap() = Some(key.clone());
         Ok(true)
     }
@@ -244,15 +236,30 @@ impl Client {
         answer.map(drop).ok_or_else(|| Failure(cancelled()))
     }
 
-    fn replace_records(&self, key: &PublicKey) -> std::io::Result<()> {
+    fn save_records(&self, key: &PublicKey, replacing: bool) -> Result<(), Failure> {
         let config = &self.config;
-        known_hosts::replace(
-            &config.known_hosts[..config.own_files],
+        match self.records.save(
+            &config.known_hosts,
+            config.own_files,
             config.record.as_deref(),
             &config.known_name,
             key,
             config.hash_names,
-        )
+        ) {
+            Ok(false) => Err(Failure(
+                tr!(
+                    "确认期间服务器密钥记录已更改，请重新连接",
+                    "The host key record changed during confirmation. Please reconnect."
+                )
+                .into(),
+            )),
+            Err(error) if replacing => Err(Failure(tr_fmt!(
+                "无法更新 known_hosts 中的密钥记录 · {error}",
+                "Could not update the key record in known_hosts · {error}"
+            ))),
+            // As in OpenSSH, failure to record a first key does not end the login.
+            _ => Ok(()),
+        }
     }
 }
 
