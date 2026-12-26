@@ -35,7 +35,7 @@ Pi has no universal auto-approval flag. N2N's temporary extension handles confir
 
 ## Status
 
-Only AI sessions show status dots in the sidebar and on tabs. Gray means idle, green means working, orange means waiting for input, blue means the current turn is complete, and red means the turn failed.
+AI sessions show status icons in the sidebar and on tabs. A gray dot means idle and a green dot means working. An orange warning triangle means the client needs input, a blue check means the turn is complete and a red circled cross means it failed. A moon marks a sleeping session.
 
 Each terminal processes its own events. N2N uses status events from the client when available. Otherwise, it infers status from the terminal title, bell, keyboard input, and current terminal grid. The OSC 633 command-end marker from shell integration clears the foreground AI state. Detection can vary with CLI versions, launch arguments, and terminal multiplexers.
 
@@ -63,9 +63,9 @@ Codex, Claude Code, Pi, Antigravity CLI (`agy`) and OpenCode each have a distinc
 
 ## Tasks and notifications
 
-**AI Activity** below Explorer groups agents across workspaces. Select a row to focus its terminal. The timer shows how long a client has been running or waiting. Pi and Claude Code can include a short first-line reply preview in a signed completion event. N2N keeps the preview in memory and excludes it from saved layouts, history and notifications. Other clients show their session title. A collapsed workspace shows one dot, prioritizing waiting, failed, running, completed and idle clients in that order.
+**AI Activity** below Explorer groups agents across workspaces. Select a row to focus its terminal. The timer shows how long a client has been running or waiting. Pi and Claude Code can include a short first-line reply preview in a signed completion event. N2N keeps the preview in memory and excludes it from saved layouts, history and notifications. Other clients show their session title. Sleeping sessions have their own group. A collapsed workspace shows one status icon, prioritizing waiting, failed, running, completed and idle clients in that order.
 
-The title bar shows counts for working, completed and failed turns. Click a count to choose a terminal. The **Needs input** button appears at the right while a client is waiting. Click it to focus the only waiting terminal or choose from a list ordered by wait time. Narrow windows show just the status dot and count. When a signed Claude Code permission request includes an explicit AskUserQuestion prompt, N2N shows the first line of its first question in memory only. Otherwise the list shows the terminal title. The bell at the right end of the status bar opens the latest 100 notifications for this window.
+The title bar shows counts for working, completed and failed turns. Click a count to choose a terminal. The **Needs input** button appears at the right while a client is waiting. Click it to focus the only waiting terminal or choose from a list ordered by wait time. The title bar shows labels for **Needs input** and **Failed** when space permits. Hover over an icon to see the status and count. When a signed Claude Code permission request includes an explicit AskUserQuestion prompt, N2N shows the first line of its first question in memory only. Otherwise the list shows the terminal title. The bell at the right end of the status bar opens the latest 100 notifications for this window.
 
 | Action | How |
 | --- | --- |

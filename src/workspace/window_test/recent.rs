@@ -8,7 +8,7 @@ fn start_page(t: Desktop, cx: &mut gpui::AsyncApp) -> [gpui::Bounds<Pixels>; 3] 
     ui::home::CONTENT.get()
 }
 
-fn move_to(t: Desktop, position: gpui::Point<Pixels>, cx: &mut gpui::AsyncApp) {
+pub(super) fn move_to(t: Desktop, position: gpui::Point<Pixels>, cx: &mut gpui::AsyncApp) {
     t.window
         .update(cx, |_, win, cx| {
             let position = gpui::MouseMoveEvent {
@@ -66,8 +66,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    // A click on the location of the workspace asks for the folder and a right click opens the
-    // launcher. Canceling must leave the session list empty.
+    // Open Folder shows the picker. New Terminal uses this host's last directory directly.
     // Windows itself comes first where it is a location.
     fit_viewport(window, 1400., 740., cx).await;
     let [_, cards, _] = start_page(t, cx);
@@ -76,6 +75,18 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| app.host.agents.clear())
         .unwrap();
     t.gesture(card, card, cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.tabs.is_empty() && app.overlays.picker.is_none());
+            assert_eq!(
+                app.overlays.launcher.as_ref().unwrap().0,
+                ui::LaunchTarget::Workspace(TMP.into())
+            );
+        })
+        .unwrap();
+    t.press("escape", cx);
+    let browse = card + point(px(96.), px(0.));
+    t.gesture(browse, browse, cx);
     live::until(handle, cx, "the folders", |app| {
         assert!(app.tabs.is_empty() && app.overlays.launcher.is_none());
         let picker = app.overlays.picker.as_ref().unwrap();

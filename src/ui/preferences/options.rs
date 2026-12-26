@@ -110,7 +110,7 @@ impl Workspace {
             )
     }
 
-    pub(super) fn general_options(&self, width: f32, scope: Scope, cx: &Context<Self>) -> Div {
+    pub(super) fn general_options(&self, width: f32, cx: &Context<Self>) -> Div {
         let compact = width < f32::from(self.settings().ui_extent(700.));
         let options = div()
             .flex()
@@ -193,7 +193,6 @@ impl Workspace {
                         .on_click(cx.listener(|app, _, _, cx| app.toggle_ignored_files(cx))),
                 ),
             )
-            .child(self.theme_options(width, compact, scope, cx))
             .child(self.launch_options(cx));
         #[cfg(windows)]
         let options = options.child(

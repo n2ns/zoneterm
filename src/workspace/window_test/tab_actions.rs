@@ -62,6 +62,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     t.open_explorer(cx);
     let previous_label = explorer::search_pixels(window, cx);
+    let previous_path = explorer::status_pixels(window, cx);
     handle
         .update(cx, |app, _, _| {
             app.active_session()
@@ -80,8 +81,12 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .await;
     }
     assert!(
-        previous_label != explorer::search_pixels(window, cx),
-        "search path did not follow cd"
+        previous_label == explorer::search_pixels(window, cx),
+        "cd changed the workspace name"
+    );
+    assert!(
+        previous_path != explorer::status_pixels(window, cx),
+        "status path did not follow cd"
     );
     handle
         .update(cx, |app, _, _| {

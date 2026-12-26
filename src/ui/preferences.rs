@@ -14,6 +14,7 @@ pub(crate) enum Section {
     #[default]
     General,
     Fonts,
+    Appearance,
     Ai,
     Shortcuts,
 }
@@ -23,6 +24,7 @@ impl Section {
         match self {
             Self::General => tr!("常规", "General"),
             Self::Fonts => tr!("字体", "Fonts"),
+            Self::Appearance => tr!("外观", "Appearance"),
             Self::Ai => tr!("AI 助手", "AI Agents"),
             Self::Shortcuts => tr!("快捷键", "Shortcuts"),
         }
@@ -31,7 +33,8 @@ impl Section {
     pub(crate) fn icon(self) -> &'static str {
         match self {
             Self::General => "system",
-            Self::Fonts => "sun",
+            Self::Fonts => "edit",
+            Self::Appearance => "sun",
             Self::Ai => "sparkles",
             Self::Shortcuts => "keyboard",
         }
@@ -214,6 +217,7 @@ impl Workspace {
                 [
                     Section::General,
                     Section::Fonts,
+                    Section::Appearance,
                     Section::Ai,
                     Section::Shortcuts,
                 ]
@@ -264,7 +268,8 @@ impl Workspace {
         }
         let compact = width < 700.;
         let content = match page.section {
-            Section::General => self.general_options(width, page.theme_scope, cx),
+            Section::General => self.general_options(width, cx),
+            Section::Appearance => self.appearance_options(width, page.theme_scope, cx),
             Section::Fonts => self.font_options(compact, cx),
             Section::Ai => self.ai_options(cx),
             Section::Shortcuts => unreachable!("the shortcut editor is active"),

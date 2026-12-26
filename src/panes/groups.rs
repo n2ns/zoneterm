@@ -88,6 +88,14 @@ impl Groups {
             .copied()
     }
 
+    pub(super) fn reorder(&mut self, order: &[usize]) {
+        self.selected = order.iter().map(|&i| self.selected[i]).collect();
+        self.tabs = order
+            .iter()
+            .map(|&i| std::mem::take(&mut self.tabs[i]))
+            .collect();
+    }
+
     pub(super) fn collapse(&mut self, from: usize, to: usize) -> usize {
         let group = self.tabs.remove(from);
         self.selected.remove(from);

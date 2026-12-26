@@ -640,6 +640,26 @@ pub(super) async fn send_draft(t: Desktop, ai: bool, cx: &mut AsyncApp) {
     }
 }
 
+pub(super) fn status_pixels(window: AnyWindowHandle, cx: &mut AsyncApp) -> Vec<u8> {
+    window
+        .update(cx, |_, win, cx| {
+            win.draw(cx).clear(cx);
+            let image = win.render_to_image().unwrap();
+            let scale = image.width() as f32 / f32::from(win.viewport_size().width);
+            let height = (ui::FOOT * scale) as u32;
+            image::imageops::crop_imm(
+                &image,
+                0,
+                image.height() - height,
+                image.width() / 2,
+                height,
+            )
+            .to_image()
+            .into_raw()
+        })
+        .unwrap()
+}
+
 pub(super) fn search_pixels(window: AnyWindowHandle, cx: &mut AsyncApp) -> Vec<u8> {
     window
         .update(cx, |_, win, cx| {
@@ -647,7 +667,7 @@ pub(super) fn search_pixels(window: AnyWindowHandle, cx: &mut AsyncApp) -> Vec<u
             let image = win.render_to_image().unwrap();
             let scale = image.width() as f32 / f32::from(win.viewport_size().width);
             // Exclude the adjacent arrow's hover background at 880 px. Without menus in the
-            // title bar, macOS has a wider box, and a short path lies left of the center.
+            // title bar, macOS has a wider box, and a short name lies left of the center.
             let half = if cfg!(windows) { 60. } else { 190. };
             let half = (half * scale) as u32;
             image::imageops::crop_imm(

@@ -70,30 +70,31 @@ impl Workspace {
                     .child(tr!("暂无 AI 会话", "No AI sessions")),
             );
         }
-        for status in PRIORITY {
+        // Sleeping tabs have no live status and can include deferred restores.
+        for status in PRIORITY.map(Some).into_iter().chain([None]) {
             let mut group = rows
                 .clone()
-                .filter(|tab| {
-                    if tab.idle.sleeping {
-                        status == Status::Idle
-                    } else {
-                        tab.status == status
-                    }
-                })
+                .filter(|tab| (!tab.idle.sleeping).then_some(tab.status) == status)
                 .peekable();
             if group.peek().is_none() {
                 continue;
             }
+            let (label, color) = match status {
+                Some(status) => (tasks::status_label(status), rgb(ink.status_color(status))),
+                None => (tr!("休眠", "Sleeping"), ink.rgb(MUTED)),
+            };
             list = list.child(
                 row().flex_none().h(px(size + 14.)).px(px(6.)).child(
                     div()
                         .truncate()
                         .text_size(px(size - 1.))
-                        .text_color(ink.rgb(MUTED))
-                        .child(tasks::status_label(status)),
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(color)
+                        .child(label),
                 ),
             );
-            list = list.children(group.map(|tab| self.activity_item(tab, size, compact, cx)));
+            list =
+                list.children(group.map(|tab| self.activity_item(tab, label, size, compact, cx)));
         }
         div()
             .size_full()
@@ -106,12 +107,15 @@ impl Workspace {
     fn activity_item(
         &self,
         tab: &Tab,
+        status: &'static str,
         size: f32,
         compact: bool,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let ink = self.ink();
         let id = tab.id;
+        let name = tasks::task_name(tab);
+        let hint = format!("{status} · {name}");
         let details = || {
             div()
                 .min_w_0()
@@ -131,7 +135,7 @@ impl Workspace {
                     .text_size(px(size))
                     .line_height(px(size + 7.))
                     .text_color(ink.rgb(TEXT))
-                    .child(tasks::task_name(tab)),
+                    .child(name),
             );
         let path = row()
             .gap(px(6.))
@@ -152,6 +156,8 @@ impl Workspace {
             });
         div()
             .id(("ai-task", id))
+            .role(gpui::Role::Button)
+            .aria_label(hint)
             .flex_none()
             .flex()
             .flex_col()

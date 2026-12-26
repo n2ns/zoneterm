@@ -40,7 +40,35 @@ impl Panes {
         &self.layout
     }
 
-    /// Geometry edits that keep the number of panes: arrangement, zoom and dividers.
+    /// Local splits store siblings together. A grid consumes panes in reading order.
+    pub fn arrange(&mut self, mode: Arrangement, area: Area) {
+        let count = self.len();
+        if mode == Arrangement::Grid && self.layout.outer_count(count) < count {
+            let mut order: Vec<_> = (0..count).collect();
+            let rects: Vec<_> = (0..count)
+                .map(|i| self.layout.area(i, count, area.width, area.height))
+                .collect();
+            order.sort_by_key(|&i| rects[i].top as usize);
+            // A row shares a vertical interval even when adjacent columns
+            // have independently resized dividers.
+            let mut rest = order.as_mut_slice();
+            while let Some(&first) = rest.first() {
+                let mut bottom = rects[first].top + rects[first].height;
+                let mut end = 1;
+                while end < rest.len() && rects[rest[end]].top < bottom {
+                    let rect = rects[rest[end]];
+                    bottom = bottom.min(rect.top + rect.height);
+                    end += 1;
+                }
+                rest[..end].sort_by_key(|&i| rects[i].left as usize);
+                rest = &mut rest[end..];
+            }
+            self.groups.reorder(&order);
+        }
+        self.layout.arrange(mode);
+    }
+
+    /// Geometry edits that keep the number of panes: zoom and dividers.
     pub fn layout_mut(&mut self) -> &mut PaneLayout {
         &mut self.layout
     }
@@ -184,6 +212,36 @@ mod tests {
             &HashSet::new()
         ));
         panes
+    }
+
+    #[test]
+    fn grid_preserves_the_positions_and_tabs_of_locally_split_columns() {
+        let mut panes = two_panes();
+        panes.split_cell(3, 1, true);
+        panes.split_cell(4, 2, true);
+        // The left divider sits one pixel below the right one.
+        let divider = panes
+            .layout()
+            .dividers(4, 801., 481.)
+            .find(|d| d.horizontal)
+            .unwrap();
+        panes.layout_mut().drag_divider(divider, divider.edge + 1.);
+        panes.select(5, Some(3), |_| 1);
+        panes.layout_mut().toggle_zoom(5);
+        assert_eq!(&panes[..], &[1, 5, 2, 4]);
+        panes.arrange(
+            Arrangement::Grid,
+            Area {
+                left: 0.,
+                top: 0.,
+                width: 801.,
+                height: 481.,
+            },
+        );
+        assert_eq!(panes.visible(), &[1, 2, 5, 4]);
+        assert_eq!(panes.members(5), &[3, 5]);
+        assert_eq!(panes.layout().outer_count(4), 4);
+        assert_eq!(panes.layout().mode(), Arrangement::Grid);
     }
 
     #[test]

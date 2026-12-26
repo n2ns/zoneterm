@@ -34,6 +34,17 @@ impl Workspace {
     /// tab drag that GPUI no longer tracks is over.
     pub(crate) fn begin_render(&mut self, cx: &mut Context<Self>) {
         self.sync_sidebar_visibility();
+        if !self.sidebar.hidden
+            || self.text.edit.is_some()
+            || self.fullscreen()
+            || self.overlays.preferences.is_some()
+            || self.overlays.menu.is_some()
+            || self.overlays.search.is_some()
+            || self.overlays.blocks_chrome()
+        {
+            self.sidebar.peek_timer = None;
+            self.sidebar.peeking = false;
+        }
         self.sync_activity_clock(cx);
         self.frame.painted();
         if !cx.has_active_drag() {

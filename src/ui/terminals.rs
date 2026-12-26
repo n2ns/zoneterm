@@ -1,8 +1,8 @@
 use super::*;
 use sidebar::SidebarRow;
 
-pub(super) const RIGHT: f32 = inbox::RIGHT + inbox::WIDTH + FOOT_GAP;
-pub(super) const COUNT_WIDTH: f32 = 100.;
+pub(crate) const RIGHT: f32 = inbox::RIGHT + inbox::WIDTH + FOOT_GAP;
+pub(crate) const COUNT_WIDTH: f32 = 100.;
 
 impl Workspace {
     pub(super) fn terminals_popup(&self, window: &Window, cx: &Context<Self>) -> Div {

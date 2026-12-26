@@ -69,6 +69,8 @@ pub(super) fn glyph(name: &'static str, side: f32, color: u32) -> gpui::Svg {
         "edit" => path!("M3 21l1-5L17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1ZM14 6l4 4"),
         "terminal" => path!("M4 5l7 7-7 7m9 0h8"),
         "check" => path!("M3 12l6 6L21 6"),
+        "alert-triangle" => path!("M10.5 4Q12 1.5 13.5 4L22 19Q23 21 21 21H3Q1 21 2 19ZM12 9v5m0 3v.2"),
+        "circle-x" => path!("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8.5 8.5l7 7m-7 0 7-7"),
         "up" => path!("M12 20V4M5 11l7-7 7 7"),
         "back" => path!("M15 6l-6 6 6 6"),
         "forward" | "next" => path!("M9 6l6 6-6 6"),

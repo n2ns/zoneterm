@@ -182,6 +182,17 @@ impl Settings {
         105
     }
 
+    // Density is a shortcut for the existing controls, never a separate saved preference.
+    pub(crate) const STANDARD_DENSITY: (u32, u32) = (
+        FontTarget::Terminal.defaults().1,
+        Self::default_line_height(),
+    );
+    pub(crate) const COMPACT_DENSITY: (u32, u32) = (16, 100);
+
+    pub(crate) fn terminal_density(&self) -> (u32, u32) {
+        (self.terminal_size, self.terminal_line_height)
+    }
+
     pub(crate) fn set_line_height(&mut self, percent: u32) {
         let (min, max) = Self::LINE_HEIGHT_LIMITS;
         self.terminal_line_height = percent.clamp(min, max);

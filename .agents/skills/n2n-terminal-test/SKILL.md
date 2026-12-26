@@ -5,6 +5,8 @@ description: Select and run N2N Terminal Rust tests, real Windows and WSL regres
 
 # Build and verify N2N Terminal
 
+For macOS, follow [native Mac and window tests](../n2n-terminal-macos-test/SKILL.md).
+
 ## Use fixed temporary paths and clean up
 
 Use the same absolute launch path for each temporary test program every time, including retries, parallel work and later sessions. Windows Firewall can then reuse a path-based permission. Deleting a test executable after a run does not change where to rebuild it next time. Never rename, relocate or launch a second copy to work around a lock or a firewall prompt.
@@ -79,7 +81,7 @@ Choose a target and pass the filter to the test executable. For example, use `In
 | IME composition | bin | `workspace::input` |
 | Key bindings | bin | `shortcuts::` |
 
-For server installation in WSL, check `cargo clippy --locked -p n2n-server --target x86_64-unknown-linux-musl -- -D warnings` and run `Invoke-N2NRustTest -TestArgs 'host::server','--ignored','--test-threads=1'`. For macOS use the [Mac test instructions](../../../docs/macos.md#building-and-testing-on-the-mac).
+For server installation in WSL, check `cargo clippy --locked -p n2n-server --target x86_64-unknown-linux-musl -- -D warnings` and run `Invoke-N2NRustTest -TestArgs 'host::server','--ignored','--test-threads=1'`.
 
 Run `python3 tests/agy.py` and `python3 tests/claude.py` for wrapper changes from the checkout in WSL. For server library tests use `Invoke-N2NRustTest -Package n2n-server`. In WSL build with `cargo test --locked --no-run -p n2n-server --lib --message-format=json`, copy the reported test executable to `${TMPDIR:-/tmp}/n2n-terminal-test-$UID/n2n-server-lib-n2n_server` and run that copy. Report real CLI checks separately.
 

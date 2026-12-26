@@ -198,7 +198,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle.update(cx, |app, _, cx| app.activate(2, cx)).unwrap();
     assert!(
         home_label != explorer::search_pixels(window, cx),
-        "search path did not follow the active terminal"
+        "search box did not follow the active workspace"
     );
     // A directory search result always starts a new terminal in that project.
     if cfg!(windows) {

@@ -300,4 +300,25 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(anchor.origin, pane.top_right());
         })
         .unwrap();
+
+    t.press("escape", cx);
+    t.choose_layout(0, cx);
+    fit_viewport(window, 670., 500., cx).await;
+    let rightmost = handle
+        .update(cx, |app, win, cx| {
+            app.resize_sidebar(px(184.), win);
+            let mut id = *app.panes().last().unwrap();
+            for _ in 0..3 {
+                app.split_with(id, false, None, cx);
+                id = app.tabs.active.unwrap();
+            }
+            id
+        })
+        .unwrap();
+    t.click(655., ui::TITLE + ui::HEAD / 2., cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(app.overlays.tab_menu_id(), Some(rightmost));
+        })
+        .unwrap();
 }

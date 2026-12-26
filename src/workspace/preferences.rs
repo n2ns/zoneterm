@@ -162,6 +162,18 @@ impl Workspace {
         self.metrics = crate::screen::Metrics::new(&self.settings, self.metrics.palette, cx);
     }
 
+    pub(crate) fn set_terminal_density(&mut self, preset: (u32, u32), cx: &mut Context<Self>) {
+        if self.settings.terminal_density() == preset {
+            return;
+        }
+        let (size, height) = preset;
+        let face = self.settings.terminal_font.clone();
+        FontTarget::Terminal.apply(&mut self.settings, face, size);
+        self.settings.set_line_height(height);
+        self.refresh_terminal_metrics(cx);
+        self.save_settings(cx);
+    }
+
     pub(crate) fn set_terminal_line_height(&mut self, percent: u32, cx: &mut Context<Self>) {
         let old = self.settings.terminal_line_height;
         self.settings.set_line_height(percent);

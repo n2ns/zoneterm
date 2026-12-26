@@ -269,11 +269,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .unwrap();
     }
     t.open_workspace_panel(cx);
-    // Running is the first counter. The decision button on its right is localized.
-    let counters = handle
-        .update(cx, |app, win, _| app.activity_width(win))
-        .unwrap();
-    t.click(right - 159. + CAPTION - counters + 20., 19., cx);
+    // Running is first. Alert labels to its right depend on the available width.
+    let open_running = |cx: &mut gpui::AsyncApp| {
+        let counters = handle
+            .update(cx, |app, win, _| app.activity_width(win))
+            .unwrap();
+        t.click(right - 159. + CAPTION - counters + 20., 19., cx);
+    };
+    open_running(cx);
     t.click(790. + CAPTION, 99., cx);
     handle
         .update(cx, |app, win, _| {
@@ -309,7 +312,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .timer(Duration::from_millis(80))
         .await;
     for id in [1, 2, 1] {
-        t.click(981. + CAPTION, 19., cx);
+        open_running(cx);
         t.click(790. + CAPTION, if id == 1 { 99. } else { 149. }, cx);
         handle
             .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(id)))

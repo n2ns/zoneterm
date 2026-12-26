@@ -16,7 +16,8 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
         .unwrap();
     t.gesture(left, left, cx);
     // The far end of a wide title must activate the pane and initiate a drag.
-    let right_title = point(px(1000.), px(51.));
+    let title_y = ui::TITLE + ui::HEAD / 2.;
+    let right_title = point(px(1000.), px(title_y));
     appearance::check_title_hover(t, right_title, cx);
     t.gesture(right_title, right_title, cx);
     handle
@@ -27,21 +28,25 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
         .unwrap();
     // Drop on another pane's tab bar to merge, reorder within
     // the group, then drop on the content to split again.
-    t.gesture(right_title, point(px(302.), px(51.)), cx);
+    t.gesture(right_title, point(px(302.), px(title_y)), cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(&app.panes()[..], [2]);
             assert_eq!(app.panes().members(2), [2, 1]);
         })
         .unwrap();
-    t.gesture(point(px(310.), px(51.)), point(px(678.), px(51.)), cx);
+    t.gesture(
+        point(px(310.), px(title_y)),
+        point(px(678.), px(title_y)),
+        cx,
+    );
     handle
         .update(cx, |app, _, _| assert_eq!(app.panes().members(1), [1, 2]))
         .unwrap();
-    t.drag(point(px(580.), px(51.)), right_pane, Some(2), cx);
+    t.drag(point(px(580.), px(title_y)), right_pane, Some(2), cx);
     t.gesture(left, left, cx);
     // More targets its own pane and exposes the same menu as right-click.
-    t.click(1142., 55., cx);
+    t.click(1142., title_y, cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.overlays.tab_menu_id(), Some(2));
@@ -103,32 +108,43 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             })
             .unwrap();
     };
-    check_sidebar(212., cx);
+    check_sidebar(184., cx);
     t.choose_layout(1, cx);
     let row_divider = |y| point(px(430.), px(y));
-    t.gesture(row_divider(278.), row_divider(304.), cx);
+    let middle = (ui::TITLE + 540. - ui::FOOT) / 2.;
+    t.gesture(row_divider(middle), row_divider(304.), cx);
     handle
         .update(cx, |app, win, _| {
             assert_eq!(&app.panes()[..], [1, 2]);
             assert_eq!(app.tabs.active, Some(1));
             assert!(app.focus.is_focused(win));
             assert_eq!(app.tabs[0].view.bounds.bottom().round(), px(292.));
-            assert_eq!(app.tabs[1].view.bounds.top().round(), px(351.));
+            assert_eq!(
+                app.tabs[1].view.bounds.top().round(),
+                px(304. + 1. + ui::HEAD + 12.)
+            );
             assert_eq!(
                 app.tabs[0].view.bounds.left(),
                 app.tabs[1].view.bounds.left()
             );
         })
         .unwrap();
-    t.gesture(point(px(300.), px(63.)), point(px(350.), px(410.)), cx);
+    t.gesture(point(px(300.), px(title_y)), point(px(350.), px(410.)), cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(&app.panes()[..], [2, 1]);
             assert_eq!(app.tabs.active, Some(1));
-            assert_eq!(app.tabs[0].view.bounds.top().round(), px(351.));
+            assert_eq!(
+                app.tabs[0].view.bounds.top().round(),
+                px(304. + 1. + ui::HEAD + 12.)
+            );
         })
         .unwrap();
-    t.gesture(point(px(300.), px(331.)), point(px(350.), px(190.)), cx);
+    t.gesture(
+        point(px(300.), px(304. + 1. + ui::HEAD / 2.)),
+        point(px(350.), px(190.)),
+        cx,
+    );
     t.choose_layout(0, cx);
     let check_split = |x: f32, cx: &mut gpui::AsyncApp| {
         handle
@@ -141,7 +157,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             .unwrap();
     };
     let double_click_tab = |x, first: usize, cx: &mut gpui::AsyncApp| {
-        let position = point(px(x), px(63.));
+        let position = point(px(x), px(title_y));
         window
             .update(cx, |_, win, cx| {
                 for click_count in first..=first + 1 {
@@ -168,7 +184,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             })
             .unwrap();
     };
-    t.gesture(divider(546.), divider(620.), cx);
+    t.gesture(divider(532.), divider(620.), cx);
     check_split(620., cx);
     // Double-clicking near the tools must also work after zooming.
     let title_end = 465.;
@@ -187,7 +203,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
                 assert_eq!(app.tabs.active, Some(id));
                 assert_eq!(app.panes().layout().zoomed(), Some(id));
                 let bounds = app.current().unwrap().view.bounds;
-                assert_eq!(bounds.left(), px(228.));
+                assert_eq!(bounds.left(), px(200.));
                 assert_eq!(bounds.right(), px(864.));
                 assert!(app.focus.is_focused(win));
             })
@@ -202,7 +218,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             .unwrap();
     }
     // The toolbar restores the original divider and moves focus to its pane.
-    t.click(546., 55., cx);
+    t.click(546., title_y, cx);
     handle
         .update(cx, |app, win, _| {
             assert_eq!(app.panes().layout().zoomed(), Some(1));
@@ -210,25 +226,25 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
-    t.click(806., 55., cx);
+    t.click(806., title_y, cx);
     check_split(620., cx);
     t.gesture(divider(620.), divider(470.), cx);
     check_split(470., cx);
     t.gesture(divider(470.), divider(546.), cx);
     check_split(546., cx);
-    check_sidebar(212., cx);
-    t.gesture(divider(210.), divider(302.), cx);
+    check_sidebar(184., cx);
+    t.gesture(divider(182.), divider(302.), cx);
     check_sidebar(304., cx);
     t.gesture(toggle, toggle, cx);
     check_sidebar(48., cx);
     t.drag(
-        point(px(108.), px(51.)),
+        point(px(108.), px(title_y)),
         point(px(690.), px(210.)),
         Some(1),
         cx,
     );
     t.drag(
-        point(px(543.), px(51.)),
+        point(px(543.), px(title_y)),
         point(px(170.), px(210.)),
         Some(1),
         cx,
@@ -248,7 +264,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
         .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(2)))
         .unwrap();
     // Close belongs to the left pane even while the right pane has focus.
-    let close_left = point(px(500.), px(55.));
+    let close_left = point(px(500.), px(title_y));
     t.foreground(0, None, cx).await;
     cx.background_executor()
         .timer(Duration::from_millis(80))

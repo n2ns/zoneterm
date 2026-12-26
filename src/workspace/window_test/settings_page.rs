@@ -119,7 +119,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         if language == LanguagePreference::En {
             // The category list must remain usable at the smallest supported size.
             fit_viewport(window, 670., 360., cx).await;
-            click_window(72., 242., cx);
+            click_window(72., 286., cx);
             click_window(300., 261., cx);
             handle
                 .update(cx, |app, _, _| {
@@ -180,8 +180,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Each permission switch affects only its own CLI. Restore the defaults.
     let general = |cx: &mut gpui::AsyncApp| click(86., 134., cx);
     let fonts = |cx: &mut gpui::AsyncApp| click(86., 178., cx);
-    let ai = |cx: &mut gpui::AsyncApp| click(86., 222., cx);
-    let open_shortcuts = |cx: &mut gpui::AsyncApp| click(86., 266., cx);
+    let appearance = |cx: &mut gpui::AsyncApp| click(86., 222., cx);
+    let ai = |cx: &mut gpui::AsyncApp| click(86., 266., cx);
+    let open_shortcuts = |cx: &mut gpui::AsyncApp| click(86., 310., cx);
     ai(cx);
     let permission_y = |index: usize| 352. + 58. * index as f32;
     let permissions_end = permission_y(Agent::ALL.len());
@@ -363,13 +364,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs.active, Some(2));
         })
         .unwrap();
+    appearance(cx);
     // Allow room for the third row of presets at the default font size.
     fit_viewport(window, settings_width, 938., cx).await;
     for (x, theme) in [
         (350., crate::theme::Theme::ZedOneDark),
         (575., crate::theme::Theme::ZedOneLight),
     ] {
-        click(x, 721., cx);
+        click(x, 457., cx);
         handle
             .update(cx, |app, win, _| {
                 assert_eq!(app.settings.theme, theme);
@@ -380,10 +382,10 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    click(927., 598., cx);
+    click(927., 334., cx);
     // A folder override changes terminal colors without recoloring the application.
-    click(976., 510., cx);
-    click(793., 598., cx);
+    click(976., 246., cx);
+    click(793., 334., cx);
     assert_settings_page(false, cx);
     handle
         .update(cx, |app, _, _| {
@@ -395,7 +397,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.terminal_palette(2).light);
         })
         .unwrap();
-    click(973., 672., cx);
+    click(973., 408., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(
@@ -404,16 +406,16 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             );
         })
         .unwrap();
-    click(802., 510., cx);
-    click(793., 598., cx);
+    click(802., 246., cx);
+    click(793., 334., cx);
     assert_settings_page(true, cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.light && app.metrics.palette.light)
         })
         .unwrap();
-    click(875., 510., cx);
-    click(575., 853., cx);
+    click(875., 246., cx);
+    click(575., 589., cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.light && !app.metrics.palette.light);
@@ -421,8 +423,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     // A tab override stays local even when two terminals share a directory.
-    click(1076., 510., cx);
-    click(350., 853., cx);
+    click(1076., 246., cx);
+    click(350., 589., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.terminal_palette(2).background, 0xfdf6e3);
@@ -430,14 +432,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.ink().color(crate::theme::PANEL), 0xf6f7fa);
         })
         .unwrap();
-    click(1080., 673., cx);
+    click(1080., 409., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.terminal_palette(2).background, 0x282a36);
         })
         .unwrap();
-    click(775., 510., cx);
-    click(1060., 598., cx);
+    click(775., 246., cx);
+    click(1060., 334., cx);
     handle
         .update(cx, |app, win, _| {
             assert_eq!(app.settings.theme, crate::theme::Theme::System);
@@ -447,7 +449,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             );
         })
         .unwrap();
-    click(927., 598., cx);
+    click(927., 334., cx);
+    general(cx);
     click(1110., 246., cx);
     for expected in [true, false] {
         click(1110., 334., cx);
@@ -463,8 +466,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    click(875., 510., cx);
-    click(350., 853., cx);
+    appearance(cx);
+    click(875., 246., cx);
+    click(350., 589., cx);
     fonts(cx);
     use settings::FontTarget;
     let original_height = handle.update(cx, |app, _, _| app.metrics.cell_h).unwrap();
@@ -593,9 +597,32 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             }
         })
         .unwrap();
-    t.open_settings(cx);
-    click(875., 510., cx);
-    click(1080., 673., cx);
+    // The tab action opens Appearance directly. Changing density must preserve the chosen face.
+    let initial_height = handle
+        .update(cx, |app, win, cx| {
+            app.open_tab_theme(2, win, cx);
+            let page = app.overlays.preferences.as_ref().unwrap();
+            assert!(page.section == ui::preferences::Section::Appearance);
+            assert!(page.theme_scope == crate::theme::Scope::Tab);
+            app.metrics.cell_h
+        })
+        .unwrap();
+    for (x, size, height) in [(1024., 16, 100), (837., 18, 105)] {
+        click(x, 158., cx);
+        handle
+            .update(cx, |app, _, _| {
+                assert_eq!(app.settings.terminal_density(), (size, height));
+                assert_eq!(FontTarget::Terminal.face(&app.settings), MONO);
+                if size == 16 {
+                    assert!(app.metrics.cell_h < initial_height);
+                } else {
+                    assert_eq!(app.metrics.cell_h, initial_height);
+                }
+            })
+            .unwrap();
+    }
+    click(875., 246., cx);
+    click(1080., 409., cx);
     fonts(cx);
     for y in font_rows {
         click(1000., y, cx);
@@ -618,6 +645,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     }
     #[cfg(windows)]
     {
+        fit_viewport(window, settings_width, 620., cx).await;
         general(cx);
         // Scroll to the last option regardless of how many CLI launch choices are available.
         window

@@ -1,6 +1,8 @@
 //! GPUI drawing helpers for the resolved theme.
 use super::*;
 use crate::colors::contrast::{Role, readable};
+use gpui::{Animation, AnimationExt};
+use std::time::Duration;
 
 impl Ink {
     pub(super) fn focus(self) -> gpui::Rgba {
@@ -15,13 +17,17 @@ impl Ink {
         }
     }
 
-    pub(super) fn tab_text(self, selected: bool, background: u32) -> u32 {
-        let (color, role) = if selected {
+    pub(super) fn tab_text(self, active: bool, background: u32) -> u32 {
+        let (color, role) = if active {
             (TEXT, Role::Text)
         } else {
             (MUTED, Role::Inactive)
         };
         readable(self.color(color), background, role)
+    }
+
+    pub(super) fn idle_thumb(self, background: u32) -> u32 {
+        readable(self.color(PANE_DIVIDER), background, Role::Icon)
     }
 
     fn tab_tool_hover(self, name: &str) -> u32 {
@@ -70,7 +76,7 @@ impl Ink {
     pub(super) fn glyph(self, name: &'static str, side: f32, color: u32) -> gpui::Svg {
         glyph(name, side, self.color(color))
     }
-    pub(super) fn dot(self, status: crate::Status) -> Div {
+    pub(super) fn status_color(self, status: crate::Status) -> u32 {
         use crate::Status::*;
         let pair = match status {
             Idle => (0x888e9c, 0x747e90),
@@ -79,11 +85,45 @@ impl Ink {
             Done => (0x76adff, 0x357ce4),
             Failed => (0xf77880, 0xce3242),
         };
-        div()
-            .flex_none()
-            .size(px(8.))
-            .rounded_full()
-            .bg(rgb(if self.light { pair.1 } else { pair.0 }))
+        let color = if self.light { pair.1 } else { pair.0 };
+        [TITLE_BG, PANEL, POPUP_BG, HOVER, 0x34353a]
+            .into_iter()
+            .fold(color, |fg, key| readable(fg, self.color(key), Role::Alert))
+    }
+
+    pub(super) fn dot(self, status: crate::Status) -> Div {
+        use crate::Status::*;
+        let color = self.status_color(status);
+        let mark = row()
+            .id("task-status")
+            .role(gpui::Role::Image)
+            .aria_label(tasks::status_label(status))
+            .size(px(14.))
+            .justify_center();
+        let mark = match status {
+            Idle => mark.child(div().size(px(7.)).rounded_full().bg(rgb(color))),
+            Running => {
+                // Only the halo pulses. GPUI keeps it still when reduced motion is on.
+                let pulse = Animation::new(Duration::from_secs(2))
+                    .repeat_synced()
+                    .with_steps(16)
+                    .with_easing(gpui::pulsating_between(0.05, 0.4));
+                mark.relative()
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded_full()
+                            .bg(rgb(color))
+                            .with_animation("pulse", pulse, |s, alpha| s.opacity(alpha)),
+                    )
+                    .child(div().size(px(8.)).rounded_full().bg(rgb(color)))
+            }
+            Waiting => mark.child(glyph("alert-triangle", 14., color)),
+            Done => mark.child(glyph("check", 14., color)),
+            Failed => mark.child(glyph("circle-x", 14., color)),
+        };
+        div().flex_none().child(mark)
     }
 }
 
@@ -100,6 +140,30 @@ mod tests {
     }
 
     #[test]
+    fn status_labels_and_icons_contrast_across_themes() {
+        for theme in themes() {
+            let ink = Ink::new(theme, gpui::WindowAppearance::Dark);
+            for status in crate::tabs::activity::PRIORITY {
+                let fg = ink.status_color(status);
+                for bg in [TITLE_BG, PANEL, POPUP_BG, HOVER, 0x34353a] {
+                    assert_eq!(
+                        readable(fg, ink.color(bg), Role::Alert),
+                        fg,
+                        "{theme:?} {status:?}"
+                    );
+                }
+                for bg in [STRIP, colors::BACKGROUND, 0x1b1c21, 0x20332f, 0x262b2e] {
+                    assert_eq!(
+                        readable(fg, ink.color(bg), Role::Icon),
+                        fg,
+                        "{theme:?} {status:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn tab_labels_and_controls_stay_readable_across_pane_states() {
         for theme in themes() {
             let ink = Ink::new(theme, gpui::WindowAppearance::Dark);
@@ -110,16 +174,22 @@ mod tests {
                     "{theme:?} #{fg:06x} on #{bg:06x}"
                 );
             };
+            let terminal = theme
+                .terminal_palette(gpui::WindowAppearance::Dark)
+                .background;
+            check(ink.idle_thumb(terminal), terminal, Role::Icon);
             // Active, selected in an unfocused pane, inactive, and hovered.
             for key in [colors::BACKGROUND, 0x1b1c21, STRIP, HOVER] {
                 let bg = ink.color(key);
                 if key != STRIP {
                     check(ink.tab_text(true, bg), bg, Role::Text);
                 }
-                if matches!(key, STRIP | HOVER) {
+                if matches!(key, 0x1b1c21 | STRIP | HOVER) {
                     let secondary = ink.tab_text(false, bg);
                     check(secondary, bg, Role::Inactive);
-                    assert_eq!(secondary, ink.color(MUTED), "{theme:?}");
+                    if key != 0x1b1c21 {
+                        assert_eq!(secondary, ink.color(MUTED), "{theme:?}");
+                    }
                     assert_ne!(secondary, ink.tab_text(true, bg), "{theme:?}");
                 }
                 check(ink.color(MUTED), bg, Role::Icon);

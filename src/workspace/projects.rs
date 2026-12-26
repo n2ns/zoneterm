@@ -2,7 +2,7 @@
 use crate::{
     Tab,
     order::pane_insert_index,
-    panes::{Area, Destination, PaneLayout, Panes},
+    panes::{Area, Arrangement, Destination, PaneLayout, Panes},
     root,
     tabs::Tabs,
     workspace::Hosts,
@@ -105,6 +105,10 @@ impl Projects {
 
     pub(super) fn layout_mut(&mut self) -> &mut PaneLayout {
         self.panes.layout_mut()
+    }
+
+    pub(super) fn arrange(&mut self, mode: Arrangement, area: Area) {
+        self.panes.arrange(mode, area);
     }
 
     pub(super) fn split_cell(&mut self, id: usize, target: usize, down: bool) {

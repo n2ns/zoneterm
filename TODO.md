@@ -39,6 +39,6 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 - [ ] Install a real AI client with `src/cli/install.sh` on a Mac. Only stand-ins for the downloads have been tested.
 - [ ] Check on an Intel Mac that OpenCode is installed in the right build. `src/ai/adapters/opencode/install.sh` asks `sysctl` for AVX2 there. Only a stand-in for `sysctl` has been tested.
 
-## Window tests
+## Workspace tests
 
-- [ ] Run the `projects` window test on a smaller Mac display. The shorter viewport in `src/workspace/window_test/recent.rs` has passed on Windows.
+- [ ] Make Claude tool event matching independent of JSON field order in `server/src/event.rs`. On macOS, `cargo test --locked --workspace` enables `serde_json/preserve_order` through `gpui_platform_apple` and fails `claude_tool_keys_match_without_disclosing_arguments`. The same test passes with `-p n2n-server`.

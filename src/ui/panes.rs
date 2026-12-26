@@ -16,7 +16,7 @@ fn active_edge(ink: Ink, inset: f32, top: f32) -> Div {
         .top(px(top))
         .left(px(inset))
         .right(px(inset))
-        .h(px(1.))
+        .h(px(2.))
         .bg(ink.tab_edge())
 }
 
@@ -29,7 +29,6 @@ pub(super) struct PaneTools {
 
 impl PaneTools {
     fn fit(space: f32, multi: bool) -> Self {
-        // Keep Close and More together, even when other actions move to the menu.
         Self {
             launch: space >= 3. * TOOL_WIDTH,
             split: space >= 4. * TOOL_WIDTH,
@@ -64,9 +63,19 @@ impl Workspace {
         // identically for painting, drop hit testing and the insertion preview.
         let scale = self.settings().tab_size as f32 / 13.;
         let min_width = (32. + 58. * scale).round();
-        let reserve = min_width + TOOL_GAP + if members.len() > 1 { 24. } else { 0. };
-        let tools = PaneTools::fit(space - reserve, groups.len() > 1);
+        let next = if members.len() > 1 { 24. } else { 0. };
+        let tools = PaneTools::fit(space - min_width - TOOL_GAP - next, groups.len() > 1);
         let space = space - tools.width();
+        // Below the label padding and fixed controls, keep only More.
+        // Close and the other pane actions remain available in its menu.
+        if space < TOOL_GAP + next {
+            return TabBar {
+                start: 0,
+                count: 0,
+                width: width.max(1.),
+                tools,
+            };
+        }
         // A lone tab owns the entire title area up to the first tool.
         if members.len() == 1 {
             return TabBar {
@@ -172,7 +181,7 @@ impl Workspace {
                     .truncate()
                     .text_size(px(self.settings().tab_size as f32))
                     .line_height(px(self.settings().tab_size as f32 + 6.))
-                    .text_color(rgb(ink.tab_text(selected, background)))
+                    .text_color(rgb(ink.tab_text(active, background)))
                     .when(single || !active, |s| {
                         let group = if single { "pane-header" } else { "pane-tab" };
                         s.group_hover(group, move |s| {
@@ -201,7 +210,8 @@ impl Workspace {
         let tab = self.tabs().get(id).unwrap();
         let ink = self.tab_ink(tab);
         let members = self.panes().members(id);
-        let active_header = members.len() == 1 && self.tabs().active == Some(id);
+        let active = self.tabs().active == Some(id);
+        let active_header = members.len() == 1 && active;
         let bar = self.tab_bar(self.panes().groups(), id, rect);
         let header = row()
             .id(("header", id))
@@ -215,10 +225,11 @@ impl Workspace {
             } else {
                 STRIP
             }))
+            .group("pane-header")
             .when(members.len() == 1, |s| {
-                s.group("pane-header").hover(move |s| s.bg(ink.rgb(HOVER)))
+                s.hover(move |s| s.bg(ink.rgb(HOVER)))
             })
-            .px(px(tab_gutter(width)))
+            .when(bar.count > 0, |s| s.px(px(tab_gutter(width))))
             .children(
                 members[bar.start..bar.start + bar.count]
                     .iter()
@@ -235,41 +246,66 @@ impl Workspace {
                         }
                     })),
             )
-            .when(members.len() > bar.count, |s| {
-                let next =
-                    members[(members.iter().position(|&t| t == id).unwrap() + 1) % members.len()];
-                s.child(
-                    ink.tab_tool(
-                        id,
-                        "forward",
-                        tr!("切换到组内下一个标签", "Next Tab in Group"),
+            // Reserve the same slots during hover, focus changes and tab drags.
+            .children((bar.count > 0).then(|| {
+                row()
+                    .id(("pane-actions", id))
+                    .flex_none()
+                    .when(!active, |s| {
+                        s.opacity(0.).group_hover("pane-header", |s| s.opacity(1.))
+                    })
+                    .when(members.len() > bar.count, |s| {
+                        let next = members
+                            [(members.iter().position(|&t| t == id).unwrap() + 1) % members.len()];
+                        s.child(
+                            ink.tab_tool(
+                                id,
+                                "forward",
+                                tr!("切换到组内下一个标签", "Next Tab in Group"),
+                            )
+                            .w(px(24.))
+                            .on_click(cx.listener(
+                                move |this, _, win, cx| {
+                                    this.focus().focus(win, cx);
+                                    this.activate(next, cx)
+                                },
+                            )),
+                        )
+                    })
+                    .child(
+                        Strip::Tools {
+                            ink,
+                            id,
+                            tools: bar.tools,
+                            zoomed: self.panes().layout().zoomed() == Some(id),
+                            cwd: tab.cwd.clone(),
+                        }
+                        .cached(
+                            ("tools", id),
+                            gpui::StyleRefinement::default()
+                                .w(px(bar.tools.width() - TOOL_WIDTH))
+                                .h(px(TOOL_WIDTH))
+                                .flex_none(),
+                            self.settings(),
+                            window,
+                            cx,
+                        ),
                     )
-                    .w(px(24.))
+            }))
+            .child(Self::measured_button(|bounds| {
+                let available = width - if rect.left > 0. { 1. } else { 0. };
+                ink.tab_tool(id, "more", tr!("更多操作", "More Actions"))
+                    .h(px(TOOL_WIDTH))
+                    .w(px(available.clamp(0., TOOL_WIDTH)))
                     .on_click(cx.listener(move |this, _, win, cx| {
-                        this.focus().focus(win, cx);
-                        this.activate(next, cx)
-                    })),
-                )
-            })
-            .child(
-                Strip::Tools {
-                    ink,
-                    id,
-                    tools: bar.tools,
-                    zoomed: self.panes().layout().zoomed() == Some(id),
-                    cwd: tab.cwd.clone(),
-                }
-                .cached(
-                    ("tools", id),
-                    gpui::StyleRefinement::default()
-                        .w(px(bar.tools.width()))
-                        .h(px(TOOL_WIDTH))
-                        .flex_none(),
-                    self.settings(),
-                    window,
-                    cx,
-                ),
-            )
+                        let bounds = bounds.get();
+                        let pos = point(
+                            bounds.right() - this.tab_popup_width(),
+                            bounds.bottom() + px(4.),
+                        );
+                        this.show_tab_menu(id, pos, win, cx);
+                    }))
+            }))
             .when(active_header, |s| {
                 s.child(active_edge(ink, tab_gutter(width), TAB_TOP))
             });
@@ -401,18 +437,6 @@ impl Workspace {
                     }
                 },
             )))
-            .child(Self::measured_button(|bounds| {
-                button("more", tr!("更多操作", "More Actions")).on_click(cx.listener(
-                    move |this, _, win, cx| {
-                        let bounds = bounds.get();
-                        let pos = point(
-                            bounds.right() - this.tab_popup_width(),
-                            bounds.bottom() + px(4.),
-                        );
-                        this.show_tab_menu(id, pos, win, cx);
-                    },
-                ))
-            }))
     }
 
     pub(super) fn drop_target(
@@ -485,7 +509,11 @@ impl Workspace {
         let frame_width = (slot - divider - 2. * inset).max(0.);
         if let Destination::Merge { slot, .. } = target {
             let bar = self.tab_bar(columns.groups(), drag.id, rect);
-            let start = left + (slot - bar.start) as f32 * bar.width;
+            let (start, highlight) = if bar.count == 0 {
+                (left, frame_width)
+            } else {
+                (left + (slot - bar.start) as f32 * bar.width, bar.width)
+            };
             return Some(
                 div()
                     .absolute()
@@ -498,7 +526,7 @@ impl Workspace {
                             .left(px(start))
                             .top(px(rect.top + TAB_TOP + if rect.top > 0. { 1. } else { 0. }))
                             .h(px(HEAD - 1.))
-                            .w(px(bar.width))
+                            .w(px(highlight))
                             .border_l_2()
                             .border_color(ink.focus())
                             .bg(ink.drop_fill(0x30)),

@@ -448,7 +448,7 @@ async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients)
     })
     .await;
     handle
-        .update(cx, |app, _, cx| {
+        .update(cx, |app, win, cx| {
             while let Some(id) = app.tabs.active {
                 app.close_now(id, cx);
             }
@@ -462,7 +462,7 @@ async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients)
             }
             assert_eq!(app.panes().len(), clients.len());
             assert_eq!(app.tabs.len(), clients.len());
-            app.arrange_with(layout_for(clients), None, cx);
+            app.arrange_with(layout_for(clients), None, win, cx);
         })
         .unwrap();
     let skipped = std::cell::Cell::new(false);

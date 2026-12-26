@@ -7,7 +7,7 @@ impl Workspace {
         &self,
         divider: Divider,
         area: Area,
-        [idle, highlight]: [u32; 2],
+        highlight: u32,
         cx: &Context<Self>,
     ) -> Option<Stateful<Div>> {
         let Divider {
@@ -96,9 +96,10 @@ impl Workspace {
                         .when(!horizontal, |s| {
                             s.left(px(x + 3.)).top(px(y)).w(px(2.)).h(px(height))
                         })
-                        .bg(rgb(if dragging { highlight } else { idle }))
+                        // At rest the pane's own one-pixel border marks the split.
+                        .bg(rgb(highlight))
                         .when(!dragging, |s| {
-                            s.group_hover("pane-divider", move |s| s.bg(rgb(highlight)))
+                            s.opacity(0.).group_hover("pane-divider", |s| s.opacity(1.))
                         }),
                 ),
         )

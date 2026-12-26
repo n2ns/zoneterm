@@ -1,6 +1,6 @@
 # macOS
 
-N2N runs on macOS 11 or later with local shells and SSH hosts. Development and testing use a Mac with Apple silicon (M1 Pro). This document lists what differs from Windows, the known limits and how to build and test on a Mac. [TODO.md](../TODO.md#macos) tracks the open work.
+N2N runs on macOS 11 or later with local shells and SSH hosts. Testing covers Apple silicon Macs with M1 Pro and M4 chips. This document lists what differs from Windows, the known limits and how to build and test on a Mac. [TODO.md](../TODO.md#macos) tracks the open work.
 
 ## What works
 
@@ -39,11 +39,11 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
-sudo -n launchctl asuser $(id -u) sudo -n -u "$USER" zsh -c 'cd ~/_projects/n2n-terminal && PATH=$HOME/.cargo/bin:$HOME/.local/bin:$PATH cargo run --locked --features window-test'
+sh .agents/skills/n2n-terminal-macos-test/scripts/window.sh
 sh macos/bundle.sh --debug
 ```
 
-Start the bundle with `open "target/debug/N2N Terminal.app"`. The first notification asks for permission. The window test needs an unlocked screen, because GPUI does not draw windows behind the lock screen (tested).
+Start the bundle with `open "target/debug/N2N Terminal.app"`. The first notification asks for permission. The window test needs an unlocked screen. The [macOS test skill](../.agents/skills/n2n-terminal-macos-test/SKILL.md) explains how to run one case and check the desktop session over SSH.
 
 ### How the tests differ from Windows
 

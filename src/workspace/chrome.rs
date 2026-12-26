@@ -65,9 +65,8 @@ impl Workspace {
 
 impl Workspace {
     pub(crate) fn copy_current_directory(&self, cx: &mut Context<Self>) {
-        if let Some(tab) = self.current().filter(|tab| !tab.cwd.is_empty()) {
-            let host = self.host.name_of(&tab.directory);
-            clipboard::write(cx, root::folder(host, &tab.cwd));
+        if let Some(path) = self.status_path() {
+            clipboard::write(cx, path.to_string());
         }
     }
 
@@ -172,7 +171,7 @@ impl Workspace {
         if self.projects.panes().len() < min_panes(mode) {
             self.new_near(active, LaunchTarget::Arrange(mode), win, cx);
         } else {
-            self.arrange_with(mode, None, cx);
+            self.arrange_with(mode, None, win, cx);
         }
     }
 
@@ -181,12 +180,13 @@ impl Workspace {
         &mut self,
         mode: Arrangement,
         launch: Option<Launch>,
+        win: &Window,
         cx: &mut Context<Self>,
     ) {
         let Some(active) = self.tabs.active else {
             return;
         };
-        self.projects.layout_mut().arrange(mode);
+        self.projects.arrange(mode, self.pane_area(win));
         // Only a failure below may skip activation. Activation clears older errors anyway.
         self.error = None;
         let directory = self.host.directory.clone();
@@ -357,7 +357,7 @@ impl Workspace {
                 self.launch_in_project(root.clone(), root::path(&root).to_owned(), None, launch, cx)
             }
             LaunchTarget::Split { id, down } => self.split_with(id, down, launch, cx),
-            LaunchTarget::Arrange(mode) => self.arrange_with(mode, launch, cx),
+            LaunchTarget::Arrange(mode) => self.arrange_with(mode, launch, win, cx),
         }
     }
 
@@ -424,6 +424,7 @@ impl Workspace {
     pub(crate) fn open_tab_theme(&mut self, id: usize, win: &mut Window, cx: &mut Context<Self>) {
         self.activate(id, cx);
         self.open_settings(win, cx);
+        self.select_settings_section(crate::ui::preferences::Section::Appearance, win, cx);
         self.select_theme_scope(crate::theme::Scope::Tab, cx);
     }
 

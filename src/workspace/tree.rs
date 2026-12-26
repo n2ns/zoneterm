@@ -13,6 +13,31 @@ pub(crate) struct DirectoryTree {
 }
 
 impl Workspace {
+    pub(crate) fn hover_workspace(&mut self, over: &bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.peek_timer = None;
+        if *over && self.sidebar.hidden && !self.sidebar.peeking && !cx.has_active_drag() {
+            self.sidebar.peek_timer = Some(cx.spawn(async move |view, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(300))
+                    .await;
+                let _ = view.update(cx, |app, cx| {
+                    app.sidebar.peeking = true;
+                    if let Some(id) = app.tabs.active {
+                        app.reveal_tab(id);
+                    }
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    pub(crate) fn dismiss_workspace_peek(&mut self, cx: &mut Context<Self>) {
+        if self.sidebar.peeking {
+            self.sidebar.peeking = false;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn select_sidebar(
         &mut self,
         view: SidebarView,

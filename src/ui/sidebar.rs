@@ -4,7 +4,7 @@ use crate::{
 };
 
 pub(super) const RAIL_WIDTH: f32 = 48.;
-const TOOL_ICON: f32 = 26.;
+const TOOL_ICON: f32 = 22.;
 const TOOL_HEIGHT: f32 = 36.;
 const TOOL_GAP: f32 = 10.;
 const TOOL_PADDING_Y: f32 = 12.;
@@ -211,8 +211,7 @@ impl Workspace {
                 }),
             )
             .child(ink.session_icon(tab.agent))
-            // Align the terminal icon with the directory name, keeping the entire row clickable.
-            .pl(px(if compact { 19. } else { 46. }))
+            .pl(px(if compact { 10. } else { 28. }))
             .pr(px(4.))
             .gap(px(if compact { 3. } else { 6. }))
             .child(
@@ -272,7 +271,7 @@ impl Workspace {
 
     pub(crate) fn sidebar_width(&self, width: f32, preferred: Option<f32>, columns: usize) -> f32 {
         let default = if width < 900. {
-            212.
+            184.
         } else if width < 1080. {
             232.
         } else {
@@ -506,7 +505,13 @@ impl Workspace {
                 ))
         };
         let view = |icon, label, target| {
-            button(icon, label, panel_visible && current == target)
+            let peek = target == SidebarView::Workspace && self.sidebar_state().peeking;
+            button(icon, label, peek || (panel_visible && current == target))
+                // Keep tracking the pointer while expanded. Collapsing under a
+                // stationary pointer must not look like a new hover.
+                .when(target == SidebarView::Workspace && !settings, |s| {
+                    s.on_hover(cx.listener(Self::hover_workspace))
+                })
                 .on_click(cx.listener(move |app, _, win, cx| app.select_sidebar(target, win, cx)))
         };
         let shade = if ink.light { 0.045 } else { 0.15 };
@@ -641,6 +646,50 @@ impl Workspace {
             .size_full()
             .child(header)
             .child(scrollbar::scrolled(ink, list).track(self.scroll()))
+    }
+
+    /// Only the workspace list floats. The rail, saved view and terminal bounds stay in place.
+    pub(super) fn workspace_peek(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let edge = self.expanded_sidebar_width(f32::from(window.viewport_size().width));
+        let width = edge - RAIL_WIDTH;
+        let view = cx.entity();
+        div()
+            .absolute()
+            .left(px(RAIL_WIDTH))
+            .top(px(TITLE))
+            .bottom(px(FOOT))
+            .w(px(width))
+            .occlude()
+            .shadow_lg()
+            .font(FontTarget::Sidebar.font(self.settings()))
+            .bg(self.ink().rgb(PANEL))
+            .child(self.workspace_panel(width, window, cx))
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, win, _| {
+                        let mouse = view.clone();
+                        win.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, win, cx| {
+                            let p = e.position;
+                            let over_icon = p.x < px(RAIL_WIDTH)
+                                && (px(TITLE)..px(TITLE + TOOL_PADDING_Y + TOOL_HEIGHT + TOOL_GAP))
+                                    .contains(&p.y);
+                            let over_panel = (px(RAIL_WIDTH)..px(edge)).contains(&p.x)
+                                && (px(TITLE)..win.viewport_size().height - px(FOOT))
+                                    .contains(&p.y);
+                            if phase == gpui::DispatchPhase::Capture && !over_icon && !over_panel {
+                                mouse.update(cx, Self::dismiss_workspace_peek);
+                            }
+                        });
+                        win.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
+                            if phase == gpui::DispatchPhase::Capture {
+                                view.update(cx, Self::dismiss_workspace_peek);
+                            }
+                        });
+                    },
+                )
+                .absolute(),
+            )
     }
 
     pub(super) fn sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {

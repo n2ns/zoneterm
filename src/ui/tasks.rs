@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
     Status,
+    i18n::{Language, language},
     tabs::activity::{live, ordered},
 };
 
@@ -22,8 +23,56 @@ pub(super) fn task_name(tab: &Tab) -> String {
     name
 }
 
+struct Counter {
+    status: Status,
+    count: usize,
+    width: f32,
+    labeled: bool,
+}
+
+fn counters(
+    counts: [(Status, usize); 4],
+    compact: bool,
+    budget: f32,
+    language: Language,
+) -> impl Iterator<Item = Counter> {
+    // Reserve every visible icon and count first, including multi-digit counts.
+    let (base, digit) = if compact { (25., 7.) } else { (40., 9.) };
+    let mut space = budget;
+    let mut buttons = counts.map(|(status, count)| {
+        let width = if count == 0 {
+            0.
+        } else {
+            base + digit * count.ilog10() as f32
+        };
+        space -= width;
+        Counter {
+            status,
+            count,
+            width,
+            labeled: false,
+        }
+    });
+    // Rightmost first, so decisions keep their label longest.
+    for button in buttons.iter_mut().rev().filter(|b| b.count > 0) {
+        let extra = match (button.status, language) {
+            (Status::Waiting, Language::En) => 11. * digit,
+            (Status::Failed, Language::En) => 6. * digit,
+            (Status::Waiting, Language::Zh) => 39.,
+            (Status::Failed, Language::Zh) => 26.,
+            _ => continue,
+        } + 6.;
+        if space >= extra {
+            space -= extra;
+            button.width += extra;
+            button.labeled = true;
+        }
+    }
+    buttons.into_iter().filter(|b| b.count > 0)
+}
+
 impl Workspace {
-    fn task_counts(&self) -> impl Iterator<Item = (Status, usize)> {
+    fn task_buttons(&self, window: &Window) -> impl Iterator<Item = Counter> {
         use Status::*;
         let mut counts = [(Running, 0), (Done, 0), (Failed, 0), (Waiting, 0)];
         for tab in live(self.tabs()) {
@@ -31,13 +80,16 @@ impl Workspace {
                 *count += 1;
             }
         }
-        counts.into_iter().filter(|(_, count)| *count > 0)
+        counters(
+            counts,
+            window.viewport_size().width < px(titlebar::COMPACT),
+            self.activity_budget(window),
+            language(),
+        )
     }
 
     pub(crate) fn activity_width(&self, window: &Window) -> f32 {
-        self.task_counts()
-            .map(|(status, _)| button_width(window, status))
-            .sum()
+        self.task_buttons(window).map(|button| button.width).sum()
     }
 
     fn open_tasks(&mut self, status: Status, win: &mut Window, cx: &mut Context<Self>) {
@@ -63,14 +115,29 @@ impl Workspace {
         let compact = window.viewport_size().width < px(titlebar::COMPACT);
         row()
             .flex_none()
-            .children(self.task_counts().map(|(status, count)| {
+            .children(self.task_buttons(window).map(|button| {
+                let Counter {
+                    status,
+                    count,
+                    width,
+                    labeled,
+                } = button;
                 let menu = Menu::Tasks(status);
+                let hint: gpui::SharedString = format!("{} · {count}", status_label(status)).into();
                 row()
                     .id(("activity", status as usize))
+                    .role(gpui::Role::Button)
+                    .aria_label(hint.clone())
+                    .tooltip(move |_, cx| cx.new(|_| Tip(hint.clone())).into())
                     .h(px(26.))
-                    .w(px(button_width(window, status)))
+                    .w(px(width))
                     .flex_none()
-                    .gap(px(if compact { 2. } else { 6. }))
+                    .gap(px(if compact { 1. } else { 4. }))
+                    .text_size(
+                        self.settings()
+                            .ui_px(13.)
+                            .min(px(if compact { 11. } else { 13. })),
+                    )
                     .justify_center()
                     .rounded(px(5.))
                     .cursor_pointer()
@@ -78,17 +145,18 @@ impl Workspace {
                     .when(self.overlays().menu == Some(menu), |s| s.bg(ink.rgb(HOVER)))
                     .hover(move |s| s.bg(ink.rgb(0x34353a)))
                     .child(ink.dot(status))
-                    .when(status == Status::Waiting && !compact, |s| {
+                    .when(labeled, |s| {
                         s.child(
                             div()
-                                .text_size(self.settings().ui_px(13.).min(px(13.)))
-                                .text_color(ink.rgb(TEXT))
+                                .min_w_0()
+                                .truncate()
+                                .text_color(rgb(ink.status_color(status)))
                                 .child(status_label(status)),
                         )
                     })
                     .child(
                         div()
-                            .text_size(self.settings().ui_px(if compact { 11. } else { 13. }))
+                            .flex_none()
                             .text_color(ink.rgb(TEXT))
                             .child(count.to_string()),
                     )
@@ -104,7 +172,7 @@ impl Workspace {
             .h(px(36.))
             .px(px(10.))
             .gap(px(8.))
-            .text_color(ink.rgb(TEXT))
+            .text_color(rgb(ink.status_color(status)))
             .font_weight(FontWeight::MEDIUM)
             .child(ink.dot(status))
             .child(status_label(status))
@@ -244,11 +312,25 @@ impl Workspace {
     }
 }
 
-pub(super) fn button_width(window: &Window, status: Status) -> f32 {
-    match (window.viewport_size().width < px(titlebar::COMPACT), status) {
-        (true, Status::Waiting) => 40.,
-        (false, Status::Waiting) => 112.,
-        (true, _) => 26.,
-        (false, _) => 40.,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Status::*;
+
+    #[test]
+    fn counters_fit_the_smallest_title_bar_and_keep_decisions_first() {
+        for lang in [Language::Zh, Language::En] {
+            let counts = [(Running, 98), (Done, 10), (Failed, 10), (Waiting, 10)];
+            for (compact, budget) in [(true, 135.), (false, 209.)] {
+                let buttons = counters(counts, compact, budget, lang).collect::<Vec<_>>();
+                assert_eq!(buttons.len(), 4);
+                assert!(buttons.iter().map(|b| b.width).sum::<f32>() <= budget);
+            }
+            let alerts = [(Running, 0), (Done, 0), (Failed, 1), (Waiting, 1)];
+            let wide = counters(alerts, false, 300., lang);
+            assert_eq!(wide.filter(|b| b.labeled).count(), 2);
+            let narrow = counters(alerts, true, 135., lang);
+            assert!(narrow.filter(|b| b.status == Waiting).any(|b| b.labeled));
+        }
     }
 }

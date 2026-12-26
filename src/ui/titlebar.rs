@@ -129,25 +129,35 @@ impl Workspace {
         desired.min(available)
     }
 
+    pub(super) fn activity_budget(&self, window: &Window) -> f32 {
+        let navigation = START + self.menu_width(window) * MENUS.len() as f32;
+        f32::from(window.viewport_size().width)
+            - navigation
+            - 2. * BUTTON
+            - 2. * SEARCH_GAP
+            - 104.
+            - TOOLS
+    }
+
     pub(super) fn title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let ink = self.ink();
         let width = f32::from(window.viewport_size().width);
         let navigation_end = START + self.menu_width(window) * MENUS.len() as f32;
         let left = navigation_end + 2. * BUTTON + SEARCH_GAP;
-        let cwd = self
-            .current()
-            .filter(|tab| !tab.cwd.is_empty())
-            .map(|tab| root::folder(self.host().name_of(&tab.directory), &tab.cwd));
-        // Keep the path suffix visible even when the menus grow at larger font sizes.
-        let min_search = if cwd.is_some() { 104. } else { BUTTON };
+        let project = self
+            .project_root()
+            .map(|root| sidebar::folder_name(root::path(root)));
+        let shortcut = self.settings().shortcuts.key(Action::Search);
         let right = TOOLS + self.activity_width(window);
-        let search_width = (width - 2. * left.max(right) - 24.).clamp(min_search, 396.);
-        let full_search = if language() == Language::En {
-            194.
-        } else {
-            144.
-        };
-        let full_search = f32::from(self.settings().ui_extent(full_search));
+        let search_width = (width - 2. * left.max(right) - 24.).clamp(104., 396.);
+        let show_key =
+            !shortcut.is_empty() && search_width >= f32::from(self.settings().ui_extent(200.));
+        let search =
+            if project.is_none() && search_width >= f32::from(self.settings().ui_extent(276.)) {
+                Action::Search.label()
+            } else {
+                tr!("搜索", "Search")
+            };
         // At minimum width a centered search box would push the caption buttons offscreen.
         let search_gap = ((width - search_width) / 2. - left)
             .min(width - left - right - search_width - SEARCH_GAP)
@@ -215,41 +225,22 @@ impl Workspace {
                     .hover(move |s| s.border_color(ink.rgb(QUIET)).text_color(ink.rgb(TEXT)))
                     .on_click(cx.listener(|this, _, win, cx| this.open_search(win, cx)))
                     .child(ink.tool_icon("search", TOOL_GLYPH, ink.color(MUTED)))
-                    .when_some(cwd.as_ref(), |s, path| {
-                        s.pl(px(8.))
-                            .pr(px(2.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_ellipsis_start()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .child(path.to_owned()),
-                            )
-                            .child(
-                                ink.tool(
-                                    0,
-                                    "copy",
-                                    tr!("复制当前目录路径", "Copy current directory path"),
-                                )
-                                .size(px(24.))
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.copy_current_directory(cx);
-                                    },
-                                )),
-                            )
-                    })
-                    .when(cwd.is_none(), |s| {
-                        if search_width >= full_search {
-                            s.child(Action::Search.label())
-                        } else if search_width >= f32::from(self.settings().ui_extent(76.)) {
-                            s.child(tr!("搜索", "Search"))
-                        } else {
-                            s
-                        }
+                    .px(px(9.))
+                    .child(div().min_w_0().truncate().child(match project {
+                        Some(name) => format!("{search} · {name}"),
+                        None => search.to_owned(),
+                    }))
+                    .when(show_key, |s| {
+                        s.child(
+                            div()
+                                .max_w(px(search_width * 0.4))
+                                .truncate()
+                                .px(px(5.))
+                                .rounded(px(4.))
+                                .bg(ink.rgb(HOVER))
+                                .text_size(self.settings().ui_px(11.))
+                                .child(shortcut.to_owned()),
+                        )
                     }),
             )
             .child(window_controls::drag_region())
@@ -485,7 +476,10 @@ impl Workspace {
                             .child(div().flex_1().min_w_0().truncate().child(action.label()))
                             .child(shortcut(key(action)))
                             .when(
-                                self.panes().len() > 1 && self.panes().layout().mode() == mode,
+                                self.panes().len() > 1
+                                    && self.panes().layout().outer_count(self.panes().len())
+                                        == self.panes().len()
+                                    && self.panes().layout().mode() == mode,
                                 |s| s.child(ink.glyph("check", 15., MINT)),
                             )
                             .when(!active, |s| s.opacity(0.38))

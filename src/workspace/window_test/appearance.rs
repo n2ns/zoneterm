@@ -1,11 +1,13 @@
 use super::*;
 use crate::theme::{TITLE_BG, Theme};
 
-// A one-pixel focus edge may snap either way at fractional DPI.
+// The two-pixel edge can start on either adjacent row at fractional DPI.
 pub(super) fn focus_edge(image: &image::RgbaImage, x: u32, y: f32) -> bool {
     (y.floor() as u32..=y.ceil() as u32).any(|row| {
-        let p = image.get_pixel(x, row);
-        p[0] < 150 && p[1] > 160 && p[2] > 140
+        [row, row + 1].into_iter().all(|y| {
+            let p = image.get_pixel(x, y);
+            p[0] < 150 && p[1] > 160 && p[2] > 140
+        })
     })
 }
 
@@ -56,7 +58,8 @@ fn split_preview_ignores_cursor_but_reports_a_shifted_frame() {
         for left in [469., 465.] {
             let mut frame = frame.clone();
             let (x1, x2) = (pixel(left), pixel(876.));
-            let (y1, y2) = (pixel(72.), pixel(517.));
+            let y1 = pixel(ui::TITLE + ui::HEAD);
+            let y2 = pixel(540. - ui::FOOT - ui::TAB_TOP);
             for y in y1..y2 {
                 frame.put_pixel(x1, y, mint);
                 frame.put_pixel(x2 - 1, y, mint);
@@ -96,29 +99,46 @@ pub(super) fn check_title_hover(t: Desktop, title: gpui::Point<Pixels>, cx: &mut
                 win.draw(cx).clear(cx);
                 let image = win.render_to_image().unwrap();
                 let scale = image.width() as f32 / right;
-                let y = ((ui::TITLE + 8.) * scale) as u32;
+                let center = ui::TITLE + ui::HEAD / 2.;
+                let y = ((center - 9.) * scale) as u32;
+                let glyph = |x: f32| {
+                    let pixels = |v: f32| (v * scale).round() as u32;
+                    let bg = image.get_pixel(pixels(x), y);
+                    (pixels(x - 8.)..pixels(x + 8.)).any(|col| {
+                        (pixels(center - 8.)..pixels(center + 8.)).any(|row| {
+                            let pixel = image.get_pixel(col, row);
+                            pixel[1].abs_diff(bg[1]) > 40
+                        })
+                    })
+                };
+                let tools = [0., 1., 2., 3., 4.].map(|step| glyph(plus + step * 28.));
+                let active_plus = glyph(left - 1. - 4. - 4.5 * 28.);
                 // Sample both gutters, the title and two buttons away from their glyphs.
-                [
+                let header = [
                     left + 2.,
                     f32::from(title.x),
                     plus - 9.,
                     plus + 19.,
                     right - 2.,
                 ]
-                .map(|x| image.get_pixel((x * scale) as u32, y).0)
+                .map(|x| image.get_pixel((x * scale) as u32, y).0);
+                assert!(active_plus, "missing active pane tools");
+                (header, tools)
             };
             let outside = point(title.x, px(180.));
-            let idle = sample(outside);
+            let (idle, quiet) = sample(outside);
+            assert_eq!(quiet, [false, false, false, false, true]);
             assert_eq!(idle, [idle[1]; 5], "uneven idle pane header");
-            let row = sample(title);
+            let (row, tools) = sample(title);
+            assert_eq!(tools, [true; 5], "missing tools on title hover");
             assert_ne!(row[1], idle[1]);
             assert_eq!(row, [row[1]; 5]);
-            let button = sample(point(px(plus), title.y));
+            let (button, _) = sample(point(px(plus), title.y));
             assert_ne!(button[2], row[2]);
             let mut expected = row;
             expected[2] = button[2];
             assert_eq!(button, expected);
-            assert_eq!(sample(outside), idle);
+            assert_eq!(sample(outside), (idle, quiet));
         })
         .unwrap();
 }

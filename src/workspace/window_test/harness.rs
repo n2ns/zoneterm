@@ -47,7 +47,7 @@ impl Desktop {
         let sidebar_width = handle
             .update(cx, |app, win, _| app.pane_area(win).left)
             .unwrap();
-        let icon_x = if sidebar_width < 224. { 70. } else { 102. };
+        let icon_x = if sidebar_width < 224. { 61. } else { 84. };
         let panes = handle
             .update(cx, |app, _, _| {
                 app.tabs

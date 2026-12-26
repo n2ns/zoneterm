@@ -39,7 +39,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 - Keep AI adapters local to each launch. Never infer a Codex thread from a directory or timestamp. Leave ambiguous IDs unset and clear stale bindings on exit. Manual titles take precedence.
 - Write documentation and code comments in English. Use `tr!` or `tr_fmt!` from `src/i18n.rs` for UI text, Chinese first and English second. System language defaults to English outside Chinese locales.
 - Keep platform code where [docs/architecture.md](docs/architecture.md#platform-code) lists it. Add Windows API calls, `wsl.exe` commands, `/proc` reads and Bash-only shell code only to those files, or to `host/`, `platform/`, `desktop/`, `integration/` and `server/`. Keep shared logic free of them. `server/` is n2n-server, which runs inside WSL, on macOS and on SSH hosts with x86-64 Linux or macOS. It speaks the frame format in `server/src/protocol.rs`. Its library holds the resume record checks and helper commands. Keep its dependencies to ones that build statically for Linux musl.
-- Define configurable actions in `src/shortcuts.rs` and encode terminal keys in `src/keys.rs`. Keep plain Tab available to the shell. Show shortcut hints only in the top menus, the sidebar layout menu and settings.
+- Define configurable actions in `src/shortcuts.rs` and encode terminal keys in `src/keys.rs`. Keep plain Tab available to the shell. Show shortcut hints only in the top menus, the search box, the sidebar layout menu and settings.
 
 ## Project skills
 
@@ -52,6 +52,7 @@ Choose by task. Follow additional links only for the parts of the change that ne
 | [n2n-terminal-ai](.agents/skills/n2n-terminal-ai/SKILL.md) | CLI adapters, identity, status and recovery |
 | [n2n-terminal-perf](.agents/skills/n2n-terminal-perf/SKILL.md) | Profiling, rendering cost, latency and memory |
 | [n2n-terminal-test](.agents/skills/n2n-terminal-test/SKILL.md) | Build commands, focused checks and live regression tests |
+| [n2n-terminal-macos-test](.agents/skills/n2n-terminal-macos-test/SKILL.md) | Native Mac tests and GPUI window checks from the desktop or over SSH |
 | [n2n-terminal-package](.agents/skills/n2n-terminal-package/SKILL.md) | Windows installers, macOS app bundles and local package verification |
 
 ## Verification

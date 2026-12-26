@@ -10,6 +10,7 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 
 pub(crate) const WIDTH: f32 = 12.;
 const THUMB: f32 = 6.;
+const IDLE_THUMB: f32 = 4.;
 /// Borders and rounding can leave this much to scroll although everything is in view.
 const ROUNDING: Pixels = px(4.);
 
@@ -265,22 +266,39 @@ fn bar(
                 .min(height);
             let room = (height - length).max(px(1.));
             let top = track.top() + room * (scroller.offset(cx) / hidden).clamp(0., 1.);
-            let color = ink.rgb(MUTED);
+            let view = window.current_view();
+            let hitbox = hitbox.map(|h| h.id);
+            let held = grip.get().is_some();
+            let (width, color) = match &scroller {
+                Scroller::Terminal(tab, id) if !held => {
+                    let hovered = hitbox.is_some_and(|h| h.is_hovered(window));
+                    window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Capture
+                            && hovered != hitbox.is_some_and(|h| h.is_hovered(window))
+                        {
+                            cx.notify(view);
+                        }
+                    });
+                    if hovered {
+                        (THUMB, ink.rgb(MUTED))
+                    } else {
+                        let background = tab.read(cx).terminal_palette(*id).background;
+                        (IDLE_THUMB, rgb(ink.idle_thumb(background)))
+                    }
+                }
+                _ if held => (THUMB, ink.rgb(MUTED)),
+                _ => (THUMB, ink.rgb(MUTED).opacity(0.6)),
+            };
             window.paint_quad(
                 gpui::fill(
                     Bounds::new(
-                        point(track.right() - px((WIDTH + THUMB) / 2.), top),
-                        gpui::size(px(THUMB), length),
+                        point(track.center().x - px(width / 2.), top),
+                        gpui::size(px(width), length),
                     ),
-                    if grip.get().is_some() {
-                        color
-                    } else {
-                        color.opacity(0.6)
-                    },
+                    color,
                 )
-                .corner_radii(px(THUMB / 2.)),
+                .corner_radii(px(width / 2.)),
             );
-            let view = window.current_view();
             let scroller = Rc::new(scroller);
             let drag = {
                 let scroller = scroller.clone();
@@ -293,9 +311,7 @@ fn bar(
                 move |event: &MouseDownEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble
                         || event.button != MouseButton::Left
-                        || !hitbox
-                            .as_ref()
-                            .is_some_and(|hitbox| hitbox.is_hovered(window))
+                        || !hitbox.is_some_and(|hitbox| hitbox.is_hovered(window))
                     {
                         return;
                     }

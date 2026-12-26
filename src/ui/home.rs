@@ -35,18 +35,33 @@ impl Workspace {
         let cards = [(two, RECENT_WIDE), (one, RECENT_WIDTH)]
             .into_iter()
             .find(|(cards, recent)| *cards + gap + settings.ui_extent(*recent) <= width);
-        let beside = cards.is_some();
-        let (cards, recent) = match cards {
+        let has_recent = self
+            .host()
+            .locations()
+            .any(|host| !host.recent.is_empty() || !host.pinned.is_empty());
+        let beside = has_recent && cards.is_some();
+        let (cards, recent) = match cards.filter(|_| has_recent) {
             Some((cards, _)) => {
                 let rest = width - cards - gap;
                 (cards, rest.min(most))
             }
-            None => (width.min(two), width.min(most)),
+            None => {
+                let three = (one * 3. + px(2. * CARD_GAP)).ceil();
+                let columns =
+                    if !has_recent && self.host().locations().count() >= 2 && width >= three {
+                        three
+                    } else if width >= two {
+                        two
+                    } else {
+                        one
+                    };
+                (columns, width.min(most))
+            }
         };
         let title = div()
             .text_size(settings.ui_px(20.))
             .font_weight(FontWeight::SEMIBOLD)
-            .child(tr!("在哪里打开终端？", "Where do you want a terminal?"));
+            .child(tr!("开始", "Get Started"));
         let locations = div()
             .flex_none()
             .w(cards)
@@ -62,6 +77,7 @@ impl Workspace {
             .child(
                 self.card()
                     .id("start-connect")
+                    .justify_center()
                     .border_dashed()
                     .border_color(ink.rgb(QUIET))
                     .cursor_pointer()
@@ -89,10 +105,16 @@ impl Workspace {
             })
             .gap(gap)
             .child(locations)
-            .child(div().flex_none().w(recent).child(self.recent_list(cx)));
+            .when(has_recent, |s| {
+                s.child(div().flex_none().w(recent).child(self.recent_list(cx)))
+            });
         #[cfg(any(test, feature = "window-test"))]
         let columns = columns.on_children_prepainted(|children, _, _| {
-            CONTENT.set([CONTENT.get()[0], children[0], children[1]]);
+            CONTENT.set([
+                CONTENT.get()[0],
+                children[0],
+                children.get(1).copied().unwrap_or_default(),
+            ]);
         });
         let content = div();
         #[cfg(any(test, feature = "window-test"))]
@@ -241,44 +263,53 @@ impl Workspace {
         let name = host.name.clone();
         let menu = root::join(&host.name, &host.directory);
         let saved = (host.kind() == "SSH").then(|| host.name.clone());
-        let button = Self::measured_button(|bounds| {
+        let action = |id, primary| {
             row()
-                .id(("start-location", index))
+                .id((id, index))
                 .h(px(30.).max(self.settings().ui_px(26.)))
-                .px(px(11.))
-                .gap(px(6.))
+                .px(px(6.))
+                .whitespace_nowrap()
                 .rounded(px(6.))
                 .cursor_pointer()
-                .bg(ink.rgb(0x203e38))
-                .hover(move |s| s.bg(ink.rgb(0x2c534a)))
-                .text_size(self.settings().ui_px(13.))
-                .text_color(ink.rgb(MINT))
-                .on_click(cx.listener(move |this, _, win, cx| {
-                    this.focus().focus(win, cx);
-                    this.pick_folder(name.clone(), cx);
-                }))
-                .when(!offline, |s| {
-                    s.on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, _, win, cx| {
-                            cx.stop_propagation();
-                            let target = LaunchTarget::Workspace(menu.clone());
-                            this.open_launcher(target, bounds.get(), win, cx);
-                        }),
-                    )
+                .text_size(self.settings().ui_px(12.))
+                .when(primary, |s| {
+                    s.bg(ink.rgb(0x203e38))
+                        .text_color(ink.rgb(MINT))
+                        .hover(move |s| s.bg(ink.rgb(0x2c534a)))
                 })
-                .child(if offline {
-                    tr!("连接", "Connect")
-                } else {
-                    crate::shortcuts::Action::New.label()
+                .when(!primary, |s| {
+                    s.bg(ink.rgb(HOVER))
+                        .text_color(ink.rgb(TEXT))
+                        .hover(move |s| s.bg(ink.rgb(0x303b48)))
                 })
-        });
+        };
+        let buttons = row()
+            .gap(px(6.))
+            .when(!offline, |s| {
+                s.child(Self::launch_button(
+                    action("start-location", true).child(crate::shortcuts::Action::New.label()),
+                    LaunchTarget::Workspace(menu),
+                    cx,
+                ))
+            })
+            .child(
+                action("start-folder", offline)
+                    .on_click(cx.listener(move |this, _, win, cx| {
+                        this.focus().focus(win, cx);
+                        this.pick_folder(name.clone(), cx);
+                    }))
+                    .child(if offline {
+                        tr!("连接", "Connect")
+                    } else {
+                        tr!("打开目录", "Open Folder")
+                    }),
+            );
         self.card()
             .id(("location", index))
             .group("location")
             .relative()
             .child(self.card_title(host.icon(), host.label().to_owned(), &detail))
-            .child(row().child(button))
+            .child(buttons)
             .when_some(saved, |s, host| {
                 s.child(
                     ink.tool(index, "close", tr!("从列表移除", "Remove from List"))

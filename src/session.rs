@@ -42,6 +42,9 @@ mod claude_test;
 #[cfg(test)]
 mod codex_test;
 
+/// A title at this limit may be only a prefix of the shell's original title.
+pub const TITLE_LIMIT: usize = 256;
+
 #[derive(Default)]
 pub struct Update {
     /// The last signed foreground transition back to the shell, independent of live ownership.
@@ -132,7 +135,7 @@ impl State {
                 title
                     .chars()
                     .filter(|c| !c.is_control())
-                    .take(256)
+                    .take(TITLE_LIMIT)
                     .collect(),
             );
             return true;

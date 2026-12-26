@@ -1,14 +1,50 @@
 use super::*;
-use crate::theme::Theme;
+use crate::{settings::Settings, theme::Theme};
 
 impl Workspace {
-    pub(super) fn theme_options(
-        &self,
-        width: f32,
-        compact: bool,
-        scope: Scope,
-        cx: &Context<Self>,
-    ) -> Div {
+    pub(super) fn appearance_options(&self, width: f32, scope: Scope, cx: &Context<Self>) -> Div {
+        let compact = width < f32::from(self.settings().ui_extent(700.));
+        let density = self.settings().terminal_density();
+        let (size, height) = density;
+        let title = match density {
+            Settings::STANDARD_DENSITY | Settings::COMPACT_DENSITY => {
+                tr!("终端密度", "Terminal density")
+            }
+            _ => tr!("终端密度 · 自定义", "Terminal density · Custom"),
+        };
+        let hint = div().child(if compact {
+            format!("{size} px · {height}%")
+        } else {
+            tr_fmt!(
+                "字号 {size} px，行高 {height}%。可在“字体”中单独调整。",
+                "{size} px at {height}% line height. Adjust each in Fonts."
+            )
+        });
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                self.option_row(title, Some(hint), compact).child(
+                    self.choices(
+                        "terminal-density",
+                        [
+                            (Settings::STANDARD_DENSITY, tr!("标准", "Standard"), None),
+                            (Settings::COMPACT_DENSITY, tr!("紧凑", "Compact"), None),
+                        ],
+                        density,
+                        compact,
+                        |app, preset, _, cx| app.set_terminal_density(preset, cx),
+                        cx,
+                    )
+                    .when(compact, |s| {
+                        s.w(self.settings().ui_extent(208.).min(px(width)))
+                    }),
+                ),
+            )
+            .child(self.theme_options(width, compact, scope, cx))
+    }
+
+    fn theme_options(&self, width: f32, compact: bool, scope: Scope, cx: &Context<Self>) -> Div {
         let selected = self.selected_theme(scope);
         let scopes = [
             (Scope::App, tr!("程序", "App"), None),

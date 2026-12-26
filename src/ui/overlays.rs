@@ -37,6 +37,8 @@ pub(crate) struct SidebarState {
     #[cfg(any(test, feature = "window-test"))]
     pub rail_bounds: RailBounds,
     pub hidden: bool,
+    pub peek_timer: Option<gpui::Task<()>>,
+    pub peeking: bool,
     pub tree: Option<crate::workspace::tree::DirectoryTree>,
     pub activity: bool,
     pub activity_clock: Option<gpui::Task<()>>,

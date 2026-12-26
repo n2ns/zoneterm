@@ -52,7 +52,16 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     for (hidden, offset, active) in [(false, 83., 1), (true, 49., 2)] {
         if hidden {
-            t.open_workspace_panel(cx);
+            let icon = point(px(24.), px(65.));
+            recent::click(t, icon, 1, cx);
+            cx.background_executor()
+                .timer(Duration::from_millis(450))
+                .await;
+            handle
+                .update(cx, |app, _, _| {
+                    assert!(app.sidebar.hidden && !app.sidebar.peeking);
+                })
+                .unwrap();
             for hidden in [false, true] {
                 t.open_explorer(cx);
                 handle
@@ -63,6 +72,46 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                     .unwrap();
             }
             return_from_settings(true, cx);
+            let before = handle.update(cx, |app, win, _| app.pane_area(win)).unwrap();
+            let away = point(px(410.), px(200.));
+            recent::move_to(t, away, cx);
+            recent::move_to(t, icon, cx);
+            live::until(handle, cx, "floating workspace list", |app| {
+                app.sidebar.peeking
+            })
+            .await;
+            recent::move_to(t, point(px(98.), px(100.)), cx);
+            handle
+                .update(cx, |app, win, _| {
+                    assert!(
+                        app.sidebar.hidden && app.settings.sidebar_hidden && app.sidebar.peeking
+                    );
+                    assert_eq!(app.pane_area(win), before);
+                })
+                .unwrap();
+            recent::move_to(t, away, cx);
+            handle
+                .update(cx, |app, win, _| {
+                    assert!(!app.sidebar.peeking && app.sidebar.hidden);
+                    assert_eq!(app.pane_area(win), before);
+                })
+                .unwrap();
+            recent::move_to(t, icon, cx);
+            live::until(handle, cx, "workspace list for rename", |app| {
+                app.sidebar.peeking
+            })
+            .await;
+            let row = t.sidebar_row(1, cx).center();
+            recent::click(t, row, 1, cx);
+            recent::click(t, row, 2, cx);
+            handle
+                .update(cx, |app, _, cx| {
+                    app.commit("rename123", cx);
+                    assert_eq!(app.text.edit.as_deref(), Some("rename123"));
+                    assert!(!app.sidebar.peeking && app.sidebar.hidden);
+                })
+                .unwrap();
+            t.press("escape", cx);
             t.open_layout(cx);
             t.press("escape", cx);
             t.open_terminals(cx);
@@ -108,20 +157,52 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| assert!(app.overlays.search.is_none()))
         .unwrap();
-    // The copy target must use the active cwd, including the truncated prefix.
-    let path = format!("/home/{}a folder/目录", "long-path/".repeat(12));
-    let original = handle
-        .update(cx, |app, _, cx| {
-            cx.notify();
-            std::mem::replace(&mut app.tabs.current_mut().unwrap().cwd, path.clone())
+    // Exercise the OSC title limit as well as the visual truncation in the footer.
+    let (index, original) = handle
+        .update(cx, |app, _, _| {
+            let tab = app.current().unwrap();
+            (
+                app.tabs.index_of(tab.id).unwrap(),
+                (tab.cwd.clone(), tab.title.clone()),
+            )
         })
         .unwrap();
-    t.click(762., 18., cx);
+    for (home, suffix) in [
+        ("~", format!("/{}a folder/目录", "long-path/".repeat(40))),
+        ("~", format!("/{}with space ", "long-path/".repeat(16))),
+        (
+            "/home/test",
+            format!("/{}absolute ", "long-path/".repeat(16)),
+        ),
+    ] {
+        let path = format!("/home/test{suffix}");
+        t.send_title(index, &format!("test@host:{home}{suffix}"), cx);
+        let copy = handle
+            .update(cx, |app, win, cx| {
+                app.refresh_tab(index, win, cx);
+                let tab = app.tabs.current_mut().unwrap();
+                assert!(tab.title.starts_with("test@host:"));
+                tab.cwd.clone_from(&path);
+                cx.notify();
+                assert_eq!(app.status_path().as_deref(), Some(path.as_str()));
+                let size = win.viewport_size();
+                let count = app.settings.ui_extent(ui::terminals::COUNT_WIDTH);
+                let x = size.width - px(ui::terminals::RIGHT + ui::FOOT_GAP + 10.) - count;
+                point(x, size.height - px(ui::FOOT / 2.))
+            })
+            .unwrap();
+        t.gesture(copy, copy, cx);
+        handle
+            .update(cx, |app, win, cx| {
+                assert_eq!(clipboard::read(cx).as_deref(), Some(path.as_str()));
+                assert!(app.overlays.search.is_none() && app.focus.is_focused(win));
+            })
+            .unwrap();
+    }
     handle
-        .update(cx, |app, win, cx| {
-            assert_eq!(clipboard::read(cx).as_deref(), Some(path.as_str()));
-            assert!(app.overlays.search.is_none() && app.focus.is_focused(win));
-            app.tabs.current_mut().unwrap().cwd = original;
+        .update(cx, |app, _, cx| {
+            let tab = app.tabs.current_mut().unwrap();
+            (tab.cwd, tab.title) = original;
             cx.notify();
         })
         .unwrap();

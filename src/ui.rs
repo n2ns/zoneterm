@@ -51,8 +51,8 @@ use crate::glyph::glyph;
 use gpui::{Background, Stateful, linear_color_stop, linear_gradient};
 
 pub(crate) const FOOT: f32 = 22.;
-const FOOT_GAP: f32 = 9.;
-pub(crate) const HEAD: f32 = 34.;
+pub(crate) const FOOT_GAP: f32 = 9.;
+pub(crate) const HEAD: f32 = 32.;
 pub(crate) const TAB_TOP: f32 = 1.;
 pub(crate) const ACCENT_INSET: f32 = 0.;
 // Compact actions share a hit box. Primary navigation has its own larger rail metrics.
@@ -331,17 +331,30 @@ impl Workspace {
 
     /// Without a workspace there is no current folder.
     pub(crate) fn status_path(&self) -> Option<gpui::SharedString> {
-        self.project_root()?;
+        let root = self.project_root()?;
         let tab = self.current();
-        // A shell on a server that was reached from this terminal names its own folder.
-        let remote = tab
-            .and_then(|tab| tab.title.split_once(':'))
-            .filter(|(host, dir)| host.contains('@') && dir.trim().starts_with(['~', '/']));
-        if let Some((_, dir)) = remote {
-            return Some(dir.trim().to_owned().into());
-        }
         let path = tab.map_or(self.host().directory.as_str(), |tab| &tab.cwd);
-        (!path.is_empty()).then(|| root::folder(&self.host().name, path).into())
+        // A nested SSH shell can name its own directory. Keep the full monitored path
+        // when the login shell just abbreviated its home directory in the title.
+        if let Some(tab) = tab
+            && let Some((host, dir)) = tab.title.split_once(':')
+            && let Some((user, _)) = host.split_once('@')
+            && tab.title.chars().count() < crate::session::TITLE_LIMIT
+        {
+            // VTE trims the OSC title. Compare like with like, but copy the
+            // original cwd, including whitespace in the last folder name.
+            let dir = dir.trim_start();
+            let monitored = path.trim_end();
+            let abbreviated = dir
+                .strip_prefix('~')
+                .filter(|tail| tail.is_empty() || tail.starts_with('/'))
+                .and_then(|tail| monitored.strip_suffix(tail))
+                .is_some_and(|home| home.rsplit('/').next() == Some(user));
+            if dir != monitored && !abbreviated && dir.starts_with(['~', '/']) {
+                return Some(dir.to_owned().into());
+            }
+        }
+        (!path.is_empty()).then(|| root::folder(self.host().name_of(root), path).into())
     }
 
     pub(crate) fn status(
@@ -385,7 +398,33 @@ impl Workspace {
                     .child(self.host().label().to_owned()),
             );
         bar.when(path.is_some(), |s| s.child(ink.glyph("folder", 14., QUIET)))
-            .child(div().min_w_0().flex_1().truncate().children(path))
+            .child(
+                row()
+                    .min_w_0()
+                    .flex_1()
+                    .gap(px(4.))
+                    .when_some(path, |s, path| {
+                        s.child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis_start()
+                                .child(path),
+                        )
+                        .child(
+                            ink.tool(
+                                0,
+                                "copy",
+                                tr!("复制当前目录路径", "Copy current directory path"),
+                            )
+                            .size(px(20.))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.copy_current_directory(cx)),
+                            ),
+                        )
+                    }),
+            )
             .child(
                 row()
                     .id("terminal-count")
@@ -624,7 +663,9 @@ impl Render for Workspace {
                                     self.panes()
                                         .layout()
                                         .dividers(count, area.width, area.height)
-                                        .filter_map(|d| self.pane_divider(d, area, dividers, cx)),
+                                        .filter_map(|d| {
+                                            self.pane_divider(d, area, dividers[1], cx)
+                                        }),
                                 )
                             })
                             .children(self.drop_preview(window, area)),
@@ -656,6 +697,9 @@ impl Render for Workspace {
                     .child(body),
             )
             .child(footer)
+            .when(self.sidebar_state().peeking, |s| {
+                s.child(self.workspace_peek(window, cx))
+            })
             .when(!self.sidebar_state().hidden && !self.fullscreen(), |s| {
                 s.child(self.sidebar_divider(sidebar, cx))
             })
