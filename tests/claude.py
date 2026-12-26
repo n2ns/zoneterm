@@ -15,7 +15,7 @@ def helper():
 
 
 def check(agent):
-    src = Path(__file__).resolve().parents[1] / "src"
+    src = Path(__file__).resolve().parents[1] / "engine/src"
     # The helpers are exported as Bash functions, as launch.rs does with HELPERS.
     launch = (src / "ai/launch.rs").read_text()
     functions = {}

@@ -41,7 +41,7 @@ After checking the fixed paths above, create the private test root once per run.
 ```powershell
 function Invoke-N2NRustTest {
     param(
-        [ValidateSet('zoneterm','n2n-server')][string]$Package = 'zoneterm',
+        [ValidateSet('zoneterm','zoneterm-engine','n2n-server')][string]$Package = 'zoneterm-engine',
         [ValidateSet('lib','bin')][string]$Kind = 'lib',
         [string[]]$TestArgs = @()
     )
@@ -56,7 +56,7 @@ function Invoke-N2NRustTest {
     if ($LASTEXITCODE -or @($artifacts).Count -ne 1) { throw 'Expected one test executable' }
     $exe = Join-Path $root "$Package-$Kind-$($artifacts.target.name).exe"
     Copy-Item -LiteralPath $artifacts.executable -Destination $exe -ErrorAction Stop
-    if ($Package -eq 'zoneterm') {
+    if ($Package -ne 'n2n-server') {
         Copy-Item -LiteralPath 'vendor/conpty/conpty.dll','vendor/conpty/OpenConsole.exe' -Destination $root -ErrorAction Stop
     }
     & $exe @TestArgs | ForEach-Object { $_ }
@@ -64,7 +64,7 @@ function Invoke-N2NRustTest {
 }
 ```
 
-Choose a target and pass the filter to the test executable. For example, use `Invoke-N2NRustTest -Kind bin -TestArgs 'screen::'`. Check that the filter ran at least one test.
+Choose a target and pass the filter to the test executable. For example, use `Invoke-N2NRustTest -Package zoneterm -Kind bin -TestArgs 'screen::'`. Check that the filter ran at least one test.
 
 | Change | Kind | Filter |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ Run `python3 tests/agy.py` and `python3 tests/claude.py` for wrapper changes fro
 
 For shared changes broaden to `cargo fmt --check`, `cargo check --locked`, unfiltered runs of the relevant fixed binaries and `cargo clippy --locked --all-targets -- -D warnings` as appropriate. For documentation alone, check paths, formatting and links.
 
-Rustfmt may skip modules declared by the adapter registry macro. From PowerShell, also run `rustfmt --edition 2024 --check (Get-ChildItem src/ai/adapters/*/mod.rs).FullName` for adapter changes.
+Rustfmt may skip modules declared by the adapter registry macro. From PowerShell, also run `rustfmt --edition 2024 --check (Get-ChildItem engine/src/ai/adapters/*/mod.rs).FullName` for adapter changes.
 
 ## Choose a Windows integration test
 
@@ -99,7 +99,7 @@ Run only the relevant ignored test, serially. The current fixtures use `Ubuntu_2
   ```
 - **Window behavior** requires a Windows desktop and GPU. Follow the [monitor rules](#keep-windows-on-the-users-saved-monitor) above. Check that `N2N_TEST_LIVE` is unset for ordinary focus, split, zoom and rendering coverage.
   ```powershell
-  Invoke-N2NRustTest -Kind bin -TestArgs 'wsl_window_switch_and_render','--ignored','--test-threads=1'
+  Invoke-N2NRustTest -Package zoneterm -Kind bin -TestArgs 'wsl_window_switch_and_render','--ignored','--test-threads=1'
   ```
 - **Codex identity** requires an already configured CLI and trusted directory. It creates, names and resumes real sessions without sending a model prompt.
   ```powershell

@@ -2,7 +2,7 @@ use super::*;
 use crate::{session::Launch, workspace::hosts::HostContext};
 use gpui::Anchor;
 use std::{cell::Cell, rc::Rc};
-use zoneterm::host::windows;
+use zoneterm_engine::host::windows;
 
 impl Workspace {
     pub(super) fn directory_launch_button(

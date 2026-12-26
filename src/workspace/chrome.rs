@@ -6,7 +6,7 @@ use crate::panes::{Arrangement, Destination, Direction, Divider, DividerId};
 use crate::ui::{LaunchTarget, Menu, overlays::FullscreenPanel};
 use crate::{root, session::Launch};
 use gpui::Point;
-use zoneterm::host::ssh;
+use zoneterm_engine::host::ssh;
 
 impl Workspace {
     pub(crate) fn toggle_fullscreen(&mut self, win: &mut Window, cx: &mut Context<Self>) {

@@ -9,7 +9,7 @@ pub(super) fn wsl_path(path: &std::path::Path) -> gpui::SharedString {
 
 #[cfg(windows)]
 pub(super) fn wsl_path(path: &std::path::Path) -> gpui::SharedString {
-    let output = zoneterm::host::command("Ubuntu_26", "/")
+    let output = zoneterm_engine::host::command("Ubuntu_26", "/")
         .unwrap()
         .args(["/usr/bin/wslpath", "-au"])
         .arg(path)

@@ -2,7 +2,7 @@
 use super::{HostContext, Workspace};
 use crate::{Session, root, settings};
 use gpui::{AppContext, Context};
-use zoneterm::host::{self, ssh, windows};
+use zoneterm_engine::host::{self, ssh, windows};
 
 /// The hosts to offer besides the window's own one: Windows itself, and the SSH hosts that have
 /// saved folders and are still in the user's configuration.

@@ -3,14 +3,8 @@
 //! while requests come. Launch shells run the installed copy for their helper commands, so
 //! they need no tools from the host and keep working when ZoneTerm itself is moved. In WSL the
 //! server also reads the distribution's files with Linux calls.
-// ZoneTerm treats statuses it does not name, such as UNAVAILABLE, as unavailable, and only the
-// server decodes requests.
-#[allow(dead_code)]
-#[path = "../../server/src/protocol.rs"]
-mod protocol;
-
 use super::{FileRead, Query, ssh};
-use protocol::*;
+use n2n_protocol::frames::*;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::process::{Child, Stdio};

@@ -71,7 +71,7 @@ pub fn list_directory(directory: &str, files: bool, out: &mut impl Write) -> i32
             .output()
             .is_ok_and(|found| found.status.success());
     let ignored = if git {
-        crate::ignored::ignored(Command::new("git").current_dir(directory), names, |_| {})
+        n2n_protocol::ignored::ignored(Command::new("git").current_dir(directory), names, |_| {})
     } else {
         Vec::new()
     };

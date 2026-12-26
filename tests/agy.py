@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-ai = Path(__file__).resolve().parents[1] / "src/ai"
+ai = Path(__file__).resolve().parents[1] / "engine/src/ai"
 adapter = ai / "adapters/agy"
 
 

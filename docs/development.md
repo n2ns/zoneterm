@@ -83,9 +83,13 @@ objdump -T target/release/zoneterm | grep -v '  w  ' | grep -o 'GLIBC_[0-9.]*' |
 
 Weak symbols do not count, because the program runs without them.
 
+## Continuous checks
+
+On each push to `main` that changes more than Markdown, `.github/workflows/check.yml` runs Clippy and the tests below that need no WSL, window or AI client on Linux, Windows and macOS.
+
 ## Tests
 
-`cargo test --locked` runs the tests that need no WSL, window or AI client. The others are ignored by default. The [test skill](../.agents/skills/zoneterm-test/SKILL.md) describes how to select them, where to run the binaries and how to clean up.
+`cargo test --locked` runs the tests that need no WSL, window or AI client, except those of n2n-server (`-p n2n-server`). The others are ignored by default. The [test skill](../.agents/skills/zoneterm-test/SKILL.md) describes how to select them, where to run the binaries and how to clean up.
 
 **Do not run all ignored tests at once.** `cargo test --locked -- --ignored` also starts real Claude and Codex sessions that send prompts and use model quota. For terminal and window tests without them, use:
 

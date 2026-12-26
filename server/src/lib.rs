@@ -4,13 +4,11 @@
 pub mod agy;
 #[cfg(unix)]
 pub mod event;
-pub mod ignored;
 #[cfg(unix)]
 pub mod monitor;
 pub mod opencode;
 #[cfg(unix)]
 pub mod proc;
-pub mod protocol;
 pub mod session;
 #[cfg(unix)]
 pub mod tools;

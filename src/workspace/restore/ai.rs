@@ -5,7 +5,7 @@ use gpui::{AppContext, Context};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
 use std::io::ErrorKind::{NotFound, Unsupported};
-use zoneterm::{ai::recovery::check_session, host::ssh};
+use zoneterm_engine::{ai::recovery::check_session, host::ssh};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -1,6 +1,6 @@
 //! The server loop and file reads.
 use crate::process;
-use n2n_server::protocol::*;
+use n2n_protocol::frames::*;
 use n2n_server::session;
 use std::ffi::OsStr;
 #[cfg(target_os = "linux")]

@@ -5,36 +5,30 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
-# n2n-server runs inside WSL, on SSH hosts and on the Mac. build.rs builds it for the host and ZoneTerm embeds it.
+# The application. `engine` runs the terminals without GPUI, and embeds n2n-server from `server`,
+# which its build script builds for the hosts. `protocol` is what the two share.
 [workspace]
-members = ["server"]
+members = ["engine", "protocol", "server"]
+default-members = [".", "engine", "protocol"]
 
 [dependencies]
 alacritty_terminal = "0.26.0"
 async-channel = "2.5.0"
-base64 = "0.23.1"
-bytes = "1.12.2"
-getrandom = "0.4.4"
 gpui = "0.3.0"
 gpui-base = "1.0.0"
 gpui_platform = "0.3.0"
-hmac = "0.13.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 jsonxf = "1.1.1"
 regex = "1.13.2"
-russh = { version = "0.66.2", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-encryption", "key-rsa"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-sha1 = "0.11.0"
-sha2 = "0.11.3"
-subtle = "2.6.1"
 syntect = { version = "5.3.0", default-features = false, features = ["default-themes", "regex-fancy"] }
-tokio = { version = "1.54.2", default-features = false, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 unicode-width = "0.2.3"
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["serde"] }
 zeroize = "1.9.2"
+zoneterm-engine = { path = "engine" }
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6.2"
@@ -43,7 +37,6 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Glob
 [target.'cfg(target_os = "linux")'.dependencies]
 # Without these features, GPUI on Linux opens no window.
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
-rustix = { version = "1.1.6", features = ["event", "fs"] }
 
 # Without font-kit, GPUI on macOS has no text system and draws no text.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -53,7 +46,6 @@ raw-window-handle = { version = "0.6.2", optional = true }
 
 [build-dependencies]
 embed-resource = "3.0.12"
-flate2 = "1.1.11"
 serde_json = "1.0.157"
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 
@@ -62,7 +54,6 @@ two-face = { version = "0.5.3", default-features = false, features = ["syntect-f
 window-test = ["gpui_platform/test-support", "dep:raw-window-handle"]
 
 [dev-dependencies]
-polling = "3.12.0"
 tempfile = "3.27.0"
 gpui_platform = { version = "0.3.0", features = ["test-support"] }
 

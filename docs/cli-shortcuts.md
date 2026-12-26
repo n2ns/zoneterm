@@ -1,6 +1,6 @@
 # AI CLI keyboard shortcuts in ZoneTerm
 
-Checked on 2026-12-21 against the five [registered adapters](../src/ai/adapters/mod.rs). The primary target is a Linux CLI in a Windows WSL terminal. The inventory covers published defaults and implementation-specific bindings where available. It excludes personal remaps, plugins, GUI-only controls and general-purpose Vim commands. A shortcut can depend on the active view or the terminal keyboard protocol. No interactive session was required to build this reference.
+Checked on 2026-12-21 against the five [registered adapters](../engine/src/ai/adapters/mod.rs). The primary target is a Linux CLI in a Windows WSL terminal. The inventory covers published defaults and implementation-specific bindings where available. It excludes personal remaps, plugins, GUI-only controls and general-purpose Vim commands. A shortcut can depend on the active view or the terminal keyboard protocol. No interactive session was required to build this reference.
 
 | Client | Local version | Reference |
 |---|---|---|

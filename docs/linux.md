@@ -6,9 +6,9 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 
 ## Differences
 
-- **Local shells.** They work as on macOS: `src/host/local.rs` runs `/usr/bin/env` in the directory, and Alacritty creates a Unix PTY. The n2n-server is the one that WSL uses, so `/proc` is available.
+- **Local shells.** They work as on macOS: `engine/src/host/local.rs` runs `/usr/bin/env` in the directory, and Alacritty creates a Unix PTY. The n2n-server is the one that WSL uses, so `/proc` is available.
 - **Title bar.** ZoneTerm draws its menus and window buttons, moves the window from the title bar and resizes it from the borders (`src/ui/window_controls.rs`), because GPUI ignores window control areas on Linux. If the window manager keeps its own title bar, ZoneTerm leaves out its buttons. That happens on X11 without a compositor or without `_GTK_FRAME_EXTENTS`.
-- **Clipboard.** Only the connection of the window can read it, so terminals that ask for the clipboard with OSC 52 get it through the GPUI thread (`src/platform/linux/clipboard.rs`). On Wayland the window must have the focus.
+- **Clipboard.** Only the connection of the window can read it, so terminals that ask for the clipboard with OSC 52 get it through the GPUI thread (`engine/src/platform/linux/clipboard.rs`). On Wayland the window must have the focus.
 - **Notifications.** GPUI posts them over D-Bus. They need a notification server.
 - **Input methods.** GPUI talks to Fcitx and IBus through XIM on X11 and through the compositor on Wayland. Fcitx does not report a composition through XIM by default, so ZoneTerm sends the caret position whenever it changes (`src/workspace/paint.rs`). GPUI carries [a patch](../vendor/gpui_platform_linux/N2N.md) that keeps the connection to Fcitx.
 - **Language.** ZoneTerm follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG` as gettext does. Local shells get `LANG=C.UTF-8` if ZoneTerm itself has no locale.
@@ -20,7 +20,7 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 - **Notification clicks in GNOME.** A click opens the terminal, but GNOME does not raise the window and says that ZoneTerm is ready. GPUI ignores the activation token that GNOME sends.
 - **Fractional scaling on Wayland.** GPUI measures displays with the next whole scale factor, so a large window can come back smaller after a restart. In Plasma 5 it also draws with that factor, and KWin scales the picture down.
 - **Process cleanup.** Closing a terminal sends SIGHUP to its shell. Bash and zsh pass it to their background jobs. dash, the `/bin/sh` of Debian and Ubuntu, does not, so its background jobs survive (tested). So does a process started with `nohup` or `setsid`.
-- **Shared settings.** Open windows see the changes of others through inotify (`src/platform/linux/watch.rs`). If the configuration directory is removed or renamed, or the system has no inotify instance or watch left, they see them only after a restart.
+- **Shared settings.** Open windows see the changes of others through inotify (`engine/src/platform/linux/watch.rs`). If the configuration directory is removed or renamed, or the system has no inotify instance or watch left, they see them only after a restart.
 - **SSH.** Reading the SSH configuration needs the OpenSSH client on `PATH`.
 
 ## Building
@@ -46,7 +46,7 @@ Make `ZoneTerm-<version>-x86_64.AppImage` executable and run it. It needs no ins
 
 The image does not add itself to the application menu. For an entry, and for the icon on Wayland, extract `usr/share/applications/zoneterm.desktop` and `usr/share/icons` with `--appimage-extract`, copy them to `~/.local/share`, and put the image or a link to it on `PATH` as `zoneterm`.
 
-Shells in ZoneTerm do not inherit the variables of the AppImage runtime (`linux/AppRun`) or its open files (`src/platform/linux/descriptors.rs`), so the image can be unmounted once ZoneTerm exits.
+Shells in ZoneTerm do not inherit the variables of the AppImage runtime (`linux/AppRun`) or its open files (`engine/src/platform/linux/descriptors.rs`), so the image can be unmounted once ZoneTerm exits.
 
 ## Testing
 

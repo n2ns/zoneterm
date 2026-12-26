@@ -1,7 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[macro_use]
-extern crate zoneterm;
+extern crate zoneterm_engine;
 
 mod desktop;
 mod directory_overrides;
@@ -27,7 +27,7 @@ use gpui::{App, QuitMode, TitlebarOptions, WindowOptions, prelude::*};
 use gpui::{Bounds, WindowBounds};
 use session::Session;
 use tabs::Tab;
-use zoneterm::{Agent, SessionId, Status, cli, colors, dirs, i18n, order, panes, session};
+use zoneterm_engine::{Agent, SessionId, Status, cli, colors, dirs, i18n, order, panes, session};
 
 const WINDOW_TITLE: &str = "ZoneTerm";
 const APP_ID: &str = "zoneterm";
@@ -46,7 +46,7 @@ fn main() {
     #[cfg(feature = "window-test")]
     return workspace::window_test::run();
     #[cfg(target_os = "linux")]
-    zoneterm::platform::descriptors::keep_private();
+    zoneterm_engine::platform::descriptors::keep_private();
     let storage = std::rc::Rc::new(settings::Storage::default());
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)

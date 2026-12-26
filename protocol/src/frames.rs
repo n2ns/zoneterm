@@ -1,5 +1,4 @@
-//! Frames between ZoneTerm and n2n-server over the server's standard input and output. The server
-//! and ZoneTerm both include this file.
+//! Frames between ZoneTerm and n2n-server over the server's standard input and output.
 //!
 //! A frame is a little-endian u32 with the length of the rest, a u32 request ID, a one-byte
 //! operation or status, and the payload. Each response carries the ID of its request.

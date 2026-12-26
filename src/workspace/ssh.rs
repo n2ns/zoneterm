@@ -3,7 +3,7 @@ use super::*;
 use crate::root;
 use gpui::{ScrollHandle, Task};
 use zeroize::Zeroizing;
-use zoneterm::host::ssh::{self, Kind, Question};
+use zoneterm_engine::host::ssh::{self, Kind, Question};
 
 /// The hosts of the user's SSH configuration.
 pub(crate) struct HostPicker {
@@ -262,7 +262,7 @@ impl Workspace {
         let login = cx.background_spawn(async move {
             ssh::connect(&name)?;
             // Without the helper, terminals open as plain shells.
-            zoneterm::host::start_helper(&name);
+            zoneterm_engine::host::start_helper(&name);
             if loaded {
                 return Ok(None);
             }

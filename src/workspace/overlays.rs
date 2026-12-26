@@ -13,7 +13,7 @@ use crate::{
 };
 use gpui::{Bounds, Context, Pixels, Point, Window};
 use std::collections::VecDeque;
-use zoneterm::host::ssh::Question;
+use zoneterm_engine::host::ssh::Question;
 
 pub(crate) enum ContextMenu {
     Tab(usize),

@@ -1,9 +1,5 @@
 //! Shells of the Windows PC itself: PowerShell and the Command Prompt. Its paths are kept as
 //! `/C:/Users/me`, so folders are handled as on every other host, and `/` lists the drives.
-#[cfg(windows)]
-#[path = "../../server/src/ignored.rs"]
-mod ignored;
-
 use super::{FileRead, Shell};
 use std::path::PathBuf;
 
@@ -109,7 +105,7 @@ pub(crate) fn list_directory(directory: &str, include_files: bool) -> std::io::R
     records.push(0);
     // The installed git.exe starts another one, which must end with it.
     let job = Job::new()?;
-    records.extend(ignored::ignored(
+    records.extend(n2n_protocol::ignored::ignored(
         git.current_dir(&directory),
         names,
         |child| {

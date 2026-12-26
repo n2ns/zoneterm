@@ -1,5 +1,5 @@
 //! Operating system services bound to the GPUI window. Services without a window live in
-//! `zoneterm::platform`.
+//! `zoneterm_engine::platform`.
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]

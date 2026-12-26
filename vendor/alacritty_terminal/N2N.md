@@ -32,7 +32,7 @@ The application runs the loop on its PTY startup worker. A failed resize,
 I/O error or panic sends `PtyError` before ConPTY teardown, allowing the
 session to release its job. Both Windows pipe workers report failures through IOCP
 even when the last packet already entered the ring. A queued child exit takes priority.
-The tests in `src/session/exit_test.rs` cover
+The tests in `engine/src/session/exit_test.rs` cover
 the full ring, abnormal termination and final output ordering.
 
 On macOS, dropping the PTY in `tty/unix.rs` closes the master if the child
@@ -64,13 +64,13 @@ column reflow in oldest-first output order. It retains a nonzero offset while
 history remains, so a taller pane does not restart automatic scrolling.
 Only scrolling that moves rows into history advances the reading offset.
 Clearing above the cursor includes the first row when the cursor is on row two.
-The application tests in `src/session/scrollback.rs` exercise this behavior.
+The application tests in `engine/src/session/scrollback.rs` exercise this behavior.
 
 `grid/mod.rs` counts rows dropped from the oldest end of history in `Grid::dropped`:
 rotating a full history, lowering the history limit and clearing it. Find results
 count their rows after that value, so output never moves an earlier hit. A resize
 or a screen switch still invalidates them. The application tests in
-`src/session/find.rs` exercise this.
+`engine/src/session/find.rs` exercise this.
 
 For wide characters, `term/mod.rs` blanks partial glyphs at both edges of
 a character deletion and resolves a selected wrap placeholder on the next

@@ -10,7 +10,7 @@ In src/ansi.rs, plain terminal output no longer reserves
 in powers of two starting at 4 KiB, and reuse the allocation across frames.
 The byte limit, timeout, and handling of partial escape sequences are unchanged.
 
-In src/lib.rs, the parser passes printable ASCII prefixes of at least eight
+In engine/src/lib.rs, the parser passes printable ASCII prefixes of at least eight
 bytes to Perform::print_ascii. The ANSI handler forwards them to input_ascii
 and remembers the last character for REP. Both traits default to the original
 per-character callbacks. When a UTF-8 codepoint spans two reads, the parser
@@ -24,4 +24,4 @@ The optional private OSC callbacks preserve raw ASCII separators and stream
 order with titles, even during synchronized updates. The handler selects
 codes and byte limits. Only BEL and complete ST terminate valid records.
 Records can contain UTF-8, because the Command Prompt reports its folder as it is.
-Run the application tests in src/ai/protocol.rs when replacing this parser.
+Run the application tests in engine/src/ai/protocol.rs when replacing this parser.

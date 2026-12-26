@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 
 
-source = (Path(__file__).resolve().parents[1] / "src/foreground.sh").read_text()
+source = (Path(__file__).resolve().parents[1] / "engine/src/foreground.sh").read_text()
 bridge = source[source.index("n2n_return="):].replace("@HELPER@", "/bin/false").replace("@RESTORE@", "")
 script = """
 login_shell() {

@@ -2,7 +2,7 @@
 use super::Workspace;
 use crate::{Agent, cli};
 use gpui::{AppContext, Context};
-use zoneterm::host::windows;
+use zoneterm_engine::host::windows;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CliState {

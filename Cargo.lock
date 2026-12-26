@@ -3921,11 +3921,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "n2n-protocol"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "n2n-server"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "libc",
+ "n2n-protocol",
  "regex",
  "rusqlite",
  "serde",
@@ -8639,20 +8647,41 @@ version = "0.5.0"
 dependencies = [
  "alacritty_terminal",
  "async-channel",
- "base64 0.23.1",
- "bytes",
  "embed-resource",
- "flate2",
  "futures-channel",
- "getrandom 0.4.4",
  "gpui",
  "gpui-base",
  "gpui_platform",
- "hmac",
  "image",
  "jsonxf",
- "polling",
  "raw-window-handle",
+ "regex",
+ "serde",
+ "serde_json",
+ "syntect",
+ "tempfile",
+ "two-face",
+ "unicode-width",
+ "url",
+ "uuid",
+ "windows-sys 0.101.0",
+ "zeroize",
+ "zoneterm-engine",
+]
+
+[[package]]
+name = "zoneterm-engine"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "async-channel",
+ "base64 0.23.1",
+ "bytes",
+ "flate2",
+ "getrandom 0.4.4",
+ "hmac",
+ "n2n-protocol",
+ "polling",
  "regex",
  "russh",
  "rustix",
@@ -8661,12 +8690,8 @@ dependencies = [
  "sha1",
  "sha2",
  "subtle",
- "syntect",
  "tempfile",
  "tokio",
- "two-face",
- "unicode-width",
- "url",
  "uuid",
  "windows-sys 0.101.0",
  "zeroize",

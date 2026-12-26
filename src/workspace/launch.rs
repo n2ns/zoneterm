@@ -8,7 +8,7 @@ use crate::{
     tabs::Tabs,
 };
 use alacritty_terminal::event::WindowSize;
-use zoneterm::host::{ssh, windows};
+use zoneterm_engine::host::{ssh, windows};
 
 impl HostContext {
     pub(super) fn default_launch(&self, settings: &Settings, root: &str) -> LaunchDefault {

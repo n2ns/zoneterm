@@ -4,7 +4,7 @@ use crate::workspace::{
     handoff::Handoff,
     ssh::{HostPicker, Prompt},
 };
-use zoneterm::host::ssh::{Kind, Question};
+use zoneterm_engine::host::ssh::{Kind, Question};
 
 /// What Windows sends when the window reaches a monitor with another scale.
 #[cfg(windows)]
@@ -56,7 +56,7 @@ fn large(t: Desktop, name: &str, cx: &mut gpui::AsyncApp) {
                         source: tab.id,
                         directory: tab.cwd.clone(),
                         text: "text to hand off\n".repeat(60).into(),
-                        agent: zoneterm::ai::Agent::Claude,
+                        agent: zoneterm_engine::ai::Agent::Claude,
                         target: None,
                     });
                 }
@@ -365,7 +365,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let _ = original;
     fit_viewport(t.window, 1160., 740., cx).await;
     // The shell already owns the PTY but the window can still show its previous AI client.
-    let agent = zoneterm::ai::Agent::Claude;
+    let agent = zoneterm_engine::ai::Agent::Claude;
     live::until(t.handle, cx, "a shell that takes pasted text", |app| {
         let mode = app.current().unwrap().session.mode();
         mode.contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE)

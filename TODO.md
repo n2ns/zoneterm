@@ -4,7 +4,7 @@ This file lists all open work and known problems. The other documents describe c
 
 ## Lightweight file editing
 
-Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation that writes files (`server/src/protocol.rs`). When work resumes, evaluate existing Rust and GPUI editor components before building a dedicated editing module. Code completion, debugging and language servers are outside the initial scope.
+Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation that writes files (`protocol/src/frames.rs`). When work resumes, evaluate existing Rust and GPUI editor components before building a dedicated editing module. Code completion, debugging and language servers are outside the initial scope.
 
 - [ ] Add an Edit button to text and code previews with syntax highlighting.
 - [ ] Allow switching between Markdown source and rendered preview.
@@ -15,29 +15,29 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 
 ## Windows terminals
 
-- [ ] Show the status of AI clients in PowerShell and the Command Prompt and restore their sessions. `Session::launch` in `src/session.rs` starts these shells without the integration, and `cli_state` in `src/workspace/clients.rs` reports the clients as unsupported.
+- [ ] Show the status of AI clients in PowerShell and the Command Prompt and restore their sessions. `Session::launch` in `engine/src/session.rs` starts these shells without the integration, and `cli_state` in `src/workspace/clients.rs` reports the clients as unsupported.
 
 ## SSH hosts
 
-- [ ] Support `ProxyJump` and `ProxyCommand`. `src/host/ssh/config.rs` refuses hosts that use them.
+- [ ] Support `ProxyJump` and `ProxyCommand`. `engine/src/host/ssh/config.rs` refuses hosts that use them.
 - [ ] Accept files dropped on SSH terminals. `src/workspace/drop_files.rs` refuses them.
 
 ## AI clients
 
-- [ ] Integrate Pi, Antigravity and OpenCode in zsh. Their wrappers use Bash-only syntax, so `LaunchSpec::zsh` is off for them (`src/ai/adapters/*/launch.rs`).
+- [ ] Integrate Pi, Antigravity and OpenCode in zsh. Their wrappers use Bash-only syntax, so `LaunchSpec::zsh` is off for them (`engine/src/ai/adapters/*/launch.rs`).
 - [ ] Check whether the npm version of Codex can hibernate. It starts through `codex.js`, and `server/src/process.rs` requires the foreground process to be named `codex` and to have no child process. Not verified with that version.
 
 ## macOS
 
 - [ ] Sign the bundle with a Developer ID and notarize it. `macos/bundle.sh` signs it ad hoc, so it runs only on the Mac that built it.
 - [ ] Sync settings, recent directories, pins and AI history between open windows. `src/workspace/sync.rs` is compiled only on Windows and Linux, and macOS has no file watcher.
-- [ ] Support hibernation on Macs, local and over SSH. The check needs `/proc` (`server/src/process.rs`), and `check_session` in `src/host/server.rs` refuses it for Mac hosts.
-- [ ] Sign Pi reports and send OpenCode reports without `/proc` (`src/ai/foreground.ts`), so that both get session IDs and restore in Bash. Then make the live modes `1`, `resume-tab` and `file-draft` in `src/workspace/window_test/live.rs` work on a Mac. They wait for a Pi session ID, and `1` also names `Ubuntu_26` directly.
+- [ ] Support hibernation on Macs, local and over SSH. The check needs `/proc` (`server/src/process.rs`), and `check_session` in `engine/src/host/server.rs` refuses it for Mac hosts.
+- [ ] Sign Pi reports and send OpenCode reports without `/proc` (`engine/src/ai/foreground.ts`), so that both get session IDs and restore in Bash. Then make the live modes `1`, `resume-tab` and `file-draft` in `src/workspace/window_test/live.rs` work on a Mac. They wait for a Pi session ID, and `1` also names `Ubuntu_26` directly.
 - [ ] Reap processes started with `nohup` or `setsid` when a terminal closes. Windows does this with a job object.
-- [ ] Add a Unix counterpart to the tests in `src/session/exit_test.rs`, which run only on Windows.
+- [ ] Add a Unix counterpart to the tests in `engine/src/session/exit_test.rs`, which run only on Windows.
 - [ ] Check in the running app that Option+B and other Option keys act as Meta (`src/keys.rs`).
-- [ ] Install a real AI client with `src/cli/install.sh` on a Mac. Only stand-ins for the downloads have been tested.
-- [ ] Check on an Intel Mac that OpenCode is installed in the right build. `src/ai/adapters/opencode/install.sh` asks `sysctl` for AVX2 there. Only a stand-in for `sysctl` has been tested.
+- [ ] Install a real AI client with `engine/src/cli/install.sh` on a Mac. Only stand-ins for the downloads have been tested.
+- [ ] Check on an Intel Mac that OpenCode is installed in the right build. `engine/src/ai/adapters/opencode/install.sh` asks `sysctl` for AVX2 there. Only a stand-in for `sysctl` has been tested.
 
 ## Linux desktop
 
@@ -49,7 +49,7 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 - [ ] Cancel the IME composition when the focus moves to another terminal (`src/workspace/input.rs`). GPUI has no call for it on Linux.
 - [ ] Withdraw a notification once its terminal has been seen. GPUI ignores `dismiss` on Linux.
 - [ ] Reap background jobs of dash and processes started with `nohup` or `setsid` when a terminal closes.
-- [ ] Support ARM64. `build.rs` refuses it, because n2n-server is built for x86-64 Linux only.
+- [ ] Support ARM64. `engine/build.rs` refuses it, because n2n-server is built for x86-64 Linux only.
 
 ## Workspace tests
 

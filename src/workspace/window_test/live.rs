@@ -208,7 +208,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
             )
         })
         .unwrap();
-    let ok = check.check("Ubuntu_26", &zoneterm::host::Query::default());
+    let ok = check.check("Ubuntu_26", &zoneterm_engine::host::Query::default());
     assert!(
         ok,
         "saved session with no child processes should be eligible"
@@ -245,7 +245,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     .await;
     // Inspect only the foreground Pi launched for this exact resume. No environment
     // values leave WSL. A copied policy on the tab alone does not prove it was used.
-    let check_policy = zoneterm::host::command("Ubuntu_26", "~")
+    let check_policy = zoneterm_engine::host::command("Ubuntu_26", "~")
         .unwrap()
         .args([
             "/bin/sh",

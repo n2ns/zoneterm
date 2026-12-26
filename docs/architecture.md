@@ -6,15 +6,18 @@ This document describes how the code is divided, where system-specific code belo
 
 | Crate | Root | Role |
 | --- | --- | --- |
-| Engine (library `zoneterm`) | `src/lib.rs` | Terminals, hosts, AI integration and the pane model. It does not depend on GPUI, so it can be tested without a window. |
-| Application (binary `zoneterm`) | `src/main.rs` | The GPUI window. It shares the `src` directory with the engine. |
-| n2n-server | `server/` | The helper that runs inside WSL, on SSH hosts, on a Mac and on a Linux desktop. `build.rs` builds it and embeds it compressed. |
+| Application (`zoneterm`) | `src/main.rs` | The GPUI window. |
+| Engine (`zoneterm-engine`) | `engine/` | Terminals, hosts, AI integration and the pane model. It does not depend on GPUI, so it can be tested without a window. |
+| n2n-server | `server/` | The helper that runs inside WSL, on SSH hosts, on a Mac and on a Linux desktop. `engine/build.rs` builds it and embeds it compressed. |
+| Shared code (`n2n-protocol`) | `protocol/` | What the engine and n2n-server share. |
+
+The application depends on the engine, and the engine and n2n-server on the shared code, never the other way round.
 
 `vendor/` holds patched copies of `alacritty_terminal`, `vte` and `gpui_platform_linux` and the ConPTY binaries. Each has an `N2N.md` with the local changes.
 
 ## Engine modules
 
-| Path in `src/` | Responsibility |
+| Path in `engine/src/` | Responsibility |
 | --- | --- |
 | `session.rs`, `session/` | One terminal: launch, connect, input queue, protocol replies, output updates, reading position, find, SSH terminals (`remote.rs`) |
 | `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS and Linux), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login), `server.rs` (n2n-server) |
@@ -53,10 +56,10 @@ Each window has one `Workspace`. Views read its state and call the same actions 
 
 Code outside `host/` names the place where a shell runs `host`. Its value is the WSL distribution name, `windows:local`, `ssh:<alias>` or `macOS` or `Linux` for the local system. The value keys recent and pinned directories, AI history and saved layouts, so it must stay stable. `src/root.rs` combines a host and a folder into a workspace root. `src/workspace/hosts.rs` keeps the state of each host in a window.
 
-- **WSL.** `src/host/wsl.rs` is the only file that starts `wsl.exe`. It finds the default distribution, builds interactive and background commands, lists folders with GNU `find` and Git, and limits the command line length.
-- **Windows.** `src/host/windows.rs` starts PowerShell or the Command Prompt, whose prompts report the folder with OSC 9;9, and lists and reads Windows folders directly. Paths are kept as `/D:/folder`. No n2n-server runs there.
-- **macOS and Linux.** `src/host/local.rs` runs `/usr/bin/env` in the directory, and Alacritty creates a Unix PTY. Previews are read directly.
-- **SSH.** `src/host/ssh.rs` connects with russh. `src/platform/*/paths.rs` names the installed `ssh`, which only reads the configuration, and the agent: the `openssh-ssh-agent` pipe on Windows, or `SSH_AUTH_SOCK` on macOS and Linux.
+- **WSL.** `engine/src/host/wsl.rs` is the only file that starts `wsl.exe`. It finds the default distribution, builds interactive and background commands, lists folders with GNU `find` and Git, and limits the command line length.
+- **Windows.** `engine/src/host/windows.rs` starts PowerShell or the Command Prompt, whose prompts report the folder with OSC 9;9, and lists and reads Windows folders directly. Paths are kept as `/D:/folder`. No n2n-server runs there.
+- **macOS and Linux.** `engine/src/host/local.rs` runs `/usr/bin/env` in the directory, and Alacritty creates a Unix PTY. Previews are read directly.
+- **SSH.** `engine/src/host/ssh.rs` connects with russh. `engine/src/platform/*/paths.rs` names the installed `ssh`, which only reads the configuration, and the agent: the `openssh-ssh-agent` pipe on Windows, or `SSH_AUTH_SOCK` on macOS and Linux.
 
 ## Platform code
 
@@ -64,7 +67,7 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 
 | File | What is specific |
 | --- | --- |
-| `src/session.rs`, `src/main.rs` | Process ownership, environment of local shells, window creation and quitting |
+| `engine/src/session.rs`, `src/main.rs` | Process ownership, environment of local shells, window creation and quitting |
 | `src/ui/drop_files/paths.rs` | `wslpath` and WSL share paths on Windows, unchanged paths on macOS and Linux |
 | `src/tabs.rs` | Shell program names that do not count as titles |
 | `src/settings/fonts.rs` | Default fonts |
@@ -74,36 +77,36 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 | `src/workspace/preferences.rs` | macOS menu installation and Windows system path settings |
 | `src/workspace/launch.rs` | Shell availability messages for WSL and local shells |
 | `src/workspace/chrome.rs` | Full screen with edge reveal on Windows and Linux |
-| `src/workspace/sync.rs` | Shared settings between windows, compiled only on Windows and Linux, which have a file watcher (`src/platform/*/watch.rs`) |
+| `src/workspace/sync.rs` | Shared settings between windows, compiled only on Windows and Linux, which have a file watcher (`engine/src/platform/*/watch.rs`) |
 | `src/workspace/hibernate.rs` | `HeapOptimizeResources` on Windows |
-| `src/foreground.sh`, `src/ai/foreground.ts` | Bash and zsh setup, `/proc` reads for Pi and OpenCode |
-| `src/ai/adapters/opencode/install.sh` | AVX2 check through `/proc/cpuinfo` on Linux and `sysctl` on macOS |
-| `build.rs`, `app.rc`, `macos/`, `windows/` | Resources, icons and packages |
+| `engine/src/foreground.sh`, `engine/src/ai/foreground.ts` | Bash and zsh setup, `/proc` reads for Pi and OpenCode |
+| `engine/src/ai/adapters/opencode/install.sh` | AVX2 check through `/proc/cpuinfo` on Linux and `sysctl` on macOS |
+| `build.rs`, `engine/build.rs`, `app.rc`, `macos/`, `windows/` | Resources, icons and packages |
 
 Only `platform/windows/`, `desktop/windows/`, `host/` and Windows-only tests use `windows-sys`.
 
 ### Processes
 
-On Windows, `src/platform/windows/job.rs` places each shell in a job object, so closing a terminal ends only its own processes. On macOS and Linux, Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The bundled ConPTY and the reasons for the Alacritty changes are described in [the ConPTY notes](../vendor/conpty/N2N.md) and [the Alacritty patch notes](../vendor/alacritty_terminal/N2N.md).
+On Windows, `engine/src/platform/windows/job.rs` places each shell in a job object, so closing a terminal ends only its own processes. On macOS and Linux, Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The bundled ConPTY and the reasons for the Alacritty changes are described in [the ConPTY notes](../vendor/conpty/N2N.md) and [the Alacritty patch notes](../vendor/alacritty_terminal/N2N.md).
 
 ## Shell and AI integration
 
-`src/foreground.sh` defines the client wrappers for Bash and zsh. Bash imports them as `BASH_FUNC_…` variables. zsh starts with a per-terminal `ZDOTDIR` whose `.zshenv` (`src/integration/zshenv.zsh`) defines them, restores the user's `ZDOTDIR` and then reads the user's own `.zshenv`, so zsh goes on to read the user's `.zprofile`, `.zshrc` and `.zlogin`. A restore runs only a wrapper that `functions_source` places in that file. A system `/etc/zshenv` that sets `ZDOTDIR` itself runs before that file and bypasses it, so such a shell gets no wrappers. Only adapters with `LaunchSpec::zsh` have a zsh wrapper: Claude and Codex. The Pi, Antigravity and OpenCode wrappers still use Bash-only syntax.
+`engine/src/foreground.sh` defines the client wrappers for Bash and zsh. Bash imports them as `BASH_FUNC_…` variables. zsh starts with a per-terminal `ZDOTDIR` whose `.zshenv` (`engine/src/integration/zshenv.zsh`) defines them, restores the user's `ZDOTDIR` and then reads the user's own `.zshenv`, so zsh goes on to read the user's `.zprofile`, `.zshrc` and `.zlogin`. A restore runs only a wrapper that `functions_source` places in that file. A system `/etc/zshenv` that sets `ZDOTDIR` itself runs before that file and bypasses it, so such a shell gets no wrappers. Only adapters with `LaunchSpec::zsh` have a zsh wrapper: Claude and Codex. The Pi, Antigravity and OpenCode wrappers still use Bash-only syntax.
 
-`src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_path`: the installed n2n-server, in WSL and on the local system. For SSH hosts, `host::ssh_helper_path` names the build for that host. The Linux hibernation check recognizes the launcher's `zoneterm` marker and client command, including launches that return to a parked shell. Over SSH the directory, session ID and bridge script travel through the terminal after the ready signal. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
+`engine/src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_path`: the installed n2n-server, in WSL and on the local system. For SSH hosts, `host::ssh_helper_path` names the build for that host. The Linux hibernation check recognizes the launcher's `zoneterm` marker and client command, including launches that return to a parked shell. Over SSH the directory, session ID and bridge script travel through the terminal after the ready signal. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
 
 Codex threads are bound by the device and inode of the thread writer lock file. Linux matches the flock write leases in `/proc/locks`. macOS has no list of flock owners and matches the files the foreground Codex has open, which is weaker. Codex's own OSC 7577 report is not enough on macOS, because Codex sends it only after the first saved turn and never in the default auto-approve (YOLO) mode.
 
-`server/src/process.rs` and `src/ai/foreground.ts` read `/proc`. On a Mac, the hibernation check therefore fails before it reaches n2n-server, OpenCode sends no reports and those of Pi are not signed, so ZoneTerm takes no session ID from them. `src/cli.rs` finds AI clients with a login-shell probe, limited in time by `/usr/bin/timeout` in WSL and by n2n-server on macOS and Linux.
+`server/src/process.rs` and `engine/src/ai/foreground.ts` read `/proc`. On a Mac, the hibernation check therefore fails before it reaches n2n-server, OpenCode sends no reports and those of Pi are not signed, so ZoneTerm takes no session ID from them. `engine/src/cli.rs` finds AI clients with a login-shell probe, limited in time by `/usr/bin/timeout` in WSL and by n2n-server on macOS and Linux.
 
 ## n2n-server
 
 n2n-server reads files, checks saved AI sessions and provides the helper commands that the launch scripts and client hooks run.
 
-- **Systems.** A Windows or Linux build of ZoneTerm embeds it for x86-64 Linux and for Macs with Apple silicon. A macOS build embeds it for x86-64 Linux and for its own architecture. For an SSH host, ZoneTerm asks for the system with `uname -sm` each time it starts the server. `build.rs` links the Mac build there with Rust's own lld, and Zig supplies `libSystem.tbd`.
+- **Systems.** A Windows or Linux build of ZoneTerm embeds it for x86-64 Linux and for Macs with Apple silicon. A macOS build embeds it for x86-64 Linux and for its own architecture. For an SSH host, ZoneTerm asks for the system with `uname -sm` each time it starts the server. `engine/build.rs` links the Mac build there with Rust's own lld, and Zig supplies `libSystem.tbd`.
 - **Location.** `~/.n2n-server/<id>/n2n-server`. The ID is a hash of the binary, so each build has its own copy. Installing a build removes other copies that no process runs and that are older than 10 minutes. The host needs `gzip`.
 - **Lifetime.** ZoneTerm runs one server for each host. In WSL and on the local system it stops after a minute without a request, so it does not keep the distribution running. Over SSH it runs while ZoneTerm is connected.
-- **Frames.** `server/src/protocol.rs` defines them, and the engine compiles the same file. A frame is a little-endian `u32` length, a `u32` request ID, one byte for the operation or status, and the payload, at most 64 MiB. The operations are `READ_FILE`, `CHECK_SESSION` and `RUN_HELPER`. There is no operation that writes files.
+- **Frames.** `protocol/src/frames.rs` defines them for both sides. A frame is a little-endian `u32` length, a `u32` request ID, one byte for the operation or status, and the payload, at most 64 MiB. The operations are `READ_FILE`, `CHECK_SESSION` and `RUN_HELPER`. There is no operation that writes files.
 - **Helper commands.** `opencode-config`, `report`, `monitor`, `event`, `agy-settings`, `agy-auto`, `time-limit` and `list-directory`, dispatched in `server/src/lib.rs`.
 - **Reading files.** On Linux it pins the file with `O_PATH` and reads it through `/proc/self/fd`.
 

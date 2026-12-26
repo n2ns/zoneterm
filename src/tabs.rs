@@ -8,7 +8,7 @@ use crate::session::LaunchPolicy;
 use gpui::{Bounds, Pixels};
 use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
-use zoneterm::host::windows;
+use zoneterm_engine::host::windows;
 
 use crate::{
     Agent, Session, SessionId, Status, order::tab_insert_index, screen, ui, workspace::hibernate,

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use zoneterm::host::windows;
+use zoneterm_engine::host::windows;
 
 // Preserve root and treat backslashes as ordinary Linux filename characters.
 fn trim(path: &str) -> &str {

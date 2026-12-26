@@ -16,8 +16,8 @@ ZoneTerm runs on macOS 11 or later with local shells and SSH hosts. Testing cove
 - **Notifications.** `UNUserNotificationCenter` needs an app bundle: an unbundled binary stops with `bundleProxyForCurrentProcess is nil` (tested), and GPUI posts nothing outside one. Notification Center accepts the ad hoc signed bundle from `target`, but rejects one under `/tmp` (tested). macOS silences banners and the first permission request while the screen is shared, as it is over VNC. Allow ZoneTerm in System Settings → Notifications to see the alerts in Notification Center there (tested).
 - **Full screen.** The title bar and sidebar stay, because the system slides its menu bar over the top edge.
 - **Text.** GPUI draws text on macOS only with the `font-kit` feature of `gpui_platform`, which `Cargo.toml` enables.
-- **System tools.** macOS ships Bash 3.2. ZoneTerm uses Perl only to install AI clients (`src/cli/install.sh`), for the lock and through `shasum`, and no Python.
-- **Environment.** An app started from the Dock has no `TERM` and no `LANG`. Local shells get `TERM=xterm-256color` and `COLORTERM=truecolor` (tested). Without `LANG`, `LC_ALL` and `LC_CTYPE` in the environment of ZoneTerm, they also get `LANG=C.UTF-8`, or `en_US.UTF-8` on systems that lack it (`src/platform/macos/locale.rs`). `/etc/zprofile` sets the same value for zsh, but the system Bash would otherwise use US-ASCII and break non-ASCII input (tested).
+- **System tools.** macOS ships Bash 3.2. ZoneTerm uses Perl only to install AI clients (`engine/src/cli/install.sh`), for the lock and through `shasum`, and no Python.
+- **Environment.** An app started from the Dock has no `TERM` and no `LANG`. Local shells get `TERM=xterm-256color` and `COLORTERM=truecolor` (tested). Without `LANG`, `LC_ALL` and `LC_CTYPE` in the environment of ZoneTerm, they also get `LANG=C.UTF-8`, or `en_US.UTF-8` on systems that lack it (`engine/src/platform/macos/locale.rs`). `/etc/zprofile` sets the same value for zsh, but the system Bash would otherwise use US-ASCII and break non-ASCII input (tested).
 
 ## Known limits
 
@@ -38,7 +38,7 @@ export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo test --locked --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
+cargo test --locked -p zoneterm-engine --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
 sh .agents/skills/zoneterm-macos-test/scripts/window.sh
 sh macos/bundle.sh --debug
 ```
@@ -51,4 +51,4 @@ Start the bundle with `open "target/debug/ZoneTerm.app"`. The first notification
 - **Simulated input.** The window test simulates notification clicks through the Windows tray on Windows and through the Notification Center click handler on macOS. It closes the window with `WM_CLOSE` on Windows and `performClose:` on macOS. Where macOS uses the system menu bar, it calls the menu command instead of clicking a menu in the window.
 - **Session and live tests.** They start `host::TEST_HOST`: `Ubuntu_26` on Windows and the local host on macOS. Run the live Claude tests in the logged-in desktop session, because Claude keeps its login in the keychain, which is locked over SSH.
 - **Process cleanup.** The tests count job object processes on Windows. On macOS, `closing_busy_tab_reaps_its_shell_and_its_jobs` checks the shell, its foreground program and a background job with `kill -0`.
-- **Windows only.** `src/session/exit_test.rs`, the `ime` modes and the tests for WSL paths and commands.
+- **Windows only.** `engine/src/session/exit_test.rs`, the `ime` modes and the tests for WSL paths and commands.

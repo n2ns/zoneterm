@@ -17,7 +17,7 @@ Use [the build and test workflow](../zoneterm-test/SKILL.md) for setup. Compare 
 
 | Symptom | Trace |
 | --- | --- |
-| Slow switches or output bursts | Compare `State::record` and `Session::take_update` in `src/session.rs` with `OutputFrame` in `src/workspace/updates.rs`. Hidden plain shells coalesce wakeups while parsing continues. Keep AI status and exit signals timely. |
+| Slow switches or output bursts | Compare `State::record` and `Session::take_update` in `engine/src/session.rs` with `OutputFrame` in `src/workspace/updates.rs`. Hidden plain shells coalesce wakeups while parsing continues. Keep AI status and exit signals timely. |
 | High multi-pane CPU | In `src/screen.rs`, count captures, rows laid out and paints separately. An unchanged row can skip layout and still be painted. Check cache invalidation across focus, DPI, palette and font changes. |
 | Stalls under continuous writes | Inspect the compatible-frame reuse path in `paint`. It defers once on contention, then acquires the grid fairly. Repeated deferral can starve display updates. |
 | Rising memory | In `src/workspace/hibernate.rs`, distinguish frame eviction and cancellable history compaction from replacing an AI process through hibernation. Compare like-for-like live terminal counts. |

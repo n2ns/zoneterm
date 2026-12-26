@@ -3,7 +3,7 @@
 use super::*;
 use crate::ui::drop_files::{LIMIT, Preview, paths};
 use gpui::ExternalPaths;
-use zoneterm::host::{ssh, windows};
+use zoneterm_engine::host::{ssh, windows};
 
 impl Workspace {
     pub(crate) fn drop_files(
@@ -55,7 +55,7 @@ impl Workspace {
             if let Some(previous) = previous {
                 previous.await;
             }
-            let (owner, query) = zoneterm::host::Query::cancellable();
+            let (owner, query) = zoneterm_engine::host::Query::cancellable();
             let (text, files) = cx
                 .background_spawn(async move {
                     let text = if host == windows::NAME {

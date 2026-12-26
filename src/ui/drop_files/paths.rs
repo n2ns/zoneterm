@@ -65,7 +65,7 @@ fn windows_word(path: &str, cmd: bool) -> String {
 
 /// Insert a file of Windows itself into one of its shells as a draft.
 pub(crate) fn windows_reference(path: &str, cmd: bool) -> String {
-    let path = zoneterm::host::windows::native(path);
+    let path = zoneterm_engine::host::windows::native(path);
     format!("{} ", windows_word(&path, cmd))
 }
 
@@ -117,7 +117,7 @@ fn shell_words(output: &[u8], count: usize) -> Option<String> {
 /// Shells on macOS run on this machine, so a dropped path needs no conversion.
 #[cfg(not(windows))]
 pub(crate) fn convert(
-    _query: &zoneterm::host::Query,
+    _query: &zoneterm_engine::host::Query,
     _host: &str,
     files: &[PathBuf],
 ) -> Result<String, &'static str> {
@@ -139,7 +139,7 @@ pub(crate) fn convert(
 
 #[cfg(windows)]
 pub(crate) fn convert(
-    query: &zoneterm::host::Query,
+    query: &zoneterm_engine::host::Query,
     distro: &str,
     files: &[PathBuf],
 ) -> Result<String, &'static str> {
@@ -149,7 +149,7 @@ pub(crate) fn convert(
             "Drop files from a local drive or the current WSL distribution."
         ));
     }
-    let mut command = zoneterm::host::command(distro, "/")
+    let mut command = zoneterm_engine::host::command(distro, "/")
         .ok_or(tr!("WSL 发行版名称无效", "Invalid WSL distribution name."))?;
     let output = query
         .run(
@@ -240,8 +240,8 @@ mod tests {
         let dir = temporary.path().to_owned();
         let file = dir.join("it's 图.png");
         std::fs::write(&file, "").unwrap();
-        let query = zoneterm::host::Query::default();
-        let host = zoneterm::host::LOCAL;
+        let query = zoneterm_engine::host::Query::default();
+        let host = zoneterm_engine::host::LOCAL;
         let quoted = convert(&query, host, &[file.clone(), dir.clone()]);
         let missing = convert(&query, host, &[dir.join("missing")]);
         let path = dir.to_str().unwrap();

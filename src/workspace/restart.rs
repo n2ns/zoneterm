@@ -5,7 +5,7 @@ use crate::{
     session::{EndedAi, Launch, LaunchPolicy},
 };
 use std::sync::Arc;
-use zoneterm::{ai::recovery::check_session, host::Query};
+use zoneterm_engine::{ai::recovery::check_session, host::Query};
 
 pub(crate) struct Restart {
     pub agent: Agent,

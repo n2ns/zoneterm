@@ -3,7 +3,7 @@
 use super::*;
 use crate::{history::History, root};
 use std::ops::{Deref, DerefMut};
-use zoneterm::host::{self, ssh, windows};
+use zoneterm_engine::host::{self, ssh, windows};
 
 /// What the window keeps for one host: where new terminals start, and the directories,
 /// conversations and clients that the pickers offer.
