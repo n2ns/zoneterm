@@ -25,6 +25,12 @@ git config core.hooksPath .githooks
 
 Git then ignores hooks in `.git/hooks`.
 
+Claude Code runs the same command when a session starts in the repository. Claude project threads in the cloud do not run repository hooks. Their cloud environment needs this setup script:
+
+```sh
+git config --system core.hooksPath .githooks
+```
+
 ## Packages
 
 ### Windows installer
