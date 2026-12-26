@@ -254,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     fn lists_local_folders_and_files() {
         let temporary = tempfile::tempdir().unwrap();
         let dir = temporary.path();

@@ -9,6 +9,10 @@ const MONO_KEYS: [&str; 5] = ["c", "o", "n", "s", "o"];
 const MONO: &str = "Menlo";
 #[cfg(target_os = "macos")]
 const MONO_KEYS: [&str; 5] = ["m", "e", "n", "l", "o"];
+#[cfg(target_os = "linux")]
+const MONO: &str = "DejaVu Sans Mono";
+#[cfg(target_os = "linux")]
+const MONO_KEYS: [&str; 5] = ["s", " ", "m", "o", "n"];
 
 pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;

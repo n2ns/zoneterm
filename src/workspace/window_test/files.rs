@@ -1,8 +1,8 @@
 use super::*;
 use gpui::{ExternalPaths, FileDropEvent, WindowHandle};
 
-/// The path of a local file in the shell host. macOS shells see it unchanged.
-#[cfg(target_os = "macos")]
+/// The path of a local file in the shell host. Local shells see it unchanged.
+#[cfg(not(windows))]
 pub(super) fn wsl_path(path: &std::path::Path) -> gpui::SharedString {
     path.to_str().unwrap().to_owned().into()
 }

@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how the code is divided, where system-specific code belongs and how n2n-server works. [AGENTS.md](../AGENTS.md) holds the rules for changes, [development.md](development.md) the build and test commands, and [macos.md](macos.md) the state of the macOS version.
+This document describes how the code is divided, where system-specific code belongs and how n2n-server works. [AGENTS.md](../AGENTS.md) holds the rules for changes, [development.md](development.md) the build and test commands, and [macos.md](macos.md) and [linux.md](linux.md) the state of the macOS and Linux versions.
 
 ## Crates
 
@@ -8,7 +8,7 @@ This document describes how the code is divided, where system-specific code belo
 | --- | --- | --- |
 | Engine (library `n2n_terminal`) | `src/lib.rs` | Terminals, hosts, AI integration and the pane model. It does not depend on GPUI, so it can be tested without a window. |
 | Application (binary `n2n-terminal`) | `src/main.rs` | The GPUI window. It shares the `src` directory with the engine. |
-| n2n-server | `server/` | The helper that runs inside WSL, on SSH hosts and on a Mac. `build.rs` builds it and embeds it compressed. |
+| n2n-server | `server/` | The helper that runs inside WSL, on SSH hosts, on a Mac and on a Linux desktop. `build.rs` builds it and embeds it compressed. |
 
 `vendor/` holds patched copies of `alacritty_terminal` and `vte` and the ConPTY binaries. Each has an `N2N.md` with the local changes.
 
@@ -17,7 +17,7 @@ This document describes how the code is divided, where system-specific code belo
 | Path in `src/` | Responsibility |
 | --- | --- |
 | `session.rs`, `session/` | One terminal: launch, connect, input queue, protocol replies, output updates, reading position, find, SSH terminals (`remote.rs`) |
-| `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login), `server.rs` (n2n-server) |
+| `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS and Linux), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login), `server.rs` (n2n-server) |
 | `platform.rs`, `platform/` | Operating system services without a window: clipboard, locale, paths, and on Windows job objects, memory and file watching |
 | `ai/` | Client registry, one adapter per client, launch scripts, event protocol, activity, identity and recovery |
 | `foreground.sh`, `integration/` | Scripts that N2N puts into the user's shell |
@@ -32,7 +32,7 @@ This document describes how the code is divided, where system-specific code belo
 | `workspace.rs`, `workspace/` | Window construction, GPUI event handling and coordination between projects, terminals and views. `window_test/` holds the window tests. |
 | `ui.rs`, `ui/` | View construction: title bar, sidebar, panes, menus, dialogs, settings pages |
 | `screen.rs`, `screen/` | Capturing, caching and painting the terminal grid |
-| `desktop.rs`, `desktop/` | Services bound to the window: notifications, and placement and IME on Windows, quit handling and menu defaults on macOS |
+| `desktop.rs`, `desktop/` | Services bound to the window: notifications, and placement and IME on Windows, quit handling and menu defaults on macOS, clipboard reads on Linux |
 | `settings.rs`, `settings/` | The settings model, fonts, launch defaults and merged writing |
 | `tabs.rs`, `tabs/`, `root.rs`, `history.rs`, `placement.rs`, `placement/` | Tabs, workspace roots, AI history, window placement and per-window files |
 | `shortcuts.rs`, `keys.rs` | Configurable actions and terminal key encoding |
@@ -51,12 +51,12 @@ Each window has one `Workspace`. Views read its state and call the same actions 
 
 ## Hosts and workspace roots
 
-Code outside `host/` names the place where a shell runs `host`. Its value is the WSL distribution name, `windows:local`, `ssh:<alias>` or the name of the local Mac host. The value keys recent and pinned directories, AI history and saved layouts, so it must stay stable. `src/root.rs` combines a host and a folder into a workspace root. `src/workspace/hosts.rs` keeps the state of each host in a window.
+Code outside `host/` names the place where a shell runs `host`. Its value is the WSL distribution name, `windows:local`, `ssh:<alias>` or `macOS` or `Linux` for the local system. The value keys recent and pinned directories, AI history and saved layouts, so it must stay stable. `src/root.rs` combines a host and a folder into a workspace root. `src/workspace/hosts.rs` keeps the state of each host in a window.
 
 - **WSL.** `src/host/wsl.rs` is the only file that starts `wsl.exe`. It finds the default distribution, builds interactive and background commands, lists folders with GNU `find` and Git, and limits the command line length.
 - **Windows.** `src/host/windows.rs` starts PowerShell or the Command Prompt, whose prompts report the folder with OSC 9;9, and lists and reads Windows folders directly. Paths are kept as `/D:/folder`. No n2n-server runs there.
-- **macOS.** `src/host/local.rs` runs `/usr/bin/env` in the directory, and Alacritty creates a Unix PTY. Previews are read directly.
-- **SSH.** `src/host/ssh.rs` connects with russh. `src/platform/*/paths.rs` names the installed `ssh`, which only reads the configuration, and the agent: the `openssh-ssh-agent` pipe on Windows, or `SSH_AUTH_SOCK` on macOS.
+- **macOS and Linux.** `src/host/local.rs` runs `/usr/bin/env` in the directory, and Alacritty creates a Unix PTY. Previews are read directly.
+- **SSH.** `src/host/ssh.rs` connects with russh. `src/platform/*/paths.rs` names the installed `ssh`, which only reads the configuration, and the agent: the `openssh-ssh-agent` pipe on Windows, or `SSH_AUTH_SOCK` on macOS and Linux.
 
 ## Platform code
 
@@ -65,15 +65,15 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 | File | What is specific |
 | --- | --- |
 | `src/session.rs`, `src/main.rs` | Process ownership, environment of local shells, window creation and quitting |
-| `src/ui/drop_files/paths.rs` | `wslpath` and WSL share paths on Windows, unchanged paths on macOS |
+| `src/ui/drop_files/paths.rs` | `wslpath` and WSL share paths on Windows, unchanged paths on macOS and Linux |
 | `src/tabs.rs` | Shell program names that do not count as titles |
 | `src/settings/fonts.rs` | Default fonts |
 | `src/shortcuts.rs` | Cmd instead of Ctrl on macOS, which leaves Ctrl to the shell |
-| `src/ui/titlebar.rs`, `src/ui/app_menu.rs` | Menus and window buttons in the title bar on Windows, the system menu bar on macOS |
+| `src/ui/titlebar.rs`, `src/ui/window_controls.rs`, `src/ui/app_menu.rs` | Menus and window buttons in the title bar on Windows and Linux, moving and resizing the window on Linux, the system menu bar on macOS |
 | `src/workspace/input/keyboard.rs` | Shortcut handling before the macOS application menu |
 | `src/workspace/preferences.rs` | macOS menu installation and Windows system path settings |
-| `src/workspace/launch.rs` | Shell availability messages for WSL and macOS |
-| `src/workspace/chrome.rs` | Full screen with edge reveal on Windows only |
+| `src/workspace/launch.rs` | Shell availability messages for WSL and local shells |
+| `src/workspace/chrome.rs` | Full screen with edge reveal on Windows and Linux |
 | `src/workspace/sync.rs` | Shared settings between windows, compiled only on Windows |
 | `src/workspace/hibernate.rs` | `HeapOptimizeResources` on Windows |
 | `src/foreground.sh`, `src/ai/foreground.ts` | Bash and zsh setup, `/proc` reads for Pi and OpenCode |
@@ -84,29 +84,29 @@ Only `platform/windows/`, `desktop/windows/`, `host/` and Windows-only tests use
 
 ### Processes
 
-On Windows, `src/platform/windows/job.rs` places each shell in a job object, so closing a terminal ends only its own processes. On macOS, Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The bundled ConPTY and the reasons for the Alacritty changes are described in [the ConPTY notes](../vendor/conpty/N2N.md) and [the Alacritty patch notes](../vendor/alacritty_terminal/N2N.md).
+On Windows, `src/platform/windows/job.rs` places each shell in a job object, so closing a terminal ends only its own processes. On macOS and Linux, Alacritty starts each shell in a new session and sends it SIGHUP when the terminal closes. The bundled ConPTY and the reasons for the Alacritty changes are described in [the ConPTY notes](../vendor/conpty/N2N.md) and [the Alacritty patch notes](../vendor/alacritty_terminal/N2N.md).
 
 ## Shell and AI integration
 
 `src/foreground.sh` defines the client wrappers for Bash and zsh. Bash imports them as `BASH_FUNC_…` variables. zsh starts with a per-terminal `ZDOTDIR` whose `.zshenv` (`src/integration/zshenv.zsh`) defines them, restores the user's `ZDOTDIR` and then reads the user's own `.zshenv`, so zsh goes on to read the user's `.zprofile`, `.zshrc` and `.zlogin`. A restore runs only a wrapper that `functions_source` places in that file. A system `/etc/zshenv` that sets `ZDOTDIR` itself runs before that file and bypasses it, so such a shell gets no wrappers. Only adapters with `LaunchSpec::zsh` have a zsh wrapper: Claude and Codex. The Pi, Antigravity and OpenCode wrappers still use Bash-only syntax.
 
-`src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_path`: the installed n2n-server, in WSL and on macOS. For SSH hosts, `host::ssh_helper_path` names the build for that host. The Linux hibernation check recognizes the launcher's `n2n-terminal` marker and client command, including launches that return to a parked shell. Over SSH the directory, session ID and bridge script travel through the terminal after the ready signal. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
+`src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_path`: the installed n2n-server, in WSL and on the local system. For SSH hosts, `host::ssh_helper_path` names the build for that host. The Linux hibernation check recognizes the launcher's `n2n-terminal` marker and client command, including launches that return to a parked shell. Over SSH the directory, session ID and bridge script travel through the terminal after the ready signal. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
 
 Codex threads are bound by the device and inode of the thread writer lock file. Linux matches the flock write leases in `/proc/locks`. macOS has no list of flock owners and matches the files the foreground Codex has open, which is weaker. Codex's own OSC 7577 report is not enough on macOS, because Codex sends it only after the first saved turn and never in the default auto-approve (YOLO) mode.
 
-`server/src/process.rs` and `src/ai/foreground.ts` read `/proc`. On a Mac, the hibernation check therefore fails before it reaches n2n-server, OpenCode sends no reports and those of Pi are not signed, so N2N takes no session ID from them. `src/cli.rs` finds AI clients with a login-shell probe, limited in time by `/usr/bin/timeout` in WSL and by n2n-server on macOS.
+`server/src/process.rs` and `src/ai/foreground.ts` read `/proc`. On a Mac, the hibernation check therefore fails before it reaches n2n-server, OpenCode sends no reports and those of Pi are not signed, so N2N takes no session ID from them. `src/cli.rs` finds AI clients with a login-shell probe, limited in time by `/usr/bin/timeout` in WSL and by n2n-server on macOS and Linux.
 
 ## n2n-server
 
 n2n-server reads files, checks saved AI sessions and provides the helper commands that the launch scripts and client hooks run.
 
-- **Systems.** A Windows build of N2N embeds it for x86-64 Linux and for Macs with Apple silicon. A macOS build embeds it for x86-64 Linux and for its own architecture. For an SSH host, N2N asks for the system with `uname -sm` each time it starts the server. `build.rs` links the Mac build on Windows with Rust's own lld, and Zig supplies `libSystem.tbd`.
+- **Systems.** A Windows or Linux build of N2N embeds it for x86-64 Linux and for Macs with Apple silicon. A macOS build embeds it for x86-64 Linux and for its own architecture. For an SSH host, N2N asks for the system with `uname -sm` each time it starts the server. `build.rs` links the Mac build there with Rust's own lld, and Zig supplies `libSystem.tbd`.
 - **Location.** `~/.n2n-server/<id>/n2n-server`. The ID is a hash of the binary, so each build has its own copy. Installing a build removes other copies that no process runs and that are older than 10 minutes. The host needs `gzip`.
-- **Lifetime.** N2N runs one server for each host. In WSL and on the local Mac it stops after a minute without a request, so it does not keep the distribution running. Over SSH it runs while N2N is connected.
+- **Lifetime.** N2N runs one server for each host. In WSL and on the local system it stops after a minute without a request, so it does not keep the distribution running. Over SSH it runs while N2N is connected.
 - **Frames.** `server/src/protocol.rs` defines them, and the engine compiles the same file. A frame is a little-endian `u32` length, a `u32` request ID, one byte for the operation or status, and the payload, at most 64 MiB. The operations are `READ_FILE`, `CHECK_SESSION` and `RUN_HELPER`. There is no operation that writes files.
 - **Helper commands.** `opencode-config`, `report`, `monitor`, `event`, `agy-settings`, `agy-auto`, `time-limit` and `list-directory`, dispatched in `server/src/lib.rs`.
 - **Reading files.** On Linux it pins the file with `O_PATH` and reads it through `/proc/self/fd`.
 
 ## Saved files
 
-The configuration directory is `%APPDATA%\N2N Terminal`, or `~/Library/Application Support/N2N Terminal` on macOS. It holds `settings.json`, `recent.json`, `pinned.json` and `ai-history.json`. Windows of the application share `known-hosts.lock` to serialize changes to OpenSSH host key files. Each running window reserves a number through an `instance-N.lock` file and uses its own `window[-N].json` and `layouts[-N].json` (`src/placement/slot.rs`).
+The configuration directory is `%APPDATA%\N2N Terminal`, `~/Library/Application Support/N2N Terminal` on macOS, or `$XDG_CONFIG_HOME/N2N Terminal` (`~/.config` by default) on Linux. It holds `settings.json`, `recent.json`, `pinned.json` and `ai-history.json`. Windows of the application share `known-hosts.lock` to serialize changes to OpenSSH host key files. Each running window reserves a number through an `instance-N.lock` file and uses its own `window[-N].json` and `layouts[-N].json` (`src/placement/slot.rs`).

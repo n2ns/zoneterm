@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// Bound a command with GNU `timeout` arguments, whose duration comes last. macOS has no
-/// `timeout`, so n2n-server runs the command in a new process group and kills the group at
+/// `timeout` and some Linux systems lack the GNU one, so n2n-server runs the command in a new process group and kills the group at
 /// the deadline.
 pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mut Command {
     let seconds = limit.last().copied().unwrap_or("0");
@@ -25,9 +25,11 @@ fn helper(command: &mut Command) -> &mut Command {
 pub fn read_file(path: &str, limit: usize) -> FileRead {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
-    // <fcntl.h> on macOS.
-    const O_NONBLOCK: i32 = 0x0004;
-    const O_NOCTTY: i32 = 0x0002_0000;
+    // From <fcntl.h>.
+    #[cfg(target_os = "macos")]
+    const FLAGS: i32 = 0x0004 | 0x0002_0000; // O_NONBLOCK | O_NOCTTY
+    #[cfg(target_os = "linux")]
+    const FLAGS: i32 = 0o4000 | 0o400; // O_NONBLOCK | O_NOCTTY
     let regular = |metadata: io::Result<std::fs::Metadata>| metadata.map(|m| m.is_file());
     // macOS has no O_PATH. Check the path first so a device or FIFO is never opened on
     // purpose, then open without blocking and check the opened file again.
@@ -38,7 +40,7 @@ pub fn read_file(path: &str, limit: usize) -> FileRead {
     }
     let Ok(file) = std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(O_NONBLOCK | O_NOCTTY)
+        .custom_flags(FLAGS)
         .open(path)
     else {
         return FileRead::Unavailable;
@@ -66,14 +68,18 @@ pub(crate) fn list_directory<'a>(
     directory: &str,
     include_files: bool,
 ) -> &'a mut Command {
-    // The BSD find has no -printf.
+    // The BSD and BusyBox find have no -printf.
     helper(command)
         .args(["list-directory", directory])
         .arg(if include_files { "1" } else { "" })
 }
 
 /// The name of the local host in saved settings, history and layouts.
-pub const LOCAL: &str = "macOS";
+pub const LOCAL: &str = if cfg!(target_os = "macos") {
+    "macOS"
+} else {
+    "Linux"
+};
 
 pub fn default_host() -> Option<String> {
     Some(LOCAL.to_owned())

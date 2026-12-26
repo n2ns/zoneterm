@@ -315,9 +315,9 @@ fn an_idle_server_stops() {
     connect();
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 #[test]
-#[ignore = "requires macOS"]
+#[ignore = "requires a local host"]
 fn helper_commands_run_the_installed_server() {
     let fixture = Fixture::new();
     let mut command = crate::host::command(HOST, "/").unwrap();
@@ -335,6 +335,7 @@ fn helper_commands_run_the_installed_server() {
     assert!(report.starts_with(b"\x1b]7506;"), "{report:?}");
 }
 
+// A Mac has no /proc, so no client there can hibernate.
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "requires macOS"]

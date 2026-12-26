@@ -1,9 +1,8 @@
-#[cfg(any(windows, target_os = "macos"))]
 use crate::desktop::notifications as native;
 use crate::{Status, Workspace};
 use gpui::{Context, Window};
 
-/// AI status alerts: the notification center's list and Windows notifications.
+/// AI status alerts: the notification center's list and system notifications.
 pub(crate) struct Alerts {
     pub notifications: Notifications,
     pub inbox: crate::inbox::Inbox,
@@ -69,7 +68,7 @@ fn system_notifications_are_opt_in_and_preserve_the_inbox() {
 pub(crate) struct Notifications {
     #[cfg(windows)]
     hwnd: Option<native::Handle>,
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     center: Option<native::Handle>,
     #[cfg(any(test, feature = "window-test"))]
     pub sent: Vec<(usize, Status)>,
@@ -80,7 +79,7 @@ impl Notifications {
         let (sender, receiver) = async_channel::unbounded();
         #[cfg(windows)]
         let hwnd = native::attach(window, sender);
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         let center = Some(native::attach(window, sender, cx));
         cx.spawn_in(window, async move |view, cx| {
             while let Ok(id) = receiver.recv().await {
@@ -96,7 +95,7 @@ impl Notifications {
         Self {
             #[cfg(windows)]
             hwnd,
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             center,
             #[cfg(any(test, feature = "window-test"))]
             sent: Vec::new(),
@@ -112,7 +111,7 @@ impl Notifications {
         if let Some(hwnd) = self.hwnd {
             native::show(hwnd, id, status, name);
         }
-        #[cfg(all(target_os = "macos", not(any(test, feature = "window-test"))))]
+        #[cfg(all(not(windows), not(any(test, feature = "window-test"))))]
         if let Some(center) = &self.center {
             native::show(center, id, status, name);
         }
@@ -122,7 +121,7 @@ impl Notifications {
         if let Some(hwnd) = self.hwnd {
             native::dismiss(hwnd, id);
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         if let Some(center) = &self.center {
             native::dismiss(center, id);
         }
@@ -131,7 +130,7 @@ impl Notifications {
     pub fn simulate_click(&self, id: usize) {
         native::simulate_click(self.hwnd.unwrap(), id);
     }
-    #[cfg(all(target_os = "macos", any(test, feature = "window-test")))]
+    #[cfg(all(not(windows), any(test, feature = "window-test")))]
     pub fn simulate_click(&self, id: usize) {
         native::simulate_click(self.center.as_ref().unwrap(), id);
     }

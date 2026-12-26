@@ -82,7 +82,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     live::until(handle, cx, "second workspace", |app| {
         let tab = app.current().unwrap();
-        tab.cwd == VAR_TMP && live::screen(tab).contains(PROMPT)
+        tab.cwd == VAR_TMP && live::screen(tab).contains(*PROMPT)
     })
     .await;
     // Split the term in the command so its echo cannot count as a result.

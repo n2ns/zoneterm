@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-// The test runs WSL shells on Windows and local shells on macOS.
+// The test runs WSL shells on Windows and local shells on macOS and Linux.
 #[cfg(windows)]
 const HOST: &str = "Ubuntu_26";
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 const HOST: &str = n2n_terminal::host::LOCAL;
 static HOME: LazyLock<String> = LazyLock::new(|| {
     if cfg!(windows) {
@@ -22,20 +22,29 @@ static HOME: LazyLock<String> = LazyLock::new(|| {
 });
 static PROJECTS: LazyLock<String> = LazyLock::new(|| format!("{}/_projects", *HOME));
 // macOS links /tmp and /var to /private, and a shell's cwd is the real directory.
-const TMP: &str = if cfg!(windows) {
-    "/tmp"
-} else {
+const TMP: &str = if cfg!(target_os = "macos") {
     "/private/tmp"
-};
-const VAR_TMP: &str = if cfg!(windows) {
-    "/var/tmp"
 } else {
-    "/private/var/tmp"
+    "/tmp"
 };
-/// How far the title bar tools move right on macOS, which draws no caption buttons there.
+const VAR_TMP: &str = if cfg!(target_os = "macos") {
+    "/private/var/tmp"
+} else {
+    "/var/tmp"
+};
+/// How far the title bar tools move right where N2N draws no caption buttons: on macOS, and on
+/// Linux with the title bar of the window manager, which this window asks for.
 const CAPTION: f32 = if cfg!(windows) { 0. } else { 159. };
-/// The end of the default prompt: Bash in WSL, zsh on macOS.
-const PROMPT: &str = if cfg!(windows) { "$" } else { "%" };
+/// The end of the default prompt: zsh on macOS, Bash elsewhere, also for root in a container.
+static PROMPT: LazyLock<&str> = LazyLock::new(|| {
+    if cfg!(target_os = "macos") {
+        "%"
+    } else if cfg!(target_os = "linux") && *HOME == "/root" {
+        "#"
+    } else {
+        "$"
+    }
+});
 /// An application shortcut, which uses Cmd on macOS. Terminal keys keep Ctrl.
 macro_rules! shortcut {
     ($key:literal) => {

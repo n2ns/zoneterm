@@ -32,6 +32,16 @@ fn main() {
             build_server("N2N_MAC_SERVER", &target, &[], "");
             write_licenses(&target);
         }
+        Ok("linux") => {
+            assert_eq!(
+                std::env::var("CARGO_CFG_TARGET_ARCH").as_deref(),
+                Ok("x86_64"),
+                "n2n-server is built for x86-64 Linux only"
+            );
+            build_linux_server();
+            build_mac_server();
+            write_licenses(MAC);
+        }
         _ => {}
     }
 }
@@ -84,7 +94,7 @@ fn build_linux_server() {
 /// Set while rustc uses this program as the linker for a Mac.
 const MAC_LINKER: &str = "N2N_MAC_LINKER";
 
-/// Build n2n-server on Windows for SSH hosts that are Macs. Zig brings the description of the
+/// Build n2n-server on Windows and Linux for SSH hosts that are Macs. Zig brings the description of the
 /// only library it needs, libSystem, and Rust's own lld links and signs it.
 fn build_mac_server() {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());

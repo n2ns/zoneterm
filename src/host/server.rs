@@ -1,4 +1,4 @@
-//! n2n-server on each host: inside each WSL distribution, on this Mac, or on an SSH server that
+//! n2n-server on each host: inside each WSL distribution, on this machine, or on an SSH server that
 //! runs x86-64 Linux or macOS. N2N embeds the binary for each kind of host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
 //! while requests come. Launch shells run the installed copy for their helper commands, so
 //! they need no tools from the host and keep working when N2N itself is moved. In WSL the
@@ -58,8 +58,8 @@ running() {
 }
 "#,
 };
-/// For WSL, or for this Mac.
-#[cfg(windows)]
+/// For WSL or this Linux system, or for this Mac.
+#[cfg(not(target_os = "macos"))]
 use LINUX as LOCAL;
 #[cfg(target_os = "macos")]
 use MAC as LOCAL;

@@ -123,10 +123,15 @@ impl Workspace {
                             "跟随系统时，中文系统使用简体中文，其他系统使用英文。",
                             "Use Simplified Chinese when Windows is in Chinese, or English otherwise."
                         )
-                    } else {
+                    } else if cfg!(target_os = "macos") {
                         tr!(
                             "跟随系统时，中文系统使用简体中文，其他系统使用英文。",
                             "Use Simplified Chinese when macOS is in Chinese, or English otherwise."
+                        )
+                    } else {
+                        tr!(
+                            "跟随系统时，中文系统使用简体中文，其他系统使用英文。",
+                            "Use Simplified Chinese when the system is in Chinese, or English otherwise."
                         )
                     },
                     compact,

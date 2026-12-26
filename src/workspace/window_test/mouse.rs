@@ -49,7 +49,7 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
                 .await;
         }
     };
-    wait(cx, "shell prompt", &|app| screen(app).contains(PROMPT)).await;
+    wait(cx, "shell prompt", &|app| screen(app).contains(*PROMPT)).await;
     let (area, cell_w, cell_h) = handle
         .update(cx, |app, _, _| {
             let tab = app.current().unwrap();
@@ -160,7 +160,7 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
             .unwrap();
         wait(cx, "prompt after ^C", &|app| {
             let text = screen(app);
-            text.contains("^C") && text.trim_end().ends_with(PROMPT)
+            text.contains("^C") && text.trim_end().ends_with(*PROMPT)
         })
         .await;
         handle
@@ -385,7 +385,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
         );
     };
     let none = Modifiers::default();
-    wait(cx, "shell prompt", &|app| screen(app).contains(PROMPT)).await;
+    wait(cx, "shell prompt", &|app| screen(app).contains(*PROMPT)).await;
     input(
         " printf '\\e[?1004l\\e[?1003l\\e[?1006l'; clear; echo COPYME_N2N tail\r",
         cx,
@@ -407,7 +407,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
 
     // Right-click pastes at the prompt.
     set("PASTED_N2N", cx);
-    let (_, prompt) = at(cx, PROMPT);
+    let (_, prompt) = at(cx, *PROMPT);
     drag(prompt, prompt, MouseButton::Right, none, cx);
     wait(cx, "right-click paste", &|app| {
         screen(app).contains("PASTED_N2N")
@@ -443,7 +443,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .is_some_and(|l| l.trim_end().ends_with(PROMPT))
+            .is_some_and(|l| l.trim_end().ends_with(*PROMPT))
     })
     .await;
 
@@ -495,7 +495,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .is_some_and(|l| l.trim_end().ends_with(PROMPT))
+            .is_some_and(|l| l.trim_end().ends_with(*PROMPT))
     })
     .await;
     input(" printf '\\e[?1000l\\e[?1006l'; clear\r", cx);
@@ -546,7 +546,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
 
 pub(super) async fn glyphs(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
     live::until(handle, cx, "shell prompt", |app| {
-        screen(app).contains(PROMPT)
+        screen(app).contains(*PROMPT)
     })
     .await;
     handle
@@ -693,7 +693,7 @@ pub(super) async fn scrolled_back(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     live::until(handle, cx, "scrollback", |app| {
-        screen(app).contains("\nSCROLLED_N2N") && screen(app).contains(PROMPT)
+        screen(app).contains("\nSCROLLED_N2N") && screen(app).contains(*PROMPT)
     })
     .await;
     t.press("shift-pageup", cx);
@@ -770,7 +770,7 @@ pub(super) async fn scrolled_back(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     live::until(handle, cx, "the prompt", |app| {
-        flat(app).trim_end().ends_with(PROMPT)
+        flat(app).trim_end().ends_with(*PROMPT)
     })
     .await;
     handle
@@ -808,7 +808,7 @@ pub(super) async fn unreported_presses(t: Desktop, cx: &mut gpui::AsyncApp) {
     live::until(handle, cx, "two shells", |app| {
         [upper, lower]
             .iter()
-            .all(|&id| live::screen(app.tabs.get(id).unwrap()).contains(PROMPT))
+            .all(|&id| live::screen(app.tabs.get(id).unwrap()).contains(*PROMPT))
     })
     .await;
     // X10 encodes columns up to 223. The default encoding is X10 without SGR or UTF-8.

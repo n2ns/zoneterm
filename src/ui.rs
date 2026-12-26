@@ -537,6 +537,8 @@ impl Render for Workspace {
             .text_size(px(self.settings().ui_size as f32))
             .track_focus(self.focus())
             .on_key_down(cx.listener(Self::key_down));
+        #[cfg(target_os = "linux")]
+        let root = root.children(window_controls::resize_borders(window));
         if !self.host().own().loaded {
             return root
                 .child(

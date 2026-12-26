@@ -29,7 +29,7 @@ impl Menu {
 }
 
 // macOS shows these commands in the menu bar instead (`app_menu`).
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 const MENUS: [(Menu, &str, &str); 4] = [
     (Menu::File, "文件", "File"),
     (Menu::Edit, "编辑", "Edit"),
@@ -43,19 +43,27 @@ const BRAND_WIDTH: f32 = if cfg!(target_os = "macos") { 78. } else { 46. };
 const START: f32 = BRAND_WIDTH + 2.;
 pub(super) const BUTTON: f32 = 32.;
 const SEARCH_GAP: f32 = 4.;
-// Separates the Windows caption buttons, which macOS does not draw.
-const SEPARATOR: f32 = if cfg!(windows) { 21. } else { 0. };
-pub(super) const TOOLS: f32 = window_controls::WIDTH + SEPARATOR;
+// Separates the caption buttons.
+const SEPARATOR: f32 = 21.;
 pub(super) const COMPACT: f32 = 816.;
 
+/// The width of the caption buttons and their separator, where N2N draws them.
+pub(super) fn tools(window: &Window) -> f32 {
+    if window_controls::shown(window) {
+        window_controls::WIDTH + SEPARATOR
+    } else {
+        0.
+    }
+}
+
 pub(super) fn brand() -> Div {
-    row()
+    let area = row()
         .flex_none()
         .w(px(BRAND_WIDTH))
         .h_full()
-        .justify_center()
-        .window_control_area(gpui::WindowControlArea::Drag)
-        .when(cfg!(windows), |s| s.child(app_icon(24.)))
+        .justify_center();
+    window_controls::draggable(area)
+        .when(cfg!(not(target_os = "macos")), |s| s.child(app_icon(24.)))
 }
 
 impl Workspace {
@@ -136,7 +144,7 @@ impl Workspace {
             - 2. * BUTTON
             - 2. * SEARCH_GAP
             - 104.
-            - TOOLS
+            - tools(window)
     }
 
     pub(super) fn title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -148,7 +156,7 @@ impl Workspace {
             .project_root()
             .map(|root| sidebar::folder_name(root::path(root)));
         let shortcut = self.settings().shortcuts.key(Action::Search);
-        let right = TOOLS + self.activity_width(window);
+        let right = tools(window) + self.activity_width(window);
         let search_width = (width - 2. * left.max(right) - 24.).clamp(104., 396.);
         let show_key =
             !shortcut.is_empty() && search_width >= f32::from(self.settings().ui_extent(200.));
@@ -245,14 +253,10 @@ impl Workspace {
             )
             .child(window_controls::drag_region())
             .child(self.activity_buttons(window, cx))
-            .when(cfg!(windows), |s| {
+            .when(window_controls::shown(window), |s| {
+                let area = row().flex_none().w(px(SEPARATOR)).h_full().justify_center();
                 s.child(
-                    row()
-                        .flex_none()
-                        .w(px(SEPARATOR))
-                        .h_full()
-                        .justify_center()
-                        .window_control_area(gpui::WindowControlArea::Drag)
+                    window_controls::draggable(area)
                         .child(div().w(px(1.)).h(px(14.)).bg(ink.rgb(BORDER))),
                 )
             })
@@ -298,7 +302,7 @@ impl Workspace {
     pub(super) fn menu_frame(&self, window: &Window, cx: &Context<Self>) -> Div {
         let ink = self.ink();
         let width = self.menu_width(window);
-        let tools_end = window.viewport_size().width - px(TOOLS);
+        let tools_end = window.viewport_size().width - px(tools(window));
         let tools_start = tools_end - px(self.activity_width(window));
         let frame = div().absolute();
         let frame = match self.overlays().menu {

@@ -2,18 +2,115 @@ use super::*;
 use gpui::{WindowControlArea, svg};
 
 const BUTTON_WIDTH: f32 = 46.;
-// macOS draws its own window buttons at the top left.
-pub(super) const WIDTH: f32 = if cfg!(target_os = "macos") {
-    0.
-} else {
-    3. * BUTTON_WIDTH
-};
+pub(super) const WIDTH: f32 = 3. * BUTTON_WIDTH;
+
+/// Whether N2N draws the window buttons. macOS draws its own at the top left, and on Linux a
+/// window manager can keep its title bar.
+pub(super) fn shown(window: &Window) -> bool {
+    if cfg!(target_os = "linux") {
+        window.window_decorations() != gpui::Decorations::Server
+    } else {
+        cfg!(windows)
+    }
+}
 
 pub(super) fn drag_region() -> Div {
-    div()
-        .flex_1()
-        .h(px(TITLE))
-        .window_control_area(WindowControlArea::Drag)
+    draggable(div().flex_1().h(px(TITLE)))
+}
+
+/// Make `area` move the window. Windows and macOS do it on their own.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn draggable(area: Div) -> Div {
+    area.window_control_area(WindowControlArea::Drag)
+}
+
+/// Make `area` act as a title bar: drag to move the window, double-click to maximize it and
+/// right-click for the window menu. GPUI ignores window control areas on Linux.
+#[cfg(target_os = "linux")]
+pub(super) fn draggable(area: Div) -> Div {
+    use gpui::MouseButton;
+    use std::cell::Cell;
+    // The window manager takes over the pointer once the move starts, so start it with the
+    // first motion. Otherwise a double-click would never arrive.
+    thread_local! {
+        static PRESSED: Cell<bool> = const { Cell::new(false) };
+    }
+    area.on_mouse_down(MouseButton::Left, |event, win, _| {
+        PRESSED.set(event.click_count == 1 && !win.is_fullscreen());
+        if event.click_count == 2 && !win.is_fullscreen() {
+            win.zoom_window();
+        }
+    })
+    .on_mouse_up(MouseButton::Left, |_, _, _| PRESSED.set(false))
+    .on_mouse_up_out(MouseButton::Left, |_, _, _| PRESSED.set(false))
+    .on_mouse_move(|event, win, _| {
+        if event.pressed_button == Some(MouseButton::Left) && PRESSED.replace(false) {
+            win.start_window_move();
+        }
+    })
+    .on_mouse_down(MouseButton::Right, |event, win, _| {
+        win.show_window_menu(event.position)
+    })
+}
+
+/// Borders that resize the window where the window manager draws none.
+#[cfg(target_os = "linux")]
+pub(super) fn resize_borders(window: &Window) -> Option<impl IntoElement + use<>> {
+    use gpui::{CursorStyle, ResizeEdge::*};
+    const EDGE: f32 = 4.;
+    const CORNER: f32 = 10.;
+    let gpui::Decorations::Client { tiling } = window.window_decorations() else {
+        return None;
+    };
+    let borders = [
+        (Top, !tiling.top, CursorStyle::ResizeUpDown),
+        (Bottom, !tiling.bottom, CursorStyle::ResizeUpDown),
+        (Left, !tiling.left, CursorStyle::ResizeLeftRight),
+        (Right, !tiling.right, CursorStyle::ResizeLeftRight),
+        (
+            TopLeft,
+            !tiling.top && !tiling.left,
+            CursorStyle::ResizeUpLeftDownRight,
+        ),
+        (
+            BottomRight,
+            !tiling.bottom && !tiling.right,
+            CursorStyle::ResizeUpLeftDownRight,
+        ),
+        (
+            TopRight,
+            !tiling.top && !tiling.right,
+            CursorStyle::ResizeUpRightDownLeft,
+        ),
+        (
+            BottomLeft,
+            !tiling.bottom && !tiling.left,
+            CursorStyle::ResizeUpRightDownLeft,
+        ),
+    ];
+    let borders = borders.into_iter().filter(|(_, free, _)| *free);
+    let borders = borders.map(|(edge, _, cursor)| {
+        let area = div().absolute();
+        let area = match edge {
+            Top => area.top_0().left_0().w_full().h(px(EDGE)),
+            Bottom => area.bottom_0().left_0().w_full().h(px(EDGE)),
+            Left => area.top_0().left_0().h_full().w(px(EDGE)),
+            Right => area.top_0().right_0().h_full().w(px(EDGE)),
+            TopLeft => area.top_0().left_0().size(px(CORNER)),
+            TopRight => area.top_0().right_0().size(px(CORNER)),
+            BottomLeft => area.bottom_0().left_0().size(px(CORNER)),
+            BottomRight => area.bottom_0().right_0().size(px(CORNER)),
+        };
+        area.occlude()
+            .cursor(cursor)
+            .on_mouse_down(gpui::MouseButton::Left, move |_, win, cx| {
+                cx.stop_propagation();
+                win.start_window_resize(edge);
+            })
+    });
+    // Above everything else in the window, but without a part in its layout.
+    let layer = div().absolute().top_0().left_0().size_full();
+    Some(gpui::deferred(layer.children(borders)).with_priority(usize::MAX))
 }
 
 pub(super) fn controls(
@@ -32,7 +129,7 @@ pub(super) fn controls(
         };
     }
 
-    if cfg!(target_os = "macos") {
+    if !shown(window) {
         return row().into_any_element();
     }
     let maximize = if window.is_fullscreen() {
@@ -61,13 +158,14 @@ pub(super) fn controls(
                     .text_color(ink.rgb(0xc6c7ce))
                     .group_hover("caption-button", move |s| s.text_color(highlight)),
             );
-        // Windows skips native caption hit testing in full screen.
-        if window.is_fullscreen() {
+        // Windows skips native caption hit testing in full screen, and Linux has none.
+        if cfg!(target_os = "linux") || window.is_fullscreen() {
             control
-                .id(("fullscreen-control", area as usize))
+                .id(("window-control", area as usize))
                 .on_click(cx.listener(move |app, _, win, cx| match area {
                     WindowControlArea::Min => win.minimize_window(),
-                    WindowControlArea::Max => app.toggle_fullscreen(win, cx),
+                    WindowControlArea::Max if win.is_fullscreen() => app.toggle_fullscreen(win, cx),
+                    WindowControlArea::Max => win.zoom_window(),
                     WindowControlArea::Close => {
                         if app.request_window_close(win, cx) {
                             win.remove_window();

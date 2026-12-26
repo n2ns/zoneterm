@@ -30,7 +30,7 @@ impl Workspace {
     // Full screen on macOS keeps the title bar and sidebar, because the system slides its own
     // menu bar and window buttons over the top edge.
     pub(crate) fn sync_fullscreen(&mut self, win: &Window) {
-        self.fullscreen = cfg!(windows) && win.is_fullscreen();
+        self.fullscreen = !cfg!(target_os = "macos") && win.is_fullscreen();
         if !self.fullscreen
             || self.overlays.preferences.is_some()
             || self.overlays.blocks_chrome()

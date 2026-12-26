@@ -1,6 +1,6 @@
 # N2N Terminal
 
-N2N is a native terminal for Windows and macOS that runs independent shells and AI CLIs. On Windows, WSL, PowerShell, the Command Prompt and SSH hosts provide the shells. On macOS, the local system and SSH hosts do.
+N2N is a native terminal for Windows, macOS and Linux that runs independent shells and AI CLIs. On Windows, WSL, PowerShell, the Command Prompt and SSH hosts provide the shells. On macOS and Linux, the local system and SSH hosts do.
 
 ## Documents
 
@@ -16,6 +16,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 | [docs/development.md](docs/development.md) | Build prerequisites, packages and test commands |
 | [docs/architecture.md](docs/architecture.md) | Modules, platform code and n2n-server |
 | [docs/macos.md](docs/macos.md) | macOS differences and limits, building and testing on a Mac |
+| [docs/linux.md](docs/linux.md) | Linux desktop differences and limits, building and testing |
 | [TODO.md](TODO.md) | All open work and known problems. Record them only here |
 | `vendor/*/N2N.md` | Local changes to vendored code |
 
@@ -38,7 +39,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 - Keep process startup and blocking I/O off the GPUI thread. Release grid locks before expensive rendering. Closing a terminal must only reap its own processes.
 - Keep AI adapters local to each launch. Never infer a Codex thread from a directory or timestamp. Leave ambiguous IDs unset and clear stale bindings on exit. Manual titles take precedence.
 - Write documentation and code comments in English. Use `tr!` or `tr_fmt!` from `src/i18n.rs` for UI text, Chinese first and English second. System language defaults to English outside Chinese locales.
-- Keep platform code where [docs/architecture.md](docs/architecture.md#platform-code) lists it. Add Windows API calls, `wsl.exe` commands, `/proc` reads and Bash-only shell code only to those files, or to `host/`, `platform/`, `desktop/`, `integration/` and `server/`. Keep shared logic free of them. `server/` is n2n-server, which runs inside WSL, on macOS and on SSH hosts with x86-64 Linux or macOS. It speaks the frame format in `server/src/protocol.rs`. Its library holds the resume record checks and helper commands. Keep its dependencies to ones that build statically for Linux musl.
+- Keep platform code where [docs/architecture.md](docs/architecture.md#platform-code) lists it. Add Windows API calls, `wsl.exe` commands, `/proc` reads and Bash-only shell code only to those files, or to `host/`, `platform/`, `desktop/`, `integration/` and `server/`. Keep shared logic free of them. `server/` is n2n-server, which runs inside WSL, on macOS and Linux desktops, and on SSH hosts with x86-64 Linux or macOS. It speaks the frame format in `server/src/protocol.rs`. Its library holds the resume record checks and helper commands. Keep its dependencies to ones that build statically for Linux musl.
 - Define configurable actions in `src/shortcuts.rs` and encode terminal keys in `src/keys.rs`. Keep plain Tab available to the shell. Show shortcut hints only in the top menus, the search box, the sidebar layout menu and settings.
 
 ## Project skills
@@ -57,7 +58,7 @@ Choose by task. Follow additional links only for the parts of the change that ne
 
 ## Verification
 
-Run Cargo from the repository root with the lockfile. Before project test runs, close old clients from this checkout and verify their exit. Leave other WSL sessions alone. For build prerequisites, see [docs/development.md](docs/development.md). For macOS builds and tests, see [docs/macos.md](docs/macos.md#building-and-testing-on-the-mac).
+Run Cargo from the repository root with the lockfile. Before project test runs, close old clients from this checkout and verify their exit. Leave other WSL sessions alone. For build prerequisites, see [docs/development.md](docs/development.md). For macOS builds and tests, see [docs/macos.md](docs/macos.md#building-and-testing-on-the-mac), and for Linux desktops [docs/linux.md](docs/linux.md#building).
 
 For N2N Terminal UI tests on Windows, prefer native automation where permitted. Use Windows UI Automation to locate the intended control or notification, Win32 `SendInput` for mouse and keyboard input, and Rust integration tests to verify focus, session state and text. Use Computer Use for visual checks and exploratory interaction. When testing a system notification click, verify that Windows delivered `NIN_BALLOONUSERCLICK`. Report simulated callbacks separately.
 

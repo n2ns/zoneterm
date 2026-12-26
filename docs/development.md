@@ -1,6 +1,6 @@
 # Development
 
-This document covers building, packaging and testing N2N Terminal. For a Mac, also read [macos.md](macos.md#building-and-testing-on-the-mac). [architecture.md](architecture.md) explains the code.
+This document covers building, packaging and testing N2N Terminal. For a Mac, also read [macos.md](macos.md#building-and-testing-on-the-mac), and for a Linux desktop [linux.md](linux.md#building). [architecture.md](architecture.md) explains the code.
 
 ## Build on Windows
 
@@ -17,7 +17,7 @@ A release build also collects the licenses of the Rust packages, the Rust librar
 
 ## Commit hook
 
-Commits and pull requests carry no Claude attribution. `.claude/settings.json` turns it off in Claude Code, and `.githooks/commit-msg` rejects commits whose message, author or committer credits Claude. Git does not enable hooks on clone, so run this once in each clone on Windows or macOS:
+Commits and pull requests carry no Claude attribution. `.claude/settings.json` turns it off in Claude Code, and `.githooks/commit-msg` rejects commits whose message, author or committer credits Claude. Git does not enable hooks on clone, so run this once in each clone:
 
 ```sh
 git config core.hooksPath .githooks
@@ -70,7 +70,7 @@ Unset it to restore full coverage. The ordinary suite uses a private text clipbo
 and controlled foreground processes. It does not exercise native clipboard integration
 or send prompts to AI services. Do not combine `N2N_WINDOW_CASE` with `N2N_TEST_LIVE`.
 
-The window test requires an unlocked desktop and a GPU. It checks terminal isolation, echo, colors, titles, splits, focus, zoom, and exit behavior.
+The window test requires an unlocked desktop and a GPU, and does [not run on Linux](linux.md#testing) yet. It checks terminal isolation, echo, colors, titles, splits, focus, zoom, and exit behavior.
 
 ### Live AI tests
 

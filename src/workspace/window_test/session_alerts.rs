@@ -404,16 +404,23 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     t.press("escape", cx);
     handle
-        .update(cx, |app, win, _| {
+        .update(cx, |app, win, cx| {
             assert!(app.overlays.pending_close.is_none());
             // Windows closes through the notification window's WM_CLOSE.
             #[cfg(windows)]
             {
-                let _ = win;
+                let _ = (win, cx);
                 app.alerts.notifications.simulate_close();
             }
             #[cfg(target_os = "macos")]
-            crate::desktop::perform_close(win);
+            {
+                let _ = cx;
+                crate::desktop::perform_close(win);
+            }
+            // GPUI on Linux offers no way to send the close request of a window manager, so
+            // this does not cover the request itself.
+            #[cfg(target_os = "linux")]
+            assert!(!app.request_window_close(win, cx));
         })
         .unwrap();
     cx.background_executor()

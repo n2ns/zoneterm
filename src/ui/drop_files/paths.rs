@@ -233,7 +233,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     #[test]
     fn local_files_are_quoted_and_missing_ones_refused() {
         let temporary = tempfile::tempdir().unwrap();

@@ -195,7 +195,7 @@ codex() {{ command codex "$@"; }}
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     fn probes_the_local_login_shell_within_the_time_limit() {
         let shell = std::env::var("SHELL").unwrap();
         let expected =

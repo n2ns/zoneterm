@@ -20,6 +20,31 @@ const TERMINAL_FACE: &str = "SF Mono Terminal";
 const MONO_FACE: &str = "Menlo";
 #[cfg(target_os = "macos")]
 const CJK_FACE: &str = "PingFang SC";
+// The fonts of GNOME, KDE and Ubuntu. No single one is on every Linux system.
+#[cfg(target_os = "linux")]
+const UI_FACES: [&str; 6] = [
+    "Adwaita Sans",
+    "Ubuntu Sans",
+    "Ubuntu",
+    "Cantarell",
+    "Noto Sans",
+    "DejaVu Sans",
+];
+#[cfg(target_os = "linux")]
+const MONO_FACES: [&str; 4] = [
+    "Adwaita Mono",
+    "Noto Sans Mono",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+];
+#[cfg(target_os = "linux")]
+const UI_FACE: &str = UI_FACES[0];
+#[cfg(target_os = "linux")]
+const TERMINAL_FACE: &str = MONO_FACE;
+#[cfg(target_os = "linux")]
+const MONO_FACE: &str = MONO_FACES[0];
+#[cfg(target_os = "linux")]
+const CJK_FACE: &str = "Noto Sans CJK SC";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FontTarget {
@@ -147,6 +172,16 @@ impl FontTarget {
                 MONO_FACE.into()
             };
         }
+        #[cfg(target_os = "linux")]
+        {
+            let faces: &[&str] = match self {
+                Self::Terminal | Self::Preview => &MONO_FACES,
+                _ => &UI_FACES,
+            };
+            if let Some(face) = faces.iter().find(|face| available(face, cx)) {
+                return (*face).into();
+            }
+        }
         self.defaults().0.into()
     }
 }
@@ -228,6 +263,8 @@ fn terminal_defaults_are_platform_specific_and_separate_from_preview() {
     assert_eq!(settings.terminal_font, "Consolas");
     #[cfg(target_os = "macos")]
     assert_eq!(settings.terminal_font, "SF Mono Terminal");
+    #[cfg(target_os = "linux")]
+    assert_eq!(settings.terminal_font, "Adwaita Mono");
     assert_eq!(FontTarget::Terminal.preview_size(&settings), px(18.));
     assert_eq!(settings.preview_font, MONO_FACE);
 }

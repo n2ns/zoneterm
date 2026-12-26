@@ -2,7 +2,7 @@
 
 Open local shells, WSL distributions and SSH hosts in one window. N2N Terminal groups tabs by host and working directory and tracks AI clients where the shell supports it. The desktop app uses Rust, GPUI and `alacritty_terminal`.
 
-[Build on Windows](docs/development.md#build-on-windows) · [Build on macOS](docs/macos.md#building-and-testing-on-the-mac) · [Quick start](#quick-start) · [User guide](docs/user-guide.md)
+[Build on Windows](docs/development.md#build-on-windows) · [Build on macOS](docs/macos.md#building-and-testing-on-the-mac) · [Build on Linux](docs/linux.md#building) · [Quick start](#quick-start) · [User guide](docs/user-guide.md)
 
 ## Features
 
@@ -20,13 +20,12 @@ Open local shells, WSL distributions and SSH hosts in one window. N2N Terminal g
 | --- | --- | --- |
 | Windows x64 | WSL, SSH hosts, PowerShell, Command Prompt | In WSL and on SSH hosts, not yet in PowerShell and the Command Prompt |
 | macOS 11 or later | Local shells, SSH hosts | Codex and Claude Code support restore. Other clients have basic integration in zsh and [additional features in Bash](docs/ai-clients.md#support-by-location) |
-
-N2N does not run on Linux desktops. Linux is supported in WSL and on SSH hosts.
+| Linux x64, Wayland or X11 | Local shells, SSH hosts | As in WSL. [New and little tested](docs/linux.md) |
 
 ## Quick start
 
-1. Follow the [Windows build instructions](docs/development.md#build-on-windows) or the [macOS build instructions](docs/macos.md#building-and-testing-on-the-mac).
-2. On first launch, `n2n-terminal.exe` opens the default WSL distribution or a Windows shell if WSL is unavailable. On macOS, `N2N Terminal.app` opens a local shell.
+1. Follow the [Windows build instructions](docs/development.md#build-on-windows), the [macOS build instructions](docs/macos.md#building-and-testing-on-the-mac) or the [Linux build instructions](docs/linux.md#building).
+2. On first launch, `n2n-terminal.exe` opens the default WSL distribution or a Windows shell if WSL is unavailable. On macOS and Linux, N2N opens a local shell.
 3. Click **+** in the **Workspace** header to open a folder, or choose **File → Connect to SSH Host**.
 4. Click **+** beside a workspace to start another shell or an AI client in it.
 
@@ -41,6 +40,7 @@ N2N does not run on Linux desktops. Linux is supported in WSL and on SSH hosts.
 | [Development](docs/development.md) | Building, packaging and testing |
 | [Architecture](docs/architecture.md) | Modules, platform code and n2n-server |
 | [macOS](docs/macos.md) | Differences, limits and building on a Mac |
+| [Linux desktop](docs/linux.md) | Differences, limits, building and testing |
 | [TODO](TODO.md) | Open work |
 
 ## Licenses

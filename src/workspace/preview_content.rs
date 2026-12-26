@@ -114,7 +114,7 @@ pub(super) fn decode(path: &str, data: &[u8]) -> Content {
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     #[test]
     fn reads_local_files_and_refuses_others() {
         let temporary = tempfile::tempdir().unwrap();

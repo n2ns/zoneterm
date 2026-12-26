@@ -73,7 +73,7 @@ pub(super) async fn round_trip(
                 app.set_about(false, win, cx);
                 assert_eq!(win.display(cx).unwrap().id(), display);
                 // macOS keeps the title bar and sidebar in full screen.
-                assert_eq!(app.fullscreen(), enabled && cfg!(windows));
+                assert_eq!(app.fullscreen(), enabled && !cfg!(target_os = "macos"));
                 assert!(app.sidebar.hidden && app.settings.sidebar_hidden);
                 assert!(app.focus.is_focused(win));
                 assert_eq!(app.tabs.active, Some(2));
@@ -85,7 +85,7 @@ pub(super) async fn round_trip(
             assert_eq!(bounds, terminal);
             continue;
         }
-        // The edge overlays below exist only in the Windows full screen.
+        // The edge overlays below do not exist on macOS.
         if cfg!(target_os = "macos") {
             assert!(bounds.size.width > terminal.size.width);
             assert!(bounds.size.height > terminal.size.height);

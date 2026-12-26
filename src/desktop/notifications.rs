@@ -1,7 +1,9 @@
-//! Notification Center alerts. A click opens the terminal that raised it.
+//! Notification Center alerts on macOS and desktop notifications on Linux. A click opens the
+//! terminal that raised it.
 //!
-//! The notification center works only inside an app bundle. GPUI posts nothing when the
-//! binary runs on its own.
+//! On macOS they work only inside an app bundle. GPUI posts nothing when the binary runs on its
+//! own. On Linux GPUI cannot withdraw a notification, so a dismissed one stays until the
+//! notification server drops it.
 use crate::{Status, Workspace};
 use gpui::{App, Context, SystemNotification, Window};
 use std::{
@@ -135,7 +137,7 @@ fn parse(tag: &str) -> Option<(u64, usize)> {
 // Tests record notifications instead of posting them.
 #[cfg_attr(any(test, feature = "window-test"), allow(dead_code))]
 pub(crate) fn show(handle: &Handle, id: usize, status: Status, name: &str) {
-    // Notification Center shows the application name and icon above the title.
+    // The system shows the application name with the title.
     let title = match status {
         Status::Waiting => tr!("等待确认", "Waiting for input"),
         Status::Done => tr!("本轮已完成", "Turn complete"),

@@ -1,6 +1,4 @@
 //! macOS implementations.
-pub(crate) mod notifications;
-
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 

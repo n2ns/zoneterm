@@ -215,7 +215,7 @@ async fn exit(desktop: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     assert_ne!(shell, previous);
     live::until(handle, cx, "shell ready for EOF", |app| {
-        live::screen(app.current().unwrap()).contains(PROMPT)
+        live::screen(app.current().unwrap()).contains(*PROMPT)
     })
     .await;
     desktop.press("ctrl-d", cx);

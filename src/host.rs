@@ -1,12 +1,12 @@
 //! Where shells run. On Windows a local shell runs in a WSL distribution or on Windows itself.
-//! On macOS it runs on this machine. On both, a window can also have terminals on SSH servers.
+//! On macOS and Linux it runs on this machine. On each, a window can also have terminals on SSH servers.
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 mod local;
 mod server;
 #[cfg(all(test, windows))]
@@ -18,9 +18,9 @@ pub mod windows;
 #[cfg(windows)]
 mod wsl;
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub use local::{LOCAL, default_host, shell};
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub(crate) use local::{check_command_size, list_directory, time_limit};
 pub use server::check_session;
 pub use server::start_helper;
@@ -42,7 +42,7 @@ pub enum FileRead {
 /// The host that tests run their shells on.
 #[cfg(all(test, windows))]
 pub(crate) const TEST_HOST: &str = "Ubuntu_26";
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, not(windows)))]
 pub(crate) const TEST_HOST: &str = LOCAL;
 
 /// How to start an interactive shell. Append the command to run to `args`.
@@ -63,7 +63,7 @@ pub fn command(host: &str, directory: &str) -> Option<Command> {
     }
     #[cfg(windows)]
     return wsl::command(host, directory);
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     return local::command(host, directory);
 }
 
@@ -72,7 +72,7 @@ pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRea
     if host == windows::NAME {
         return windows::read_file(path, limit);
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     if ssh::alias(host).is_none() {
         return local::read_file(path, limit);
     }

@@ -2,11 +2,11 @@
 
 This guide covers the window, terminals, files and settings. See [ssh.md](ssh.md) for SSH hosts and [ai-clients.md](ai-clients.md) for Codex, Claude Code, Pi, Antigravity and OpenCode.
 
-Keys are the Windows defaults. On macOS, use Cmd wherever this guide says Ctrl, except for Ctrl+Tab and Ctrl+U. The [shortcut table](#keyboard-shortcuts) lists the other differences.
+Keys are the Windows and Linux defaults. On macOS, use Cmd wherever this guide says Ctrl, except for Ctrl+Tab and Ctrl+U. The [shortcut table](#keyboard-shortcuts) lists the other differences.
 
 ## Start N2N
 
-Without arguments, N2N restores the saved layout. If there is none, it opens the directory you last used, or your home directory if that directory no longer exists. On Windows it starts in the default WSL distribution, or in Windows itself if there is no WSL. On macOS it starts in the local shell.
+Without arguments, N2N restores the saved layout. If there is none, it opens the directory you last used, or your home directory if that directory no longer exists. On Windows it starts in the default WSL distribution, or in Windows itself if there is no WSL. On macOS and Linux it starts in the local shell.
 
 To choose a different location, pass its name followed by the starting directory:
 
@@ -21,7 +21,7 @@ To choose a different location, pass its name followed by the starting directory
 
 ## Locations
 
-This PC (Windows), WSL, the Mac itself and each SSH host are locations. They have the same names and icons everywhere in the window. Of the WSL distributions, a window shows the one it started with. Start N2N with the name of another distribution to use that one.
+This PC (Windows), WSL, the Mac or Linux computer itself and each SSH host are locations. They have the same names and icons everywhere in the window. Of the WSL distributions, a window shows the one it started with. Start N2N with the name of another distribution to use that one.
 
 - **Start page.** Without an open terminal, the window shows a card for each location. Click **New Terminal** to start in the last directory used at that location. Right-click it to choose a terminal type once. Click **Open Folder** to choose a different directory. An SSH host you are not connected to shows **Connect** instead. Beside the cards, or below them in a narrow window, are up to eight recent directories of all locations, pinned ones first. Click one to open a terminal in it. Point at a directory and click its **×** to remove it from the list. The **×** on the card of an SSH host removes the host with its directories from the page. Your SSH configuration and `known_hosts` stay as they are, and **Connect to SSH Host** brings the host back.
 - **Sidebar.** Workspaces are grouped by location once you use more than one. A dot beside an SSH host shows whether it is connected.
@@ -123,7 +123,7 @@ In split layouts, the green highlight marks the pane receiving input. Background
 | Switch workspaces | Click a workspace name, or use Ctrl+1 through Ctrl+9 in sidebar order. Selecting a terminal in another workspace switches layouts and focuses that terminal. Background shells keep processing output without painting hidden panes. |
 | Start a terminal at the root | Click **+** on the workspace row in the expanded sidebar. |
 | Close a workspace | Hover over its row and click **×**. Confirm to close all terminals in that workspace, including pinned tabs. Empty workspaces close immediately. |
-| Toggle full screen | Press F11 to fill the current display with terminal tabs and panes. The title bar, sidebar and Windows taskbar disappear. The status bar stays visible. Move the pointer to the top edge for the title bar or the left edge for the expanded sidebar. Both appear over the terminals and hide when the pointer leaves. Press F11 again or choose **View → Exit Full Screen** to restore the previous window and sidebar state. On macOS, native full screen keeps the title bar and sidebar. |
+| Toggle full screen | Press F11 to fill the current display with terminal tabs and panes. The title bar, sidebar and Windows taskbar or panel disappear. The status bar stays visible. Move the pointer to the top edge for the title bar or the left edge for the expanded sidebar. Both appear over the terminals and hide when the pointer leaves. Press F11 again or choose **View → Exit Full Screen** to restore the previous window and sidebar state. On macOS, native full screen keeps the title bar and sidebar. |
 
 ## Text in a terminal
 
@@ -161,7 +161,7 @@ GPUI Base renders Markdown (`.md` and `.markdown`) left-aligned with responsive 
 
 **Send to Active Terminal** quotes the path for the shell of that terminal and inserts an `@path` reference for AI clients. Each CLI decides how to interpret pasted references. Some require selecting a completion to attach a file. N2N sends neither the contents nor a newline.
 
-Drag files or folders onto a local terminal to insert their quoted paths: WSL paths in a WSL terminal, Windows or macOS paths in a terminal of that system. A WSL terminal also accepts share paths of its own distribution, but no other network paths. SSH terminals do not accept dropped files yet. For dropped images, N2N shows up to four thumbnails. Clicking a thumbnail removes only the preview. You press Enter yourself.
+Drag files or folders onto a local terminal to insert their quoted paths: WSL paths in a WSL terminal, local paths in a terminal of the local system. A WSL terminal also accepts share paths of its own distribution, but no other network paths. SSH terminals do not accept dropped files yet. For dropped images, N2N shows up to four thumbnails. Clicking a thumbnail removes only the preview. You press Enter yourself.
 
 ## Appearance
 
@@ -197,11 +197,11 @@ The terminal supports 16 ANSI colors, 256 colors, RGB true color, and Chinese IM
 
 ## Settings and saved layouts
 
-N2N keeps `settings.json`, `recent.json` and `pinned.json` in `%APPDATA%\N2N Terminal`, or in `~/Library/Application Support/N2N Terminal` on macOS. It tracks recent and pinned directories separately for each location.
+N2N keeps `settings.json`, `recent.json` and `pinned.json` in `%APPDATA%\N2N Terminal`, in `~/Library/Application Support/N2N Terminal` on macOS, or in `~/.config/N2N Terminal` on Linux. It tracks recent and pinned directories separately for each location.
 
-N2N saves settings in the background and merges independent changes from other windows. On Windows, open windows pick up changes to settings, recent directories, pins and AI history automatically. On macOS, another window shows them after its next start. Running shells and AI processes remain independent. Auto-approval changes apply to new terminals only.
+N2N saves settings in the background and merges independent changes from other windows. On Windows, open windows pick up changes to settings, recent directories, pins and AI history automatically. On macOS and Linux, another window shows them after its next start. Running shells and AI processes remain independent. Auto-approval changes apply to new terminals only.
 
-If `settings.json` is invalid or unreadable at startup, for example because of an unknown field, the window turns off auto-approval and AI session restore and does not overwrite the file. On Windows, the window picks up the settings once you correct the file or restore access. On macOS, start N2N again.
+If `settings.json` is invalid or unreadable at startup, for example because of an unknown field, the window turns off auto-approval and AI session restore and does not overwrite the file. On Windows, the window picks up the settings once you correct the file or restore access. On macOS and Linux, start N2N again.
 
 Each instance reserves the lowest available window number until it exits. The first uses `window.json` and `layouts.json`. Additional instances use matching pairs such as `window-2.json` and `layouts-2.json`. Reopening a free number restores its own placement and layout.
 

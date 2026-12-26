@@ -4,7 +4,7 @@ N2N works with Codex, Claude Code, Pi, Antigravity CLI (`agy`) and OpenCode. It 
 
 ## Support by location
 
-What works depends on the system and the login shell. An SSH host behaves like WSL if it runs Linux, and like macOS if it is a Mac.
+What works depends on the system and the login shell. An SSH host behaves like WSL if it runs Linux, and like macOS if it is a Mac. The Linux columns also apply to a Linux desktop.
 
 | Client | Linux, Bash | Linux, zsh | macOS, zsh | macOS, Bash | Windows |
 | --- | --- | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ The title bar shows counts for working, completed and failed turns. Click a coun
 | Visit completed AI tasks | Press F8 to cycle through completed turns across workspaces in this window, newest first. Visiting a task does not clear its completion status. |
 | Visit AI tasks awaiting input | Press F9 or use the arrow in **AI Activity** to cycle through clients waiting for input in this window, longest wait first. Failed turns have a separate list. |
 
-System notifications are off by default. Enable **Settings → AI Agents → Windows notifications** (**System notifications** on macOS) for banners when a background AI finishes, waits for approval, or fails. You can mute banners by directory with the bell icons in the notification center. The in-app notification center keeps recording events even when banners are off.
+System notifications are off by default. Enable **Settings → AI Agents → Windows notifications** (**System notifications** on macOS and Linux) for banners when a background AI finishes, waits for approval, or fails. You can mute banners by directory with the bell icons in the notification center. The in-app notification center keeps recording events even when banners are off.
 
 ## Sessions
 

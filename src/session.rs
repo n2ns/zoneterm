@@ -2112,6 +2112,13 @@ mod tests {
     }
 
     fn test_session(size: WindowSize) -> (Session, Receiver<()>) {
+        // Bash and zsh pass the hangup to their background jobs. dash, the sh of Debian and
+        // Ubuntu, does not.
+        let shell = if cfg!(target_os = "linux") {
+            "/bin/bash"
+        } else {
+            "/bin/sh"
+        };
         // Use an isolated shell with history disabled and no interactive startup files.
         let shell = monitored(
             host::shell(host::TEST_HOST, "/"),
@@ -2122,7 +2129,7 @@ mod tests {
                 "LANG=C.UTF-8",
                 "HISTFILE=/dev/null",
                 "PS1=n2n-ready>",
-                "/bin/sh",
+                shell,
                 "-i",
             ],
         );
@@ -2393,10 +2400,10 @@ mod tests {
         }
     }
 
-    // Started from the Dock, N2N has no locale, and the system Bash reads no file that sets one.
+    // Started from the macOS Dock, N2N has no locale, and the system Bash reads no file that sets one.
     // Run this test without LANG, LC_ALL and LC_CTYPE to check that.
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     #[ignore = "starts local shells"]
     fn local_shells_get_a_utf8_locale() {
         let size = WindowSize {
@@ -2525,8 +2532,9 @@ mod tests {
             assert!(Instant::now() < deadline, "PTY teardown timed out");
             std::thread::sleep(Duration::from_millis(20));
         }
+        // The init process of a container can take seconds to reap an orphan.
         survivor.input(format!(
-            "for i in 1 2 3 4 5 6 7 8 9 10; do alive=; for p in {list}; do kill -0 $p 2>/dev/null && alive=\"$alive $p\"; done; [ -z \"$alive\" ] && break; sleep 0.2; done; printf '\\100alive:%s:\\n' \"$alive\"\r"
+            "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do alive=; for p in {list}; do kill -0 $p 2>/dev/null && alive=\"$alive $p\"; done; [ -z \"$alive\" ] && break; sleep 0.2; done; printf '\\100alive:%s:\\n' \"$alive\"\r"
         ).into_bytes());
         wait_for(&survivor, "@alive:");
         let screen: String = survivor

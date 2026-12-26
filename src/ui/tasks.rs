@@ -291,7 +291,7 @@ impl Workspace {
     ) -> Div {
         let max = (f32::from(window.viewport_size().height) - TITLE - FOOT - 54.).clamp(50., 400.);
         let (scroll_id, right) = match self.overlays().menu {
-            Some(Menu::Tasks(status)) => (("tasks", status as usize), titlebar::TOOLS),
+            Some(Menu::Tasks(status)) => (("tasks", status as usize), titlebar::tools(window)),
             _ => (("inbox", 0), 8.),
         };
         self.menu_frame(window, cx)

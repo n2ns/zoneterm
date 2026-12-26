@@ -570,7 +570,7 @@ async fn resume_without_detection(t: Desktop, cx: &mut gpui::AsyncApp) {
     // There is no such session, so a shell starts, and the clients are detected again.
     live::until(t.handle, cx, "the shell", |app| {
         let tab = app.tabs.get(id).unwrap();
-        !tab.idle.sleeping && live::screen(tab).contains(PROMPT)
+        !tab.idle.sleeping && live::screen(tab).contains(*PROMPT)
     })
     .await;
     live::until(t.handle, cx, "the next detection", |app| {

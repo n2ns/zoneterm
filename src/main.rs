@@ -30,6 +30,7 @@ use session::Session;
 use tabs::Tab;
 
 const WINDOW_TITLE: &str = "N2N Terminal";
+const APP_ID: &str = "n2n-terminal";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CloseTarget {
@@ -50,6 +51,11 @@ fn main() {
         .run(move |cx: &mut App| {
             #[cfg(target_os = "macos")]
             ui::app_menu::register(cx);
+            #[cfg(target_os = "linux")]
+            {
+                cx.set_app_identity(APP_ID, WINDOW_TITLE);
+                desktop::serve_clipboard(cx);
+            }
             // The process can end without closing the window or returning from `run`: when the
             // system ends the session, and always on macOS.
             let quit_storage = storage.clone();
@@ -79,6 +85,9 @@ fn main() {
                 window_bounds: Some(initial),
                 display_id,
                 window_min_size: Some(placement::min_size()),
+                // Only Linux reads these two. The desktop entry has the same name as the ID.
+                app_id: Some(APP_ID.into()),
+                window_decorations: Some(gpui::WindowDecorations::Client),
                 ..Default::default()
             };
             cx.open_window(options, move |window, cx| {

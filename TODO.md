@@ -39,6 +39,17 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 - [ ] Install a real AI client with `src/cli/install.sh` on a Mac. Only stand-ins for the downloads have been tested.
 - [ ] Check on an Intel Mac that OpenCode is installed in the right build. `src/ai/adapters/opencode/install.sh` asks `sysctl` for AVX2 there. Only a stand-in for `sysctl` has been tested.
 
+## Linux desktop
+
+- [ ] Test on GNOME and KDE with a real GPU, with a real notification server, Fcitx and IBus, several monitors and fractional scaling. So far only X11 with xfwm4 and Wayland with Weston ran, both with software rendering.
+- [ ] Run the window test. GPUI does not implement `render_to_image` on Linux, so `src/workspace/window_test/` needs another way to read pixels. Its positions for Linux have never been checked.
+- [ ] Package the application with a desktop entry named after the `app_id` in `src/main.rs`, and set the window icon. The package format is undecided.
+- [ ] Cancel the IME composition when the focus moves to another terminal (`src/workspace/input.rs`). GPUI has no call for it on Linux.
+- [ ] Withdraw a notification once its terminal has been seen. GPUI ignores `dismiss` on Linux.
+- [ ] Sync settings, recent directories, pins and AI history between open windows, as on macOS.
+- [ ] Reap background jobs of dash and processes started with `nohup` or `setsid` when a terminal closes.
+- [ ] Support ARM64. `build.rs` refuses it, because n2n-server is built for x86-64 Linux only.
+
 ## Workspace tests
 
 - [ ] Make Claude tool event matching independent of JSON field order in `server/src/event.rs`. On macOS, `cargo test --locked --workspace` enables `serde_json/preserve_order` through `gpui_platform_apple` and fails `claude_tool_keys_match_without_disclosing_arguments`. The same test passes with `-p n2n-server`.
