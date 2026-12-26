@@ -41,9 +41,10 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 
 ## Linux desktop
 
-- [ ] Test on GNOME and KDE with a real GPU, with a real notification server, Fcitx and IBus, several monitors and fractional scaling. So far only X11 with xfwm4 and Wayland with Weston ran, both with software rendering.
-- [ ] Run the window test on Wayland. It stops at the check of the display in `src/workspace/window_test.rs`, because Wayland names no primary display.
-- [ ] Check the frames that reach the display. The window test reads the pixels of an [offscreen renderer](docs/linux.md#testing).
+- [ ] Test in full GNOME and KDE sessions with a real GPU and several real monitors. [Desktops without a screen](docs/linux.md#testing-without-a-screen) cover the window managers, input methods, notifications and scale factors, but render in software.
+- [ ] Check the frames that reach the display. The window test reads the pixels of an [offscreen renderer](docs/linux.md#testing), and pictures from `linux/desktop.sh` are only checked by eye.
+- [ ] Raise the window when a notification is clicked in GNOME. GPUI ignores the `ActivationToken` signal, and has no call that takes a token.
+- [ ] Restore large windows at fractional scale factors on Wayland. `src/placement.rs` limits them to the display size, which GPUI reports for the next whole factor.
 - [ ] Add deb and rpm packages, which declare the libraries they need. `linux/appimage.sh` builds only an AppImage. It is not signed and has no update information.
 - [ ] Cancel the IME composition when the focus moves to another terminal (`src/workspace/input.rs`). GPUI has no call for it on Linux.
 - [ ] Withdraw a notification once its terminal has been seen. GPUI ignores `dismiss` on Linux.

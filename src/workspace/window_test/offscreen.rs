@@ -143,8 +143,11 @@ impl HasDisplayHandle for OffscreenWindow {
 }
 
 impl PlatformWindow for OffscreenWindow {
-    /// The scene refers to the atlas of the headless renderer, so the window cannot show it.
-    fn draw(&self, _: &Scene) {}
+    /// The scene refers to the atlas of the headless renderer, so the window cannot show it. An
+    /// empty one still presents a frame, without which Wayland neither maps nor focuses a window.
+    fn draw(&self, _: &Scene) {
+        self.inner.draw(&Scene::default());
+    }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.renderer.borrow().sprite_atlas()

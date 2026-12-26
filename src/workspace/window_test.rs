@@ -32,9 +32,6 @@ const VAR_TMP: &str = if cfg!(target_os = "macos") {
 } else {
     "/var/tmp"
 };
-/// How far the title bar tools move right where ZoneTerm draws no caption buttons: on macOS, and on
-/// Linux with the title bar of the window manager, which this window asks for.
-const CAPTION: f32 = if cfg!(windows) { 0. } else { 159. };
 /// The end of the default prompt: zsh on macOS, Bash elsewhere, also for root in a container.
 static PROMPT: LazyLock<&str> = LazyLock::new(|| {
     if cfg!(target_os = "macos") {
@@ -288,14 +285,29 @@ pub(crate) fn run() {
             cx.spawn(async move |cx| {
                 let handle = opening.await.unwrap();
                 let window: AnyWindowHandle = handle.into();
-                window
-                    .update(cx, |_, win, cx| {
-                        assert_eq!(
-                            win.display(cx).map(|d| d.id()),
-                            display_id.or_else(|| cx.primary_display().map(|d| d.id()))
-                        );
-                    })
-                    .unwrap();
+                let start = Instant::now();
+                loop {
+                    let (expected, shown) = window
+                        .update(cx, |_, win, cx| {
+                            (
+                                display_id.or_else(|| cx.primary_display().map(|d| d.id())),
+                                win.display(cx).map(|d| d.id()),
+                            )
+                        })
+                        .unwrap();
+                    // Wayland names no primary display. With several, it tells which one shows
+                    // the window only after the first frame.
+                    if shown.is_some() && (expected.is_none() || shown == expected) {
+                        break;
+                    }
+                    assert!(
+                        shown.is_none() && start.elapsed().as_secs() < 5,
+                        "expected display {expected:?}, got {shown:?}"
+                    );
+                    cx.background_executor()
+                        .timer(Duration::from_millis(20))
+                        .await;
+                }
                 fit_viewport(window, 1160., 740., cx).await;
                 if let Some((phase, clients)) = restart_mode() {
                     phase.run(handle, cx, clients).await;

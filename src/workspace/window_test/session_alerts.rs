@@ -88,6 +88,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
     let window = t.window;
     let (right, bottom) = t.viewport(cx);
+    let caption = t.caption(cx);
     let tab1 = point(px(80.), px(118.));
     // Exercise the PTY monitor with a stand-in process, without launching real clients.
     // An AI name in an ordinary window title must not change the icon.
@@ -274,10 +275,10 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         let counters = handle
             .update(cx, |app, win, _| app.activity_width(win))
             .unwrap();
-        t.click(right - 159. + CAPTION - counters + 20., 19., cx);
+        t.click(right - 159. + caption - counters + 20., 19., cx);
     };
     open_running(cx);
-    t.click(790. + CAPTION, 99., cx);
+    t.click(790. + caption, 99., cx);
     handle
         .update(cx, |app, win, _| {
             assert_eq!(app.tabs.active, Some(1));
@@ -313,7 +314,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .await;
     for id in [1, 2, 1] {
         open_running(cx);
-        t.click(790. + CAPTION, if id == 1 { 99. } else { 149. }, cx);
+        t.click(790. + caption, if id == 1 { 99. } else { 149. }, cx);
         handle
             .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(id)))
             .unwrap();

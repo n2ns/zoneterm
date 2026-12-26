@@ -10,7 +10,7 @@ This document describes how the code is divided, where system-specific code belo
 | Application (binary `zoneterm`) | `src/main.rs` | The GPUI window. It shares the `src` directory with the engine. |
 | n2n-server | `server/` | The helper that runs inside WSL, on SSH hosts, on a Mac and on a Linux desktop. `build.rs` builds it and embeds it compressed. |
 
-`vendor/` holds patched copies of `alacritty_terminal` and `vte` and the ConPTY binaries. Each has an `N2N.md` with the local changes.
+`vendor/` holds patched copies of `alacritty_terminal`, `vte` and `gpui_platform_linux` and the ConPTY binaries. Each has an `N2N.md` with the local changes.
 
 ## Engine modules
 

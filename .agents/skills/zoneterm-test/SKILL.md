@@ -5,7 +5,7 @@ description: Select and run ZoneTerm Rust tests, real Windows and WSL regression
 
 # Build and verify ZoneTerm
 
-For macOS, follow [native Mac and window tests](../zoneterm-macos-test/SKILL.md).
+For macOS, follow [native Mac and window tests](../zoneterm-macos-test/SKILL.md). For Linux desktops, also without a screen, follow [linux.md](../../../docs/linux.md#testing).
 
 ## Use fixed temporary paths and clean up
 

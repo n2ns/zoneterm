@@ -62,4 +62,4 @@ Run Cargo from the repository root with the lockfile. Before project test runs, 
 
 For ZoneTerm UI tests on Windows, prefer native automation where permitted. Use Windows UI Automation to locate the intended control or notification, Win32 `SendInput` for mouse and keyboard input, and Rust integration tests to verify focus, session state and text. Use Computer Use for visual checks and exploratory interaction. When testing a system notification click, verify that Windows delivered `NIN_BALLOONUSERCLICK`. Report simulated callbacks separately.
 
-Both Cargo patches carry local behavior. Before changing either dependency, read [the Alacritty patch notes](vendor/alacritty_terminal/N2N.md) or [the VTE patch notes](vendor/vte/N2N.md) and exercise the affected terminal paths.
+The Cargo patches carry local behavior. Before changing a patched dependency, read [the Alacritty](vendor/alacritty_terminal/N2N.md), [the VTE](vendor/vte/N2N.md) or [the GPUI Linux patch notes](vendor/gpui_platform_linux/N2N.md) and exercise the affected paths.
