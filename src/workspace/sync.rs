@@ -1,6 +1,6 @@
 //! One serial background reader per window. Only shared files can affect live
 //! state; window placement, terminal processes and layouts belong to their slot.
-use n2n_terminal::platform::watch;
+use zoneterm::platform::watch;
 
 use super::{HostContext, Hosts, Workspace, preferences::SettingsState, settings};
 use crate::{

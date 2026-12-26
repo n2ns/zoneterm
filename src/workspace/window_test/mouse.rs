@@ -283,7 +283,7 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
         .unwrap();
 }
 
-/// Right-click always pastes. Copy on select belongs to N2N only while no program reports the mouse.
+/// Right-click always pastes. Copy on select belongs to ZoneTerm only while no program reports the mouse.
 pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpui::AsyncApp) {
     use gpui::Modifiers;
     let window: AnyWindowHandle = handle.into();
@@ -447,7 +447,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
     })
     .await;
 
-    // A program that reports the mouse copies itself, but N2N still pastes on right-click.
+    // A program that reports the mouse copies itself, but ZoneTerm still pastes on right-click.
     input(
         "\x15 clear; echo COPYME_N2N tail; printf '\\e[?1000h\\e[?1006h'; cat -v\r",
         cx,

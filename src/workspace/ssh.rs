@@ -2,8 +2,8 @@
 use super::*;
 use crate::root;
 use gpui::{ScrollHandle, Task};
-use n2n_terminal::host::ssh::{self, Kind, Question};
 use zeroize::Zeroizing;
+use zoneterm::host::ssh::{self, Kind, Question};
 
 /// The hosts of the user's SSH configuration.
 pub(crate) struct HostPicker {
@@ -262,7 +262,7 @@ impl Workspace {
         let login = cx.background_spawn(async move {
             ssh::connect(&name)?;
             // Without the helper, terminals open as plain shells.
-            n2n_terminal::host::start_helper(&name);
+            zoneterm::host::start_helper(&name);
             if loaded {
                 return Ok(None);
             }

@@ -323,7 +323,7 @@ pub(super) mod tests {
         // The helper cannot be installed in place of a file.
         let home =
             wsl("d=$(mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX) && touch $d/.n2n-server && echo $d");
-        // The installation fails while N2N is still sending the helper.
+        // The installation fails while ZoneTerm is still sending the helper.
         let linux = Linux::log_in(home.trim(), slow_link);
         let host = linux.server.host();
         let id = SessionId::parse(Agent::Claude, "00000000-0000-0000-0000-000000000005").unwrap();
@@ -350,7 +350,7 @@ pub(super) mod tests {
         assert_ne!(error.kind(), io::ErrorKind::NotFound);
     }
 
-    /// A port that forwards 40 KB/s from N2N to `target`.
+    /// A port that forwards 40 KB/s from ZoneTerm to `target`.
     #[cfg(windows)]
     fn slow_link(target: u16) -> u16 {
         use std::io::{Read, Write};

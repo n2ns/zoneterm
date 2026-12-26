@@ -208,7 +208,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
             )
         })
         .unwrap();
-    let ok = check.check("Ubuntu_26", &n2n_terminal::host::Query::default());
+    let ok = check.check("Ubuntu_26", &zoneterm::host::Query::default());
     assert!(
         ok,
         "saved session with no child processes should be eligible"
@@ -245,13 +245,13 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     .await;
     // Inspect only the foreground Pi launched for this exact resume. No environment
     // values leave WSL. A copied policy on the tab alone does not prove it was used.
-    let check_policy = n2n_terminal::host::command("Ubuntu_26", "~")
+    let check_policy = zoneterm::host::command("Ubuntu_26", "~")
         .unwrap()
         .args([
             "/bin/sh",
             "-c",
             r#"
-resume=$(printf 'n2n-terminal\n--restore-agent\npi\n%s/_projects\n--session\n%s' "$HOME" "$1")
+resume=$(printf 'zoneterm\n--restore-agent\npi\n%s/_projects\n--session\n%s' "$HOME" "$1")
 for shell in /proc/[0-9]*; do
     case $(cat "$shell/comm" 2>/dev/null) in sh|dash|bash) ;; *) continue ;; esac
     [ "$(tr '\0' '\n' < "$shell/cmdline" 2>/dev/null | tail -n 6)" = "$resume" ] || continue

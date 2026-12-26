@@ -2,11 +2,11 @@
 use super::Workspace;
 use crate::{Agent, cli};
 use gpui::{AppContext, Context};
-use n2n_terminal::host::windows;
+use zoneterm::host::windows;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CliState {
-    /// N2N starts no AI client on Windows itself.
+    /// ZoneTerm starts no AI client on Windows itself.
     Unsupported,
     Checking,
     Unavailable,
@@ -23,7 +23,7 @@ pub(super) struct Clients {
     pub(super) available: Option<bool>,
     pub(super) checking: bool,
     installs: [Option<CliState>; Agent::ALL.len()],
-    /// The clients that N2N wraps in the login shell of the host.
+    /// The clients that ZoneTerm wraps in the login shell of the host.
     pub(super) wrapped: Vec<Agent>,
 }
 

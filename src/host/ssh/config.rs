@@ -300,8 +300,8 @@ fn parse(alias: &str, text: &str, home: &Path) -> Result<Config, String> {
         .any(|key| value(key).is_some_and(|v| v != "none"))
     {
         return Err(tr!(
-            "这台主机要经过跳板机或代理命令连接，N2N 暂不支持",
-            "This host connects through a jump host or proxy command, which N2N does not support yet."
+            "这台主机要经过跳板机或代理命令连接，ZoneTerm 暂不支持",
+            "This host connects through a jump host or proxy command, which ZoneTerm does not support yet."
         )
         .into());
     }

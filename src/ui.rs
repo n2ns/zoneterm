@@ -93,7 +93,7 @@ fn svg_image(bytes: &[u8]) -> Arc<gpui::Image> {
 
 fn app_icon(size: f32) -> impl IntoElement {
     static ICON: LazyLock<Arc<gpui::Image>> =
-        LazyLock::new(|| svg_image(include_bytes!("../assets/n2n-terminal.svg")));
+        LazyLock::new(|| svg_image(include_bytes!("../assets/zoneterm.svg")));
     gpui::img(Arc::clone(&ICON)).size(px(size)).flex_none()
 }
 

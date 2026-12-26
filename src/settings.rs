@@ -147,7 +147,7 @@ impl Default for Settings {
     }
 }
 pub(crate) fn user_config_dir() -> Option<PathBuf> {
-    n2n_terminal::platform::paths::config_root().map(|root| root.join("N2N Terminal"))
+    zoneterm::platform::paths::config_root().map(|root| root.join(zoneterm::platform::CONFIG_DIR))
 }
 pub(crate) const SETTINGS: &str = "settings.json";
 pub(crate) const RECENT: &str = "recent.json";
@@ -259,8 +259,8 @@ impl Settings {
                 .unwrap_or(true)
     }
 
-    pub(crate) fn launch_policy(&self) -> n2n_terminal::ai::LaunchPolicy {
-        n2n_terminal::ai::LaunchPolicy {
+    pub(crate) fn launch_policy(&self) -> zoneterm::ai::LaunchPolicy {
+        zoneterm::ai::LaunchPolicy {
             auto_approve: Agent::ALL.map(|agent| self.auto_allow(agent)),
             #[cfg(windows)]
             append_windows_system_path: self.append_windows_system_path,
@@ -389,7 +389,7 @@ fn queued_directory_edits_merge_with_other_windows_by_intent() {
     DirectoryEdit::Forget.apply("Ubuntu", &mut dirs, "/other");
     assert!(dirs.is_empty());
     // Windows ignores case, so the folder keeps the name it has in the list.
-    use n2n_terminal::host::windows::NAME;
+    use zoneterm::host::windows::NAME;
     let mut dirs = vec!["/D:/x".into(), "/D:/_Dev/\u{c4}b".into()];
     DirectoryEdit::Visit.apply(NAME, &mut dirs, "/D:/_dev/\u{e4}B");
     assert_eq!(dirs, ["/D:/_Dev/\u{c4}b", "/D:/x"]);

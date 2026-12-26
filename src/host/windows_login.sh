@@ -1,6 +1,6 @@
     if [ -n "${WSL_INTEROP-}" ]; then
         if [ -z "$n2n_dir" ] || [ ! -x "$n2n_dir/event" ]; then
-            # Shells without N2N hooks can only inherit the launch environment.
+            # Shells without ZoneTerm hooks can only inherit the launch environment.
             n2n_windows_path() {
 @PATH_BODY@
             }

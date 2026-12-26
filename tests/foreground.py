@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     def launch(start, profile, *args):
         result = subprocess.run(
-            ["/bin/sh", "-c", script, "n2n-terminal", *args],
+            ["/bin/sh", "-c", script, "zoneterm", *args],
             cwd=start, env={"PROFILE_CWD": str(profile), "PATH": "/bin:/usr/bin"},
             capture_output=True, check=True, timeout=5,
         )

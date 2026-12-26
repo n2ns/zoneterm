@@ -1,4 +1,4 @@
-//! Commands that N2N needs from a shell's system tools and macOS lacks: a GNU `timeout` and a
+//! Commands that ZoneTerm needs from a shell's system tools and macOS lacks: a GNU `timeout` and a
 //! `find -printf` listing.
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;

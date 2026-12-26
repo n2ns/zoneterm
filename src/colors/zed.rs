@@ -1,4 +1,4 @@
-//! N2N terminal colors for the Zed-inspired workbench presets.
+//! ZoneTerm terminal colors for the Zed-inspired workbench presets.
 use super::Palette;
 
 pub static ZED_ONE_DARK: Palette = Palette {

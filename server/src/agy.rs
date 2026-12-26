@@ -1,4 +1,4 @@
-//! Session-only Antigravity settings that route its title and status commands through N2N.
+//! Session-only Antigravity settings that route its title and status commands through ZoneTerm.
 //! Existing commands are left to agy.
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -7,7 +7,7 @@ use std::io::Read;
 type Hooks = HashMap<String, (String, Map<String, Value>)>;
 
 /// Record the title and status line commands of a settings object. `None` refuses settings
-/// that N2N cannot safely extend.
+/// that ZoneTerm cannot safely extend.
 fn inspect(settings: &Value, hooks: &mut Hooks) -> Option<()> {
     let settings = settings.as_object()?;
     for (key, value) in settings {
@@ -102,7 +102,7 @@ pub fn settings(path: &str, inline: &[u8]) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Whether inline settings leave the tool permission to N2N's auto-approve policy.
+/// Whether inline settings leave the tool permission to ZoneTerm's auto-approve policy.
 pub fn auto(inline: &[u8]) -> bool {
     serde_json::from_slice::<Value>(inline).is_ok_and(|settings| {
         settings
@@ -132,7 +132,7 @@ mod tests {
             json!({"statusLine": {"type": "command", "stack_with_default": true,
                 "command": "\"$N2N_DIR/event\" agy state >/dev/null 2>&1"}})
         );
-        // An inline status line keeps its bytes. N2N adds its own as the title.
+        // An inline status line keeps its bytes. ZoneTerm adds its own as the title.
         let inline = br#"{"statusLine": {"command": "printf  'x'"}, "n": 1.50}"#;
         let out = settings(MISSING, inline).unwrap();
         assert!(

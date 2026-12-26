@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 const HOST: &str = "Ubuntu_26";
 #[cfg(not(windows))]
-const HOST: &str = n2n_terminal::host::LOCAL;
+const HOST: &str = zoneterm::host::LOCAL;
 static HOME: LazyLock<String> = LazyLock::new(|| {
     if cfg!(windows) {
-        n2n_terminal::host::start_directory(HOST, None).unwrap()
+        zoneterm::host::start_directory(HOST, None).unwrap()
     } else {
         std::env::var("HOME").unwrap()
     }
@@ -32,7 +32,7 @@ const VAR_TMP: &str = if cfg!(target_os = "macos") {
 } else {
     "/var/tmp"
 };
-/// How far the title bar tools move right where N2N draws no caption buttons: on macOS, and on
+/// How far the title bar tools move right where ZoneTerm draws no caption buttons: on macOS, and on
 /// Linux with the title bar of the window manager, which this window asks for.
 const CAPTION: f32 = if cfg!(windows) { 0. } else { 159. };
 /// The end of the default prompt: zsh on macOS, Bash elsewhere, also for root in a container.

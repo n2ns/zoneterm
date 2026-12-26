@@ -1,23 +1,23 @@
 # macOS
 
-N2N runs on macOS 11 or later with local shells and SSH hosts. Testing covers Apple silicon Macs with M1 Pro and M4 chips. This document lists what differs from Windows, the known limits and how to build and test on a Mac. [TODO.md](../TODO.md#macos) tracks the open work.
+ZoneTerm runs on macOS 11 or later with local shells and SSH hosts. Testing covers Apple silicon Macs with M1 Pro and M4 chips. This document lists what differs from Windows, the known limits and how to build and test on a Mac. [TODO.md](../TODO.md#macos) tracks the open work.
 
 ## What works
 
 - Local shells, SSH hosts, folder browsing, previews and dropped files.
 - Codex and Claude Code with status, session ID and restore. The other clients depend on the login shell, see [ai-clients.md](ai-clients.md#support-by-location).
 - The system menu bar, Cmd shortcuts, native full screen, the system language and fonts, and alerts in Notification Center.
-- An ad hoc signed `N2N Terminal.app`, built by `macos/bundle.sh`.
+- An ad hoc signed `ZoneTerm.app`, built by `macos/bundle.sh`.
 - The window test, on both systems.
 
 ## Differences from Windows
 
-- **Menus.** Windows draws its menus and caption buttons in the title bar. macOS puts the menus in the system menu bar and leaves room for the window buttons. Menu items show their shortcuts through key bindings in a context no element has, so the workspace key handler still receives every key. AppKit's own Enter Full Screen item is turned off, and so is its accent menu for held letter keys, which repeat in a terminal. Quit in the Dock menu and logging out end the application without running a menu command, so N2N adds `applicationShouldTerminate:` to GPUI's delegate and asks before it ends a working AI client.
-- **Notifications.** `UNUserNotificationCenter` needs an app bundle: an unbundled binary stops with `bundleProxyForCurrentProcess is nil` (tested), and GPUI posts nothing outside one. Notification Center accepts the ad hoc signed bundle from `target`, but rejects one under `/tmp` (tested). macOS silences banners and the first permission request while the screen is shared, as it is over VNC. Allow N2N Terminal in System Settings → Notifications to see the alerts in Notification Center there (tested).
+- **Menus.** Windows draws its menus and caption buttons in the title bar. macOS puts the menus in the system menu bar and leaves room for the window buttons. Menu items show their shortcuts through key bindings in a context no element has, so the workspace key handler still receives every key. AppKit's own Enter Full Screen item is turned off, and so is its accent menu for held letter keys, which repeat in a terminal. Quit in the Dock menu and logging out end the application without running a menu command, so ZoneTerm adds `applicationShouldTerminate:` to GPUI's delegate and asks before it ends a working AI client.
+- **Notifications.** `UNUserNotificationCenter` needs an app bundle: an unbundled binary stops with `bundleProxyForCurrentProcess is nil` (tested), and GPUI posts nothing outside one. Notification Center accepts the ad hoc signed bundle from `target`, but rejects one under `/tmp` (tested). macOS silences banners and the first permission request while the screen is shared, as it is over VNC. Allow ZoneTerm in System Settings → Notifications to see the alerts in Notification Center there (tested).
 - **Full screen.** The title bar and sidebar stay, because the system slides its menu bar over the top edge.
 - **Text.** GPUI draws text on macOS only with the `font-kit` feature of `gpui_platform`, which `Cargo.toml` enables.
-- **System tools.** macOS ships Bash 3.2. N2N uses Perl only to install AI clients (`src/cli/install.sh`), for the lock and through `shasum`, and no Python.
-- **Environment.** An app started from the Dock has no `TERM` and no `LANG`. Local shells get `TERM=xterm-256color` and `COLORTERM=truecolor` (tested). Without `LANG`, `LC_ALL` and `LC_CTYPE` in the environment of N2N, they also get `LANG=C.UTF-8`, or `en_US.UTF-8` on systems that lack it (`src/platform/macos/locale.rs`). `/etc/zprofile` sets the same value for zsh, but the system Bash would otherwise use US-ASCII and break non-ASCII input (tested).
+- **System tools.** macOS ships Bash 3.2. ZoneTerm uses Perl only to install AI clients (`src/cli/install.sh`), for the lock and through `shasum`, and no Python.
+- **Environment.** An app started from the Dock has no `TERM` and no `LANG`. Local shells get `TERM=xterm-256color` and `COLORTERM=truecolor` (tested). Without `LANG`, `LC_ALL` and `LC_CTYPE` in the environment of ZoneTerm, they also get `LANG=C.UTF-8`, or `en_US.UTF-8` on systems that lack it (`src/platform/macos/locale.rs`). `/etc/zprofile` sets the same value for zsh, but the system Bash would otherwise use US-ASCII and break non-ASCII input (tested).
 
 ## Known limits
 
@@ -39,11 +39,11 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
-sh .agents/skills/n2n-terminal-macos-test/scripts/window.sh
+sh .agents/skills/zoneterm-macos-test/scripts/window.sh
 sh macos/bundle.sh --debug
 ```
 
-Start the bundle with `open "target/debug/N2N Terminal.app"`. The first notification asks for permission. The window test needs an unlocked screen. The [macOS test skill](../.agents/skills/n2n-terminal-macos-test/SKILL.md) explains how to run one case and check the desktop session over SSH.
+Start the bundle with `open "target/debug/ZoneTerm.app"`. The first notification asks for permission. The window test needs an unlocked screen. The [macOS test skill](../.agents/skills/zoneterm-macos-test/SKILL.md) explains how to run one case and check the desktop session over SSH.
 
 ### How the tests differ from Windows
 

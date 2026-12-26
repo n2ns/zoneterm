@@ -1,9 +1,9 @@
-//! Frames between N2N and n2n-server over the server's standard input and output. The server
-//! and N2N both include this file.
+//! Frames between ZoneTerm and n2n-server over the server's standard input and output. The server
+//! and ZoneTerm both include this file.
 //!
 //! A frame is a little-endian u32 with the length of the rest, a u32 request ID, a one-byte
 //! operation or status, and the payload. Each response carries the ID of its request.
-//! The server first sends an empty `DATA` frame with ID 0, so N2N knows that it started.
+//! The server first sends an empty `DATA` frame with ID 0, so ZoneTerm knows that it started.
 use std::io::{self, Read, Write};
 
 /// Read one regular file. Payload: the u64 byte limit, then the path.
@@ -24,7 +24,7 @@ pub const NOT_FILE: u8 = 1;
 pub const TOO_LARGE: u8 = 2;
 pub const UNAVAILABLE: u8 = 3;
 
-// Above the largest file N2N reads, so a corrupt length cannot exhaust memory.
+// Above the largest file ZoneTerm reads, so a corrupt length cannot exhaust memory.
 const MAX_FRAME: usize = 64 << 20;
 
 pub fn write_frame(out: &mut impl Write, id: u32, kind: u8, payload: &[u8]) -> io::Result<()> {
@@ -57,7 +57,7 @@ pub fn read_frame(input: &mut impl Read) -> io::Result<Option<(u32, u8, Vec<u8>)
 }
 
 /// A resume check: `client` is the client's command, `store_env` the space-separated names
-/// of variables that move its store, and `launcher` the PID of the N2N launcher whose
+/// of variables that move its store, and `launcher` the PID of the ZoneTerm launcher whose
 /// foreground process must be the idle client, for hibernation.
 #[derive(Debug, PartialEq)]
 pub struct SessionCheck<'a> {

@@ -1,9 +1,9 @@
 //! n2n-server on each host: inside each WSL distribution, on this machine, or on an SSH server that
-//! runs x86-64 Linux or macOS. N2N embeds the binary for each kind of host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
+//! runs x86-64 Linux or macOS. ZoneTerm embeds the binary for each kind of host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
 //! while requests come. Launch shells run the installed copy for their helper commands, so
-//! they need no tools from the host and keep working when N2N itself is moved. In WSL the
+//! they need no tools from the host and keep working when ZoneTerm itself is moved. In WSL the
 //! server also reads the distribution's files with Linux calls.
-// N2N treats statuses it does not name, such as UNAVAILABLE, as unavailable, and only the
+// ZoneTerm treats statuses it does not name, such as UNAVAILABLE, as unavailable, and only the
 // server decodes requests.
 #[allow(dead_code)]
 #[path = "../../server/src/protocol.rs"]
@@ -105,9 +105,9 @@ exec "$server""#;
 const NOT_INSTALLED: i32 = 3;
 
 // Replace the binary atomically and remove the copies of other builds that no process runs:
-// a running server belongs to an N2N that still offers it to its shells. Another N2N may be
+// a running server belongs to a ZoneTerm that still offers it to its shells. Another ZoneTerm may be
 // about to start a copy that it has just installed. The temporary name is
-// per process, so two N2N windows installing at once cannot write the same file.
+// per process, so two ZoneTerm windows installing at once cannot write the same file.
 const INSTALL: &str = r#"
 set -e
 root="$HOME/.n2n-server"

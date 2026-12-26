@@ -1,7 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[macro_use]
-extern crate n2n_terminal;
+extern crate zoneterm;
 
 mod desktop;
 mod directory_overrides;
@@ -25,12 +25,12 @@ use gpui::Pixels;
 use gpui::{App, QuitMode, TitlebarOptions, WindowOptions, prelude::*};
 #[cfg(any(test, feature = "window-test"))]
 use gpui::{Bounds, WindowBounds};
-use n2n_terminal::{Agent, SessionId, Status, cli, colors, dirs, i18n, order, panes, session};
 use session::Session;
 use tabs::Tab;
+use zoneterm::{Agent, SessionId, Status, cli, colors, dirs, i18n, order, panes, session};
 
-const WINDOW_TITLE: &str = "N2N Terminal";
-const APP_ID: &str = "n2n-terminal";
+const WINDOW_TITLE: &str = "ZoneTerm";
+const APP_ID: &str = "zoneterm";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CloseTarget {

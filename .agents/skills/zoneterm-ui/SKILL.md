@@ -1,6 +1,6 @@
 ---
-name: n2n-terminal-ui
-description: Build or fix N2N Terminal GPUI interactions, sidebar and tab views, split previews, keyboard focus, IME, fonts, themes and localized settings. Use for visible or input-routing defects.
+name: zoneterm-ui
+description: Build or fix ZoneTerm GPUI interactions, sidebar and tab views, split previews, keyboard focus, IME, fonts, themes and localized settings. Use for visible or input-routing defects.
 ---
 
 # GPUI behavior
@@ -21,4 +21,4 @@ For IME problems, check UTF-16 selection offsets against UTF-8 byte boundaries i
 
 Trace live settings through `src/workspace/preferences.rs`. Separate terminal cell metrics from UI and sidebar typography. For stale labels, inspect the language and font keys in `src/ui/strip.rs` before forcing a repaint. Check menu widths with both languages and larger fonts. For divider visibility, compare idle and hover contrast against adjacent panes in both themes.
 
-Use the [window and input checks](../n2n-terminal-test/SKILL.md) for the affected interaction.
+Use the [window and input checks](../zoneterm-test/SKILL.md) for the affected interaction.

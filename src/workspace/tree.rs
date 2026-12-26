@@ -125,7 +125,7 @@ impl Workspace {
         };
         let host = self.host.name.clone();
         let dir = path.clone();
-        let (owner, query) = n2n_terminal::host::Query::cancellable();
+        let (owner, query) = zoneterm::host::Query::cancellable();
         let read = cx.background_spawn(async move { query.entries(&host, &dir) });
         tree.loads.insert(
             path.clone(),

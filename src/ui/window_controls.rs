@@ -4,7 +4,7 @@ use gpui::{WindowControlArea, svg};
 const BUTTON_WIDTH: f32 = 46.;
 pub(super) const WIDTH: f32 = 3. * BUTTON_WIDTH;
 
-/// Whether N2N draws the window buttons. macOS draws its own at the top left, and on Linux a
+/// Whether ZoneTerm draws the window buttons. macOS draws its own at the top left, and on Linux a
 /// window manager can keep its title bar.
 pub(super) fn shown(window: &Window) -> bool {
     if cfg!(target_os = "linux") {

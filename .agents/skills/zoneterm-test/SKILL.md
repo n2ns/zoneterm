@@ -1,22 +1,22 @@
 ---
-name: n2n-terminal-test
-description: Select and run N2N Terminal Rust tests, real Windows and WSL regression checks, live AI validation and release smoke tests. Use for test planning, reproducing reported behavior and verifying a requested build.
+name: zoneterm-test
+description: Select and run ZoneTerm Rust tests, real Windows and WSL regression checks, live AI validation and release smoke tests. Use for test planning, reproducing reported behavior and verifying a requested build.
 ---
 
-# Build and verify N2N Terminal
+# Build and verify ZoneTerm
 
-For macOS, follow [native Mac and window tests](../n2n-terminal-macos-test/SKILL.md).
+For macOS, follow [native Mac and window tests](../zoneterm-macos-test/SKILL.md).
 
 ## Use fixed temporary paths and clean up
 
 Use the same absolute launch path for each temporary test program every time, including retries, parallel work and later sessions. Windows Firewall can then reuse a path-based permission. Deleting a test executable after a run does not change where to rebuild it next time. Never rename, relocate or launch a second copy to work around a lock or a firewall prompt.
 
-- On Windows use `%TEMP%\n2n-terminal-test` from the original user environment. Keep these paths fixed. Launch the program at the listed path even if the build system generates a different filename elsewhere.
-  - Terminal app: `%TEMP%\n2n-terminal-test\n2n-terminal.exe`.
-  - Rust test binaries: `%TEMP%\n2n-terminal-test\<package>-<target-kind>-<target-name>.exe`. Use Cargo's no-run build and copy the artifact to the stable path before execution.
-  - Nexus test host: `%TEMP%\n2n-terminal-test\n2n-nexus-host.exe`. Build with `go build -tags testclock -o` and set `NEXUS_HOST_BIN` to this absolute path.
-  - Go tests: `%TEMP%\n2n-terminal-test\<package>.test.exe` (e.g. `agents.test.exe`). Use `go test -c -o` per package and run from its package directory.
-- For other helpers choose one stable program name per role in this root. Never use random, timestamped, PID, hash, build-mode or retry suffixes in launch paths. Use stable subdirectories for fixtures and profiles. In WSL use `${TMPDIR:-/tmp}/n2n-terminal-test-$UID`. The restart harness requires the fixed data directory below.
+- On Windows use `%TEMP%\zoneterm-test` from the original user environment. Keep these paths fixed. Launch the program at the listed path even if the build system generates a different filename elsewhere.
+  - Terminal app: `%TEMP%\zoneterm-test\zoneterm.exe`.
+  - Rust test binaries: `%TEMP%\zoneterm-test\<package>-<target-kind>-<target-name>.exe`. Use Cargo's no-run build and copy the artifact to the stable path before execution.
+  - Nexus test host: `%TEMP%\zoneterm-test\n2n-nexus-host.exe`. Build with `go build -tags testclock -o` and set `NEXUS_HOST_BIN` to this absolute path.
+  - Go tests: `%TEMP%\zoneterm-test\<package>.test.exe` (e.g. `agents.test.exe`). Use `go test -c -o` per package and run from its package directory.
+- For other helpers choose one stable program name per role in this root. Never use random, timestamped, PID, hash, build-mode or retry suffixes in launch paths. Use stable subdirectories for fixtures and profiles. In WSL use `${TMPDIR:-/tmp}/zoneterm-test-$UID`. The restart harness requires the fixed data directory below.
 - Serialize runs sharing a path. Check for active use, unexpected files, ownership and links before reuse. Stop if the path is unsafe. Prefer loopback. Leave firewall settings to the user.
 - In cleanup even after failure or cancellation, stop only processes started by this run and wait for exit. Verify resolved paths and ownership before removing only this run's temporary files, executables and directories. Preserve pre-existing build outputs and user data. Verify removal and report leftovers. For restart checks, clean up after the pair or an aborted run.
 
@@ -27,7 +27,7 @@ Keep the original Windows `APPDATA` in the parent shell. After closing the old c
 | Launch | Placement and isolation |
 | --- | --- |
 | Cargo window test, including all live and restart modes | Inherit the original `APPDATA`. The [window harness](../../../src/workspace/window_test.rs) isolates settings and layouts itself. [test_display](../../../src/placement.rs) reads the real placement and uses a fixed test size. An empty profile silently falls back to the primary screen and can still pass the harness assertion. |
-| Manual test of the Release executable | Use a fresh, isolated child profile. Before the first launch, seed its `N2N Terminal\window.json` with only the saved placement. For concurrent instances, seed the corresponding `window-2.json`, etc. Reuse the profile without reseeding during restart checks. Keep personal settings, terminal layouts and AI history out of the test profile. |
+| Manual test of the Release executable | Use a fresh, isolated child profile. Before the first launch, seed its `ZoneTerm\window.json` with only the saved placement. For concurrent instances, seed the corresponding `window-2.json`, etc. Reuse the profile without reseeding during restart checks. Keep personal settings, terminal layouts and AI history out of the test profile. |
 | Final launch for the user | Start the verified Release executable in the original environment with no test overrides. Let it restore the user's own placement and layout. |
 
 Verify the actual display of the launched process by its window handle, for example with `[System.Windows.Forms.Screen]::FromHandle($process.MainWindowHandle)` after loading System.Windows.Forms. Check again after resize or maximize. If a saved display is missing or mismatched, diagnose the profile and display mapping before repeating visible tests. Report any fallback explicitly.
@@ -41,11 +41,11 @@ After checking the fixed paths above, create the private test root once per run.
 ```powershell
 function Invoke-N2NRustTest {
     param(
-        [ValidateSet('n2n-terminal','n2n-server')][string]$Package = 'n2n-terminal',
+        [ValidateSet('zoneterm','n2n-server')][string]$Package = 'zoneterm',
         [ValidateSet('lib','bin')][string]$Kind = 'lib',
         [string[]]$TestArgs = @()
     )
-    $root = Join-Path $env:TEMP 'n2n-terminal-test'
+    $root = Join-Path $env:TEMP 'zoneterm-test'
     if (!(Test-Path -LiteralPath $root -PathType Container) -or (Get-Item -LiteralPath $root).LinkType) {
         throw 'Prepare and verify the private test root first'
     }
@@ -56,7 +56,7 @@ function Invoke-N2NRustTest {
     if ($LASTEXITCODE -or @($artifacts).Count -ne 1) { throw 'Expected one test executable' }
     $exe = Join-Path $root "$Package-$Kind-$($artifacts.target.name).exe"
     Copy-Item -LiteralPath $artifacts.executable -Destination $exe -ErrorAction Stop
-    if ($Package -eq 'n2n-terminal') {
+    if ($Package -eq 'zoneterm') {
         Copy-Item -LiteralPath 'vendor/conpty/conpty.dll','vendor/conpty/OpenConsole.exe' -Destination $root -ErrorAction Stop
     }
     & $exe @TestArgs | ForEach-Object { $_ }
@@ -83,7 +83,7 @@ Choose a target and pass the filter to the test executable. For example, use `In
 
 For server installation in WSL, check `cargo clippy --locked -p n2n-server --target x86_64-unknown-linux-musl -- -D warnings` and run `Invoke-N2NRustTest -TestArgs 'host::server','--ignored','--test-threads=1'`.
 
-Run `python3 tests/agy.py` and `python3 tests/claude.py` for wrapper changes from the checkout in WSL. For server library tests use `Invoke-N2NRustTest -Package n2n-server`. In WSL build with `cargo test --locked --no-run -p n2n-server --lib --message-format=json`, copy the reported test executable to `${TMPDIR:-/tmp}/n2n-terminal-test-$UID/n2n-server-lib-n2n_server` and run that copy. Report real CLI checks separately.
+Run `python3 tests/agy.py` and `python3 tests/claude.py` for wrapper changes from the checkout in WSL. For server library tests use `Invoke-N2NRustTest -Package n2n-server`. In WSL build with `cargo test --locked --no-run -p n2n-server --lib --message-format=json`, copy the reported test executable to `${TMPDIR:-/tmp}/zoneterm-test-$UID/n2n-server-lib-n2n_server` and run that copy. Report real CLI checks separately.
 
 For shared changes broaden to `cargo fmt --check`, `cargo check --locked`, unfiltered runs of the relevant fixed binaries and `cargo clippy --locked --all-targets -- -D warnings` as appropriate. For documentation alone, check paths, formatting and links.
 
@@ -112,7 +112,7 @@ For a four-pane restart, run the same window test in two separate processes. Set
 
 ## Verify the requested behavior in the running app
 
-Build with `cargo build --release --locked`. Copy `n2n-terminal.exe`, `conpty.dll` and `OpenConsole.exe` from `target/release` into the verified fixed test root and launch the copy for manual tests. For manual tests of the executable, pass the [prepared profile](#keep-windows-on-the-users-saved-monitor) as `APPDATA` only to the child through `ProcessStartInfo` with `UseShellExecute = false`. WSL clients still use their existing accounts and configuration.
+Build with `cargo build --release --locked`. Copy `zoneterm.exe`, `conpty.dll` and `OpenConsole.exe` from `target/release` into the verified fixed test root and launch the copy for manual tests. For manual tests of the executable, pass the [prepared profile](#keep-windows-on-the-users-saved-monitor) as `APPDATA` only to the child through `ProcessStartInfo` with `UseShellExecute = false`. WSL clients still use their existing accounts and configuration.
 
 For a specific directory, pass the distribution and Linux path as separate arguments. This skips layout restoration but still saves the layout on close. To test restoration, set up the layout and monitor placement in the isolated run, close normally, then relaunch the same distribution without a starting directory using the same temporary `APPDATA`.
 
@@ -134,4 +134,4 @@ Track the test's own shell and foreground process IDs before closing a tab and t
 
 ## Hand off the result
 
-Report what actually ran, including skipped live checks. For benchmarks, follow the [performance comparison](../n2n-terminal-perf/SKILL.md#make-the-comparison-reproducible). When the user asks to see the latest build, close test windows and launch `& '.\target\release\n2n-terminal.exe'` from the normal user environment. Confirm the visible window belongs to the verified build.
+Report what actually ran, including skipped live checks. For benchmarks, follow the [performance comparison](../zoneterm-perf/SKILL.md#make-the-comparison-reproducible). When the user asks to see the latest build, close test windows and launch `& '.\target\release\zoneterm.exe'` from the normal user environment. Confirm the visible window belongs to the verified build.

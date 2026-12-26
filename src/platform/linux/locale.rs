@@ -36,7 +36,7 @@ pub fn system_language() -> Language {
     language(variable)
 }
 
-/// The `LANG` for local shells when N2N itself has no locale, so that they do not treat input
+/// The `LANG` for local shells when ZoneTerm itself has no locale, so that they do not treat input
 /// as ASCII.
 pub fn shell_lang() -> Option<&'static str> {
     let set = |name| variable(name).is_some();

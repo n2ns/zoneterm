@@ -4,8 +4,8 @@ use crate::{
     SessionId, Status,
     session::{EndedAi, Launch, LaunchPolicy},
 };
-use n2n_terminal::{ai::recovery::check_session, host::Query};
 use std::sync::Arc;
+use zoneterm::{ai::recovery::check_session, host::Query};
 
 pub(crate) struct Restart {
     pub agent: Agent,
@@ -103,7 +103,7 @@ impl Tab {
         self.disconnected = true;
     }
 
-    /// A session that N2N was about to resume when the connection was lost.
+    /// A session that ZoneTerm was about to resume when the connection was lost.
     fn note_lost(&mut self, agent: Agent, thread: SessionId) {
         self.restart = Some(Box::new(Restart {
             agent,

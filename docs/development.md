@@ -1,10 +1,10 @@
 # Development
 
-This document covers building, packaging and testing N2N Terminal. For a Mac, also read [macos.md](macos.md#building-and-testing-on-the-mac), and for a Linux desktop [linux.md](linux.md#building). [architecture.md](architecture.md) explains the code.
+This document covers building, packaging and testing ZoneTerm. For a Mac, also read [macos.md](macos.md#building-and-testing-on-the-mac), and for a Linux desktop [linux.md](linux.md#building). [architecture.md](architecture.md) explains the code.
 
 ## Build on Windows
 
-Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1) with the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets (`rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin`), [Zig](https://ziglang.org/) on `PATH` (`winget install zig.zig`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux and for Macs with Apple silicon, with Zig for its bundled SQLite and Rust's own linker, and embeds both in `n2n-terminal.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `n2n-terminal.exe`. Keep them with the executable. See [the ConPTY notes](../vendor/conpty/N2N.md).
+Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1) with the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets (`rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin`), [Zig](https://ziglang.org/) on `PATH` (`winget install zig.zig`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux and for Macs with Apple silicon, with Zig for its bundled SQLite and Rust's own linker, and embeds both in `zoneterm.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `zoneterm.exe`. Keep them with the executable. See [the ConPTY notes](../vendor/conpty/N2N.md).
 
 ```powershell
 cargo build --release --locked
@@ -37,18 +37,18 @@ git config --system core.hooksPath .githooks
 
 With the build prerequisites above and Inno Setup 6 installed, run
 `& .\windows\build-installer.ps1` in PowerShell. The script prints the path to
-`target\installer\N2N-Terminal-<version>-x64-Setup.exe` under the default Cargo target directory.
+`target\installer\ZoneTerm-<version>-x64-Setup.exe` under the default Cargo target directory.
 Run the installer as the intended user. It installs the app and ConPTY helpers in
-`%LOCALAPPDATA%\Programs\N2N Terminal` by default, creates a Start menu shortcut,
+`%LOCALAPPDATA%\Programs\ZoneTerm` by default, creates a Start menu shortcut,
 and registers an uninstaller in Windows Settings. WSL and AI clients are installed separately.
 
 ### macOS bundle
 
-On a Mac, `sh macos/bundle.sh` builds `target/release/N2N Terminal.app`, and `--debug` builds the debug version. With a custom Cargo target directory, the bundle is created there. It needs macOS 11 or later. It is signed ad hoc and runs only on the Mac that built it.
+On a Mac, `sh macos/bundle.sh` builds `target/release/ZoneTerm.app`, and `--debug` builds the debug version. With a custom Cargo target directory, the bundle is created there. It needs macOS 11 or later. It is signed ad hoc and runs only on the Mac that built it.
 
 ## Tests
 
-`cargo test --locked` runs the tests that need no WSL, window or AI client. The others are ignored by default. The [test skill](../.agents/skills/n2n-terminal-test/SKILL.md) describes how to select them, where to run the binaries and how to clean up.
+`cargo test --locked` runs the tests that need no WSL, window or AI client. The others are ignored by default. The [test skill](../.agents/skills/zoneterm-test/SKILL.md) describes how to select them, where to run the binaries and how to clean up.
 
 **Do not run all ignored tests at once.** `cargo test --locked -- --ignored` also starts real Claude and Codex sessions that send prompts and use model quota. For terminal and window tests without them, use:
 
@@ -61,7 +61,7 @@ On Windows, the ignored tests need a WSL distribution named `Ubuntu_26`. The win
 ### Window test
 
 Run the ordinary window suite with `N2N_TEST_LIVE` unset. On Windows use
-`cargo test --release --locked --bin n2n-terminal wsl_window_switch_and_render -- --ignored --test-threads=1 --nocapture`.
+`cargo test --release --locked --bin zoneterm wsl_window_switch_and_render -- --ignored --test-threads=1 --nocapture`.
 On macOS use `cargo run --release --locked --features window-test` from the desktop session.
 Each case runs in a fresh process. The parent reports all failures after the last case.
 Set `N2N_WINDOW_CASE` to one of `launch`, `dialogs`, `navigation`, `settings`, `drag`, `alerts`, `projects`,
@@ -89,7 +89,7 @@ Set `N2N_TEST_LIVE` for the window test to use real AI clients. All modes except
 | `ime` | Windows only. Microsoft Pinyin in two WSL shells and four AI drafts, without submitting prompts |
 | `ime-stream` | Windows only. Pinyin drafts while all four clients stream output |
 
-The save and load modes run in two processes and need `N2N_TEST_RESTART_DIR`: a directory directly in the temporary directory whose name starts with `n2n-restart-`. It must not exist before the save run. The live modes use a separate N2N configuration directory and create real CLI conversations.
+The save and load modes run in two processes and need `N2N_TEST_RESTART_DIR`: a directory directly in the temporary directory whose name starts with `n2n-restart-`. It must not exist before the save run. The live modes use a separate ZoneTerm configuration directory and create real CLI conversations.
 
 For the `ime` modes, use a dedicated, unlocked desktop with Simplified Chinese Microsoft Pinyin active, and leave the mouse and keyboard idle. They move the pointer and send virtual keys to the foreground window, and expect the standard first candidates for the test words.
 
@@ -97,4 +97,4 @@ For the `ime` modes, use a dedicated, unlocked desktop with Simplified Chinese M
 
 Run `python3 tests/foreground.py` in WSL to check the working directory and argument handling of the launch script with an isolated shell.
 
-After changing the wrappers of agy or Claude, run `python3 tests/agy.py` and `python3 tests/claude.py` in WSL. They use the n2n-server that N2N installed in the distribution, or the one named in `N2N_TEST_HELPER`.
+After changing the wrappers of agy or Claude, run `python3 tests/agy.py` and `python3 tests/claude.py` in WSL. They use the n2n-server that ZoneTerm installed in the distribution, or the one named in `N2N_TEST_HELPER`.

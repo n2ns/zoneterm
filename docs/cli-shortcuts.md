@@ -1,4 +1,4 @@
-# AI CLI keyboard shortcuts in N2N Terminal
+# AI CLI keyboard shortcuts in ZoneTerm
 
 Checked on 2026-12-21 against the five [registered adapters](../src/ai/adapters/mod.rs). The primary target is a Linux CLI in a Windows WSL terminal. The inventory covers published defaults and implementation-specific bindings where available. It excludes personal remaps, plugins, GUI-only controls and general-purpose Vim commands. A shortcut can depend on the active view or the terminal keyboard protocol. No interactive session was required to build this reference.
 
@@ -21,11 +21,11 @@ A single binding in one context can block the same key in every other context. A
 | `Alt+Q` / `Alt+W` | [Pi on WSL](#pi) retrieves queued messages. [Claude Code](#claude-code) toggles the ultracode keyword via Meta+W | Alt usually sends Meta in a WSL terminal |
 | `Alt+1` / `Alt+2` | No standalone default found in the checked CLI tables | [Bash Readline](https://www.gnu.org/software/bash/manual/html_node/Numeric-Arguments.html) uses Meta+digits for numeric arguments. Confirmed with `bind -q digit-argument` in the local shell |
 
-### Existing N2N overlaps on Windows
+### Existing ZoneTerm overlaps on Windows
 
-N2N checks [configured actions](../src/shortcuts.rs) before [terminal key encoding](../src/keys.rs) in the [workspace handler](../src/workspace.rs). A bound key can be consumed even when the action has no target. Check **Settings → Shortcuts** to change or clear a binding. Some modified keys lose information in a traditional terminal even after a shortcut is cleared.
+ZoneTerm checks [configured actions](../src/shortcuts.rs) before [terminal key encoding](../src/keys.rs) in the [workspace handler](../src/workspace.rs). A bound key can be consumed even when the action has no target. Check **Settings → Shortcuts** to change or clear a binding. Some modified keys lose information in a traditional terminal even after a shortcut is cleared.
 
-| N2N shortcut | N2N action | Examples of CLI actions it can mask |
+| ZoneTerm shortcut | ZoneTerm action | Examples of CLI actions it can mask |
 |---|---|---|
 | `Ctrl+N` | New terminal | Next history entry or list item in Claude Code and Codex, named-session filter in Pi |
 | `Ctrl+F` | Find in terminal | Codex and OpenCode cursor right, Pi fullscreen search, Antigravity session grouping |
@@ -301,7 +301,7 @@ On macOS and non-WSL Linux the queue pair is `Alt+Enter` / `Alt+Up`, previous mo
 
 The [v2.6.4 TUI keymap](https://github.com/anomalyco/opencode/blob/v2.6.4/packages/tui/src/config/keybind.ts) defines 197 entries with defaults, counting the leader and each numbered slot separately. The tables group these by context. The [online guide](https://opencode.ai/docs/cli/keybinds/) can differ from this release. Check `keybinds` in `cli.json` for overrides. Plugins and tools running in a nested terminal may add shortcuts.
 
-**Conflict check.** `Alt+A` moves to the start of a visual line. The tagged map has no default for `F8`, `F9`, `Alt+S`, `Alt+Q`, `Alt+W`, `Alt+1` or `Alt+2`. N2N's default `Ctrl+Tab`, `Ctrl+F` and `Ctrl+1`–`Ctrl+9` overlap with OpenCode actions.
+**Conflict check.** `Alt+A` moves to the start of a visual line. The tagged map has no default for `F8`, `F9`, `Alt+S`, `Alt+Q`, `Alt+W`, `Alt+1` or `Alt+2`. ZoneTerm's default `Ctrl+Tab`, `Ctrl+F` and `Ctrl+1`–`Ctrl+9` overlap with OpenCode actions.
 
 `L` below means press and release `Ctrl+X` before the next key. Commas separate alternatives. Slashes pair shortcuts with actions in the same order. Key availability depends on the active pane, mode and terminal protocol.
 

@@ -1,7 +1,7 @@
 //! The root of a workspace: a folder and the host it is on, kept as one string. `/path` is
 //! on the window's own host, `ssh:<alias>:/path` is on an SSH host, and `windows:local:/C:/path`
 //! is on Windows itself.
-use n2n_terminal::host::{ssh, windows};
+use zoneterm::host::{ssh, windows};
 
 /// The root for the folder `path` on `host`.
 pub(crate) fn join(host: &str, path: &str) -> String {

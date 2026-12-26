@@ -22,7 +22,7 @@ impl Desktop {
 
 fn ssh_host_key_prompt(t: Desktop, cx: &mut gpui::AsyncApp) {
     use crate::workspace::ssh::Prompt;
-    use n2n_terminal::host::ssh::{Kind, Question};
+    use zoneterm::host::ssh::{Kind, Question};
     for (key, trusted) in [("enter", true), ("escape", false)] {
         let kind = Kind::HostKey {
             server: "host".into(),
@@ -120,7 +120,7 @@ fn ssh_host_key_prompt(t: Desktop, cx: &mut gpui::AsyncApp) {
 /// for each login on its own and offers to try again.
 pub(super) async fn ssh_hosts(t: Desktop, cx: &mut gpui::AsyncApp) {
     use crate::workspace::ssh::HostPicker;
-    use n2n_terminal::host::ssh::{Kind, Question, host_name};
+    use zoneterm::host::ssh::{Kind, Question, host_name};
     // Names below .invalid never resolve.
     let names = ["n2n-one.invalid", "n2n-two.invalid"];
     let failed = |app: &Workspace| {
@@ -372,7 +372,7 @@ pub(super) fn missing_own_host(t: Desktop, cx: &mut gpui::AsyncApp) {
 /// Two panes on a host whose connection is gone share one login, and a hidden terminal
 /// neither asks for one nor counts as waiting.
 pub(super) async fn lost_ssh_host(t: Desktop, cx: &mut gpui::AsyncApp) {
-    use n2n_terminal::host::ssh::{Kind, Question, host_name};
+    use zoneterm::host::ssh::{Kind, Question, host_name};
     let alias = "n2n-lost.invalid";
     let root = crate::root::join(&host_name(alias), "/srv");
     let hidden_root = crate::root::join(&host_name(alias), "/hidden");

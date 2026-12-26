@@ -1,6 +1,6 @@
 ---
-name: n2n-terminal-dev
-description: Implement N2N Terminal engine and architecture changes involving WSL startup, ConPTY I/O, scrollback, shutdown or saved workspace state. Use for cross-module ownership decisions and terminal lifecycle bugs.
+name: zoneterm-dev
+description: Implement ZoneTerm engine and architecture changes involving WSL startup, ConPTY I/O, scrollback, shutdown or saved workspace state. Use for cross-module ownership decisions and terminal lifecycle bugs.
 ---
 
 # Terminal engine and workspace state
@@ -21,4 +21,4 @@ Check whether bytes reached the grid before changing redraw code. Distinguish or
 
 Follow `Snapshot::prepare` in `src/workspace/restore.rs`. Validate the whole layout before launching shells and remap references consistently when IDs change. If a launch fails, keep the tabs that opened and avoid installing a partial pane mapping. Window bounds and monitor selection belong to `src/placement.rs`.
 
-Select the affected [regression checks](../n2n-terminal-test/SKILL.md) for startup, resize, exit or restore.
+Select the affected [regression checks](../zoneterm-test/SKILL.md) for startup, resize, exit or restore.

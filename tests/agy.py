@@ -14,7 +14,7 @@ adapter = ai / "adapters/agy"
 
 
 def helper():
-    """n2n-server: N2N_TEST_HELPER, or the copy N2N installed in this distribution."""
+    """n2n-server: N2N_TEST_HELPER, or the copy ZoneTerm installed in this distribution."""
     path = os.environ.get("N2N_TEST_HELPER") or next(Path.home().glob(".n2n-server/*/n2n-server"))
     return f'"{path}"'
 

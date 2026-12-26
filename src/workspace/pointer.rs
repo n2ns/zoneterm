@@ -36,7 +36,7 @@ fn live_cell(p: Point<usize>, offset: usize) -> Option<Point<usize>> {
     Some(Point::new(p.line.checked_sub(offset)?, p.column))
 }
 
-/// N2N copies selections unless a program reports the mouse.
+/// ZoneTerm copies selections unless a program reports the mouse.
 /// An exited program leaves its mouse mode behind.
 fn n2n_owns_mouse(exited: bool, mode: TermMode) -> bool {
     exited || !mode.intersects(TermMode::MOUSE_MODE)

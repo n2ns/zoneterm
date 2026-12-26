@@ -25,7 +25,7 @@ printf '\000n2n-probe-done\000'
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Probe {
     pub agents: Vec<Agent>,
-    /// The clients that N2N wraps in this login shell. Only a wrapper adds automatic approval.
+    /// The clients that ZoneTerm wraps in this login shell. Only a wrapper adds automatic approval.
     pub wrapped: Vec<Agent>,
 }
 

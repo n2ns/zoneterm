@@ -6,7 +6,7 @@ if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ -z "$1" ]; }; then
     exit 2
 fi
 if [ "$(uname -s)" != Darwin ] || [ ! -f src/workspace/window_test/cases.rs ]; then
-    echo "Run from the N2N Terminal checkout on macOS." >&2
+    echo "Run from the ZoneTerm checkout on macOS." >&2
     exit 2
 fi
 # macOS sh supports pipefail. A harness failure must survive the output filter.
@@ -19,10 +19,10 @@ if [ "$(stat -f %u /dev/console)" != "$uid" ]; then
 fi
 
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
-cargo build --locked --features window-test --bin n2n-terminal
+cargo build --locked --features window-test --bin zoneterm
 target=$(cargo metadata --locked --no-deps --format-version 1 |
     sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
-[ -n "$target" ] && [ -x "$target/debug/n2n-terminal" ] || exit 1
+[ -n "$target" ] && [ -x "$target/debug/zoneterm" ] || exit 1
 
 # Run the harness on the main thread of the logged-in Aqua session.
 run_on_desktop() {
@@ -41,7 +41,7 @@ run_on_desktop /bin/sh -c '
     unset N2N_TEST_LIVE N2N_TEST_RESTART_DIR N2N_WINDOW_CASE
     if [ -n "$4" ]; then export N2N_WINDOW_CASE="$4"; fi
     exec /usr/bin/caffeinate -di "$3"
-' window-test "$PWD" "$PATH" "$target/debug/n2n-terminal" "${1:-}" 2>&1 |
+' window-test "$PWD" "$PATH" "$target/debug/zoneterm" "${1:-}" 2>&1 |
     awk -v single="$#" '
         /^Window case: [a-z-]+$/ { started++; print; fflush() }
         /^Window case [a-z-]+: .*\(completed=(true|false)\)$/ {

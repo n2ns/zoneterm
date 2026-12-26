@@ -17,19 +17,19 @@ try {
     $json = & cargo.exe metadata --locked --no-deps --format-version 1
     if ($LASTEXITCODE -ne 0) { throw 'Cargo metadata failed.' }
     $metadata = $json | ConvertFrom-Json
-    $version = ($metadata.packages | Where-Object name -eq 'n2n-terminal').version
-    if (!$version) { throw 'Cargo did not report the n2n-terminal version.' }
+    $version = ($metadata.packages | Where-Object name -eq 'zoneterm').version
+    if (!$version) { throw 'Cargo did not report the zoneterm version.' }
     $output = Join-Path $metadata.target_directory 'installer'
 
     # The program names source files in panic messages. Leave the user name and local folders out.
     $env:CARGO_ENCODED_RUSTFLAGS = @(
         "--remap-path-prefix=$env:USERPROFILE=~"
-        "--remap-path-prefix=$($metadata.workspace_root)=n2n-terminal"
+        "--remap-path-prefix=$($metadata.workspace_root)=zoneterm"
     ) -join [char]0x1f
-    $exe = & cargo.exe build --release --locked --bin n2n-terminal --message-format=json-render-diagnostics |
+    $exe = & cargo.exe build --release --locked --bin zoneterm --message-format=json-render-diagnostics |
         ForEach-Object {
             $artifact = $_ | ConvertFrom-Json
-            if ($artifact.reason -eq 'compiler-artifact' -and $artifact.target.name -eq 'n2n-terminal') {
+            if ($artifact.reason -eq 'compiler-artifact' -and $artifact.target.name -eq 'zoneterm') {
                 $artifact.executable
             }
         }
@@ -49,7 +49,7 @@ try {
     [void][System.IO.Directory]::CreateDirectory($output)
     & $compiler "/DAppVersion=$version" "/DBinDir=$bin" "/O$output" "$PSScriptRoot\setup.iss"
     if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
-    $installer = Get-Item -LiteralPath (Join-Path $output "N2N-Terminal-$version-x64-Setup.exe")
+    $installer = Get-Item -LiteralPath (Join-Path $output "ZoneTerm-$version-x64-Setup.exe")
     if (!$installer.Length) { throw 'The installer is empty.' }
     $installer.FullName
 } finally {

@@ -1,13 +1,13 @@
 ---
-name: n2n-terminal-perf
-description: Profile and optimize N2N Terminal CPU, private memory, rendering work, grid lock contention and input or switching latency. Use for performance regressions, high-output workloads and comparisons between builds.
+name: zoneterm-perf
+description: Profile and optimize ZoneTerm CPU, private memory, rendering work, grid lock contention and input or switching latency. Use for performance regressions, high-output workloads and comparisons between builds.
 ---
 
 # Performance investigation
 
 ## Make the comparison reproducible
 
-Use [the build and test workflow](../n2n-terminal-test/SKILL.md) for setup. Compare release builds one at a time on the same monitor, with matching DPI, window size, fonts, pane count, history depth and output rate. Record the build, warm-up and sampling interval. Separate idle switching, sustained output and the first activation of a cold tab.
+Use [the build and test workflow](../zoneterm-test/SKILL.md) for setup. Compare release builds one at a time on the same monitor, with matching DPI, window size, fonts, pane count, history depth and output rate. Record the build, warm-up and sampling interval. Separate idle switching, sustained output and the first activation of a cold tab.
 
 - For CPU, divide process CPU time by elapsed time and state whether the result is normalized across logical processors. Keep Windows client and WSL workloads separate.
 - For memory, compare private bytes and working set separately at the same lifecycle points. Include the post-idle reading when investigating retained memory.

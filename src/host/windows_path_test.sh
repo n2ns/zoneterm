@@ -4,7 +4,7 @@ home=$(mktemp -d /tmp/n2n-path.XXXXXXXXXX)
 trap 'rm -rf -- "$home"' EXIT
 export HOME="$home" SHELL=/bin/bash HISTFILE=/dev/null WSL_INTEROP=enabled
 unset ZDOTDIR N2N_PTY_TOKEN PROMPT_COMMAND ENV POSIXLY_CORRECT POSIX_PEDANTIC
-bridge=${N2N_BRIDGE:?missing N2N bridge}
+bridge=${N2N_BRIDGE:?missing ZoneTerm bridge}
 eval "$bridge"
 n2n_dir="$home/integration"
 mkdir "$n2n_dir"
@@ -36,7 +36,7 @@ printf '%s\n' '[[ ! -o posix && $profile_loaded == 1 ]] || exit 1' "$check" 'exi
     '
 unset bridge
 
-# An interactive login must retain existing prompt hooks and run N2N only once.
+# An interactive login must retain existing prompt hooks and run ZoneTerm only once.
 printf '%s\n' "$check" '[ -z "${PROMPT_COMMAND-}${ENV+x}" ] || exit 1' 'exit 0' | (login_shell -il)
 export PROMPT_COMMAND='((++prompts))'
 printf '%s\n' "$check" 'PATH=/usr/bin' '[ "$PATH" = /usr/bin ] && [ "$prompts" = 3 ] || exit 1' 'exit 0' |

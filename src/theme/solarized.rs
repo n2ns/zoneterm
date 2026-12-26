@@ -1,5 +1,5 @@
 //! Solarized workbench colors from VS Code's theme-solarized-dark and
-//! theme-solarized-light, with stronger text and pane dividers for N2N.
+//! theme-solarized-light, with stronger text and pane dividers for ZoneTerm.
 
 use super::Workbench;
 

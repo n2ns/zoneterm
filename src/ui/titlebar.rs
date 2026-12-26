@@ -47,7 +47,7 @@ const SEARCH_GAP: f32 = 4.;
 const SEPARATOR: f32 = 21.;
 pub(super) const COMPACT: f32 = 816.;
 
-/// The width of the caption buttons and their separator, where N2N draws them.
+/// The width of the caption buttons and their separator, where ZoneTerm draws them.
 pub(super) fn tools(window: &Window) -> f32 {
     if window_controls::shown(window) {
         window_controls::WIDTH + SEPARATOR
@@ -530,7 +530,7 @@ impl Workspace {
                 .child(div().h(px(1.)).my(px(4.)).bg(ink.rgb(BORDER)))
                 .child(
                     line(
-                        tr!("关于 N2N Terminal", "About N2N Terminal"),
+                        tr!("关于 ZoneTerm", "About ZoneTerm"),
                         concat!("v", env!("CARGO_PKG_VERSION")),
                     )
                     .id("about")

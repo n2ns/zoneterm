@@ -1,4 +1,4 @@
-//! Shared by the n2n-server binary, which N2N installs inside each WSL distribution and on
+//! Shared by the n2n-server binary, which ZoneTerm installs inside each WSL distribution and on
 //! the Mac, and by its tests.
 #[cfg(unix)]
 pub mod agy;

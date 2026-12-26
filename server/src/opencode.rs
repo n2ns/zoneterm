@@ -1,8 +1,8 @@
-//! The CLI config overlay for OpenCode launches inside N2N.
+//! The CLI config overlay for OpenCode launches inside ZoneTerm.
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-/// OpenCode's CLI config overlay with N2N's plugin added. Overlays replace arrays, so carry
+/// OpenCode's CLI config overlay with ZoneTerm's plugin added. Overlays replace arrays, so carry
 /// forward any user plugin entries from `cli.json`. `env` reads the launch environment.
 pub fn config(env: impl Fn(&str) -> Option<String>) -> Option<String> {
     let overlay = env("OPENCODE_CLI_CONFIG_CONTENT").filter(|c| !c.is_empty());
@@ -77,7 +77,7 @@ mod tests {
             run(&overlay),
             Some(json!({"plugins": ["mine", "/tmp/n2n-ai.x/opencode"], "x": 1}))
         );
-        // Invalid configs and a missing N2N directory leave the launch without an overlay.
+        // Invalid configs and a missing ZoneTerm directory leave the launch without an overlay.
         assert_eq!(run(&[base[0]]), None);
         assert_eq!(
             run(&[base[0], base[1], ("OPENCODE_CLI_CONFIG_CONTENT", "[")]),

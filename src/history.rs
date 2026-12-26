@@ -25,7 +25,7 @@ pub(crate) struct Conversation<Id = SessionId> {
     pub root: Option<String>,
     pub directory: String,
     pub title: String,
-    /// Whether N2N started the client with automatic approval. Older entries do not say, so
+    /// Whether ZoneTerm started the client with automatic approval. Older entries do not say, so
     /// they resume without it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_approve: bool,
@@ -378,7 +378,7 @@ mod tests {
         let mut tab = Tab::new(1, 1, "/work".into(), Session::dormant(), Default::default());
         tab.agent = Some(agent);
         tab.thread = Some(codex_id(1));
-        // Nothing confirms that N2N started this client.
+        // Nothing confirms that ZoneTerm started this client.
         assert!(!history.conversation(&tab).unwrap().auto_approve);
         // The state between two clients does not change what is known.
         history.entries = vec![Conversation {

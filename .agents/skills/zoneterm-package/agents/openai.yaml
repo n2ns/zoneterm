@@ -1,3 +1,3 @@
 interface:
-  display_name: "N2N Terminal Packaging"
+  display_name: "ZoneTerm Packaging"
   short_description: "Build Windows installers and macOS app bundles"

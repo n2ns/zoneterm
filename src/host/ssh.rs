@@ -1,5 +1,5 @@
 //! SSH hosts. A host named `ssh:<alias>` is a `Host` entry of the user's OpenSSH configuration.
-//! N2N connects to it itself, and every terminal is one channel of a shared connection.
+//! ZoneTerm connects to it itself, and every terminal is one channel of a shared connection.
 use alacritty_terminal::event::WindowSize;
 use russh::{ChannelMsg, Pty, client};
 use std::collections::HashMap;
@@ -285,7 +285,7 @@ fn enter(directory: &str) -> String {
 }
 
 /// Receives the script of a terminal through the terminal itself. A server can refuse a long
-/// command, and every user of the server can read one in the process list. `READY` tells N2N
+/// command, and every user of the server can read one in the process list. `READY` tells ZoneTerm
 /// that the terminal no longer repeats what it is sent. Ctrl+C typed meanwhile must not end
 /// the script.
 const RECEIVE: &str = r#"stty -echo -isig
@@ -427,7 +427,7 @@ impl Reader {
 fn terminal(directory: &str, script: &str, agent: Option<crate::Agent>) -> (String, Vec<u8>) {
     let mut command = sh(RECEIVE);
     let cd = if let Some(agent) = agent {
-        command.push_str(" n2n-terminal --agent ");
+        command.push_str(" zoneterm --agent ");
         command.push_str(agent.command());
         if directory == "~" {
             "cd || exit 1".to_owned()

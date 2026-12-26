@@ -1,9 +1,9 @@
 ---
-name: n2n-terminal-macos-test
-description: Test N2N Terminal on a local or remote Mac, including Mac mini M4. Run native Rust tests, exercise GPUI in the logged-in desktop session and diagnose missing window results over SSH.
+name: zoneterm-macos-test
+description: Test ZoneTerm on a local or remote Mac, including Mac mini M4. Run native Rust tests, exercise GPUI in the logged-in desktop session and diagnose missing window results over SSH.
 ---
 
-# Test N2N Terminal on macOS
+# Test ZoneTerm on macOS
 
 ## Select the source and checks
 
@@ -17,9 +17,9 @@ Run the relevant checks from that root on the Mac. These commands leave live AI 
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked -p n2n-terminal -- --test-threads=1
+cargo test --locked -p zoneterm -- --test-threads=1
 cargo test --locked -p n2n-server -- --test-threads=1
-cargo test --locked -p n2n-terminal --lib -- --ignored --test-threads=1 --skip claude_test --skip codex_test
+cargo test --locked -p zoneterm --lib -- --ignored --test-threads=1 --skip claude_test --skip codex_test
 ```
 
 For workspace-wide checks use `cargo test --locked --workspace --no-fail-fast -- --test-threads=1`. Report this result separately. Cargo can unify dependency features across packages. If a server test fails only here, compare `cargo tree --locked --workspace -e features -i serde_json` with `cargo tree --locked -p n2n-server -e features -i serde_json` for JSON ordering issues. [build.rs](../../../build.rs) builds the embedded helper separately.
@@ -29,8 +29,8 @@ For workspace-wide checks use `cargo test --locked --workspace --no-fail-fast --
 Run one [case](../../../src/workspace/window_test/cases.rs) by name or omit the name for the suite. Run them serially. On a smaller display, `projects` exercises the adaptive viewport.
 
 ```sh
-sh .agents/skills/n2n-terminal-macos-test/scripts/window.sh projects
-sh .agents/skills/n2n-terminal-macos-test/scripts/window.sh
+sh .agents/skills/zoneterm-macos-test/scripts/window.sh projects
+sh .agents/skills/zoneterm-macos-test/scripts/window.sh
 ```
 
 The script builds the debug `window-test` binary and runs it on the main thread in Aqua. From SSH it uses noninteractive `sudo` and `launchctl asuser` to enter the console user's session. It clears live and restart selectors, keeps the display awake for the run and checks both exit status and completion markers. A single case prints `N2N_WINDOW_CASE_COMPLETE`. The suite prints `(completed=true)` for each case. The ordinary tests use a private text clipboard and simulated notification clicks. [Live tests](../../../docs/development.md#live-ai-tests) require separate scope.

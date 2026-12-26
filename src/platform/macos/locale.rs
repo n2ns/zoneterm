@@ -55,7 +55,7 @@ pub fn system_language() -> Language {
     language(&tag.to_string_lossy())
 }
 
-/// The `LANG` for local shells when N2N itself has no locale, as when it starts from the Dock.
+/// The `LANG` for local shells when ZoneTerm itself has no locale, as when it starts from the Dock.
 /// The system Bash then treats input as US-ASCII. This is the value that `/etc/zprofile` sets
 /// for zsh, or one that older systems have.
 pub fn shell_lang() -> Option<&'static str> {

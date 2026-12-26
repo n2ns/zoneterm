@@ -194,7 +194,7 @@ mod tests {
         ui::{Menu, Preferences, Search, preferences::shortcuts::Editor},
         workspace::{ContextMenu, find::Find, ssh::Prompt},
     };
-    use n2n_terminal::host::ssh::{Kind, Question};
+    use zoneterm::host::ssh::{Kind, Question};
 
     #[test]
     fn login_precedes_loading_and_modals_but_allows_fullscreen() {

@@ -4,42 +4,42 @@ This guide covers the window, terminals, files and settings. See [ssh.md](ssh.md
 
 Keys are the Windows and Linux defaults. On macOS, use Cmd wherever this guide says Ctrl, except for Ctrl+Tab and Ctrl+U. The [shortcut table](#keyboard-shortcuts) lists the other differences.
 
-## Start N2N
+## Start ZoneTerm
 
-Without arguments, N2N restores the saved layout. If there is none, it opens the directory you last used, or your home directory if that directory no longer exists. On Windows it starts in the default WSL distribution, or in Windows itself if there is no WSL. On macOS and Linux it starts in the local shell.
+Without arguments, ZoneTerm restores the saved layout. If there is none, it opens the directory you last used, or your home directory if that directory no longer exists. On Windows it starts in the default WSL distribution, or in Windows itself if there is no WSL. On macOS and Linux it starts in the local shell.
 
 To choose a different location, pass its name followed by the starting directory:
 
 ```powershell
 # A WSL distribution
-& '.\target\release\n2n-terminal.exe' 'Ubuntu_26' '/home/user/_projects'
-# A Windows folder. Without one, N2N asks for it.
-& '.\target\release\n2n-terminal.exe' 'windows:local' 'D:\projects'
-# An SSH host. Without a folder, N2N connects and asks for one.
-& '.\target\release\n2n-terminal.exe' 'ssh:my-server' '/srv/app'
+& '.\target\release\zoneterm.exe' 'Ubuntu_26' '/home/user/_projects'
+# A Windows folder. Without one, ZoneTerm asks for it.
+& '.\target\release\zoneterm.exe' 'windows:local' 'D:\projects'
+# An SSH host. Without a folder, ZoneTerm connects and asks for one.
+& '.\target\release\zoneterm.exe' 'ssh:my-server' '/srv/app'
 ```
 
 ## Locations
 
-This PC (Windows), WSL, the Mac or Linux computer itself and each SSH host are locations. They have the same names and icons everywhere in the window. Of the WSL distributions, a window shows the one it started with. Start N2N with the name of another distribution to use that one.
+This PC (Windows), WSL, the Mac or Linux computer itself and each SSH host are locations. They have the same names and icons everywhere in the window. Of the WSL distributions, a window shows the one it started with. Start ZoneTerm with the name of another distribution to use that one.
 
 - **Start page.** Without an open terminal, the window shows a card for each location. Click **New Terminal** to start in the last directory used at that location. Right-click it to choose a terminal type once. Click **Open Folder** to choose a different directory. An SSH host you are not connected to shows **Connect** instead. Beside the cards, or below them in a narrow window, are up to eight recent directories of all locations, pinned ones first. Click one to open a terminal in it. Point at a directory and click its **×** to remove it from the list. The **×** on the card of an SSH host removes the host with its directories from the page. Your SSH configuration and `known_hosts` stay as they are, and **Connect to SSH Host** brings the host back.
 - **Sidebar.** Workspaces are grouped by location once you use more than one. A dot beside an SSH host shows whether it is connected.
 - **+ menu.** The upper part starts a terminal in the workspace. The lower part starts one in another location, in a directory that you choose first, or connects to an SSH host.
 
-The start page lists SSH hosts that you have used before and that are still in your SSH configuration. N2N logs in to a host only when you open it.
+The start page lists SSH hosts that you have used before and that are still in your SSH configuration. ZoneTerm logs in to a host only when you open it.
 
 ### Windows terminals
 
-A terminal on this PC runs PowerShell, in version 7 if `pwsh.exe` is on `PATH`, or the Command Prompt. Folder settings for the terminal type and theme ignore differences in capitalization on this PC. The **+** menu offers both. With **Always ask** in **Settings → General → New Terminal**, N2N asks which one to start. The **Shell** default starts PowerShell. N2N follows `cd` in both shells, and the directory picker, **Explorer** and file preview work with Windows folders. Saved layouts start the same shells again. AI clients started in a Windows terminal run as ordinary programs: N2N does not show their status or restore their sessions yet (see [ai-clients.md](ai-clients.md#support-by-location)). Closing the terminal ends the programs in it. Programs it opened in a window of their own, such as an editor, keep running.
+A terminal on this PC runs PowerShell, in version 7 if `pwsh.exe` is on `PATH`, or the Command Prompt. Folder settings for the terminal type and theme ignore differences in capitalization on this PC. The **+** menu offers both. With **Always ask** in **Settings → General → New Terminal**, ZoneTerm asks which one to start. The **Shell** default starts PowerShell. ZoneTerm follows `cd` in both shells, and the directory picker, **Explorer** and file preview work with Windows folders. Saved layouts start the same shells again. AI clients started in a Windows terminal run as ordinary programs: ZoneTerm does not show their status or restore their sessions yet (see [ai-clients.md](ai-clients.md#support-by-location)). Closing the terminal ends the programs in it. Programs it opened in a window of their own, such as an editor, keep running.
 
 ### Windows commands in WSL
 
-**Settings → General → Windows system command integration** is on by default. With WSL interop enabled, N2N appends missing directories to `PATH` in this order: `/mnt/c/Windows`, `/mnt/c/Windows/System32` and `/mnt/c/Windows/System32/WindowsPowerShell/v1.0`. Paths that resolve to the same directory count as present.
+**Settings → General → Windows system command integration** is on by default. With WSL interop enabled, ZoneTerm appends missing directories to `PATH` in this order: `/mnt/c/Windows`, `/mnt/c/Windows/System32` and `/mnt/c/Windows/System32/WindowsPowerShell/v1.0`. Paths that resolve to the same directory count as present.
 
-N2N checks once after Bash or zsh loads its startup files, before the first prompt or a direct AI launch or restore. Bash in POSIX mode keeps its own `ENV` file. Interactive zsh uses `sched` so global and user startup files see the user's `ZDOTDIR`. Shells without integration hooks and minimal zsh builds without `sched` get the extra directories before startup files run, so those files can override the change.
+ZoneTerm checks once after Bash or zsh loads its startup files, before the first prompt or a direct AI launch or restore. Bash in POSIX mode keeps its own `ENV` file. Interactive zsh uses `sched` so global and user startup files see the user's `ZDOTDIR`. Shells without integration hooks and minimal zsh builds without `sched` get the extra directories before startup files run, so those files can override the change.
 
-N2N leaves prompt commands and hooks untouched. Changing `PATH` at the prompt keeps your changes. N2N's AI wrappers also check their own local `PATH` when invoked. Existing terminals, WSL settings and shell startup files stay unchanged.
+ZoneTerm leaves prompt commands and hooks untouched. Changing `PATH` at the prompt keeps your changes. ZoneTerm's AI wrappers also check their own local `PATH` when invoked. Existing terminals, WSL settings and shell startup files stay unchanged.
 
 ## Open a directory
 
@@ -48,8 +48,8 @@ Click **+** in the **Workspace** header or choose **File → Open Folder** to br
 - The left pane lists the 12 most recently opened directories in this location. Click one to navigate to it.
 - Click a directory once to enter it. Press **Backspace** to go up one level. Use the up and down arrows to select a directory and the right arrow to enter it.
 - Names use case-insensitive natural sorting, so `project2` precedes `Project10`. Dot directories are hidden by default. The eye button and **Settings → General → Show hidden files and folders** share the same preference. Folders that Git ignores are hidden too, until you turn on **Show files and folders ignored by Git**. Inside an ignored folder everything is listed.
-- Drag the lower-right corner to resize the picker. The list of SSH hosts and the AI handoff share its size and can be resized the same way. N2N remembers the size across restarts and temporarily fits it to smaller windows.
-- Press **Enter** to open the selected directory, or the current directory if nothing is selected. N2N switches to the existing workspace for that path or opens a new one with the default terminal type below. Other workspaces keep running.
+- Drag the lower-right corner to resize the picker. The list of SSH hosts and the AI handoff share its size and can be resized the same way. ZoneTerm remembers the size across restarts and temporarily fits it to smaller windows.
+- Press **Enter** to open the selected directory, or the current directory if nothing is selected. ZoneTerm switches to the existing workspace for that path or opens a new one with the default terminal type below. Other workspaces keep running.
 - Press **Esc** to cancel without creating a terminal.
 
 The search box shows the workspace name and, when space permits, the configured search shortcut. Click the box to search terminals and directories. The path in the status bar follows `cd`. Click the copy button next to it to copy the full path, even when the beginning is hidden. The arrows before it cycle through workspaces in sidebar order, restoring each workspace's selected terminal and pane layout.
@@ -58,7 +58,7 @@ The search covers open terminals and the pinned and recent directories, not the 
 
 ## New terminals
 
-In **Settings → General → New Terminal**, choose **Always ask**, **Shell**, or a detected AI client. Each workspace can follow the global choice or override it. The choice applies to new workspaces, new panes, directories chosen in search or the recent folders, terminal **+** buttons, **File → New Terminal** and Ctrl+N. Right-click a terminal **+** to choose once. If the preferred CLI is unavailable, N2N shows the **New terminal** menu and keeps your preference. A Windows terminal starts PowerShell instead. The Workspace header **+** still opens the directory picker.
+In **Settings → General → New Terminal**, choose **Always ask**, **Shell**, or a detected AI client. Each workspace can follow the global choice or override it. The choice applies to new workspaces, new panes, directories chosen in search or the recent folders, terminal **+** buttons, **File → New Terminal** and Ctrl+N. Right-click a terminal **+** to choose once. If the preferred CLI is unavailable, ZoneTerm shows the **New terminal** menu and keeps your preference. A Windows terminal starts PowerShell instead. The Workspace header **+** still opens the directory picker.
 
 Click **+** beside a workspace directory to start the default terminal type there. With **Always ask**, or after a right-click, a menu offers a shell and the installed AI clients: Codex, Claude Code, Pi, Antigravity (`agy`) and OpenCode (`opencode`). Canceling the menu leaves the active workspace unchanged. When the AI client exits, you return to the shell. Running `cd` changes the directory inherited by Ctrl+N and new splits. The terminal stays in the same workspace.
 
@@ -83,24 +83,24 @@ These actions have default shortcuts:
 | Next Completed AI Task | F8 | F8 |
 | Next AI Awaiting Input | F9 | F9 |
 
-More actions, such as splitting panes or renaming a terminal, start without a shortcut. On Windows, Ctrl+O and Ctrl+P go to the foreground terminal. [cli-shortcuts.md](cli-shortcuts.md) lists the shortcuts of the AI clients and the ones N2N masks.
+More actions, such as splitting panes or renaming a terminal, start without a shortcut. On Windows, Ctrl+O and Ctrl+P go to the foreground terminal. [cli-shortcuts.md](cli-shortcuts.md) lists the shortcuts of the AI clients and the ones ZoneTerm masks.
 
 Open **Settings → Shortcuts** to search by Chinese or English action name, current shortcut, or default shortcut. Click a binding or **Unbound**, then press the new key combination to save it. Press **Esc** to cancel recording.
 
-You can use F1–F12 alone, Ctrl or Alt (also Cmd on macOS) with one other key, or Shift with a function or navigation key. Combinations with two modifiers, and those the system reserves such as Alt+F4 or Cmd+Q, are not accepted. If a shortcut conflicts with an existing binding, N2N keeps the original binding. You can clear individual shortcuts or restore their defaults. You can reassign **Full Screen**, but you must keep a shortcut for exiting full screen.
+You can use F1–F12 alone, Ctrl or Alt (also Cmd on macOS) with one other key, or Shift with a function or navigation key. Combinations with two modifiers, and those the system reserves such as Alt+F4 or Cmd+Q, are not accepted. If a shortcut conflicts with an existing binding, ZoneTerm keeps the original binding. You can clear individual shortcuts or restore their defaults. You can reassign **Full Screen**, but you must keep a shortcut for exiting full screen.
 
-Select **Reset all** and then **Confirm reset** to reset every shortcut, including actions hidden by the search filter. Other settings stay unchanged. N2N handles bound keys first and passes Tab on its own to the terminal.
+Select **Reset all** and then **Confirm reset** to reset every shortcut, including actions hidden by the search filter. Other settings stay unchanged. ZoneTerm handles bound keys first and passes Tab on its own to the terminal.
 
 ## Terminals and panes
 
 | Action | How |
 | --- | --- |
-| Create a terminal in the current working directory | Press Ctrl+N or choose **File → New Terminal**. N2N reuses the lowest available number and inserts the terminal in numerical order within its directory. In a manually reordered group, it appends the terminal to the end. Pinned items stay at the top. Without a workspace, the folder picker opens. |
+| Create a terminal in the current working directory | Press Ctrl+N or choose **File → New Terminal**. ZoneTerm reuses the lowest available number and inserts the terminal in numerical order within its directory. In a manually reordered group, it appends the terminal to the end. Pinned items stay at the top. Without a workspace, the folder picker opens. |
 | Reopen a terminal | Closing the last tab leaves an empty workspace. Selecting its name keeps it empty. Use the folder's **+** to launch at its root or press Ctrl+N to open a terminal at the last working directory. The start page also lists up to eight recent folders with pinned ones first. |
 | Switch terminals | Ctrl+Tab cycles through terminals in the current workspace. The shell or AI client receives Tab and Shift+Tab. |
 | Add a tab to a pane | Click **+** at the top right of the pane to use the selected terminal type. Each pane remembers its selected tab. |
 | Split a pane | Click the split icon to move the selected tab to the right half of its pane, keeping the other tabs on the left. If the pane has only one tab, a new terminal of the default type opens on the right in its working directory. Use **… → New Terminal to the Right** or **New Terminal Below** to always start a new terminal. Drag the divider to resize just that pair. |
-| Arrange panes | Use the layout button just above Settings at the bottom of the sidebar or the **View** menu to choose side-by-side panes, stacked panes, or a 2×2 grid. N2N opens terminals in the current directory as needed to reach two or four visible panes. They all use the default terminal type, and **Always ask** asks once. The menu leaves custom splits unchecked. Applying the grid to locally split panes places them in reading order, from left to right and top to bottom. A small offset between the dividers of two columns keeps the panes in the same row. With more than four panes, the grid adds rows of two. Drag a divider to adjust width or height. Double-click a tab to maximize or restore its pane. |
+| Arrange panes | Use the layout button just above Settings at the bottom of the sidebar or the **View** menu to choose side-by-side panes, stacked panes, or a 2×2 grid. ZoneTerm opens terminals in the current directory as needed to reach two or four visible panes. They all use the default terminal type, and **Always ask** asks once. The menu leaves custom splits unchecked. Applying the grid to locally split panes places them in reading order, from left to right and top to bottom. A small offset between the dividers of two columns keeps the panes in the same row. With more than four panes, the grid adds rows of two. Drag a divider to adjust width or height. Double-click a tab to maximize or restore its pane. |
 | Move a tab | Drag a tab to a tab bar to reorder it or merge it into another pane. Drag it onto the terminal content to split it out or move a pane. A green border previews the destination. Press Esc to cancel. |
 | Show tab actions | Click **…** at the right of the pane for the selected tab, or right-click a specific tab. Narrow panes move controls into this menu. When only **…** fits, use it to close the terminal too. |
 | Change focus | Click a terminal in the sidebar to focus its pane. The focused pane has a colored top edge. Other panes keep their selected tabs and show **…**. Point at a pane header to see its other tools. |
@@ -110,7 +110,7 @@ Select **Reset all** and then **Confirm reset** to reset every shortcut, includi
 | Rename or reorder terminals | Double-click a terminal name in the sidebar or right-click and choose **Rename**. The temporary workspace list closes to reveal the name field. Ctrl+U clears the field. Confirm an empty name to restore the automatic title. Drag terminals within a directory to reorder them. |
 | List all terminals | Click the terminal count at the bottom right to see terminals grouped by workspace, even when the sidebar is collapsed. Click a terminal to switch to it. |
 | Search terminals and directories | Click the search box at the top or choose **View → Search Terminals and Folders**. Search by terminal name, CLI name, or path. Use the up and down arrows to select a result. Press Enter to switch to a terminal or create one in the selected directory. Press Esc to cancel. |
-| Close a terminal | Click **×** in the pane toolbar to close its selected tab, or middle-click any tab or sidebar entry. Closing the last tab of a local split gives its space back to its sibling. N2N asks for confirmation before closing a terminal or window with an AI client that is working or waiting for approval. Press Esc to cancel. |
+| Close a terminal | Click **×** in the pane toolbar to close its selected tab, or middle-click any tab or sidebar entry. Closing the last tab of a local split gives its space back to its sibling. ZoneTerm asks for confirmation before closing a terminal or window with an AI client that is working or waiting for approval. Press Esc to cancel. |
 
 In split layouts, the green highlight marks the pane receiving input. Background sessions keep running. A window holds up to 128 terminals across all workspaces, and each terminal keeps up to 10,000 lines of scrollback.
 
@@ -131,10 +131,10 @@ In split layouts, the green highlight marks the pane receiving input. Background
 | --- | --- |
 | Open a URL | Ctrl+click an HTTP or HTTPS link in terminal output to open it in your default browser. |
 | Paste | Right-click a terminal or press Shift+Insert. The rename field also accepts Ctrl+V. Right-click also pastes while the terminal application captures mouse input, so the application does not receive it. |
-| Select text | Drag to select text, double-click to select a word, or triple-click to select a line. Releasing the mouse copies the selection to the clipboard. When the terminal application captures mouse input, it handles selection and copying itself. Hold Shift to select in N2N instead, which does not copy. |
+| Select text | Drag to select text, double-click to select a word, or triple-click to select a line. Releasing the mouse copies the selection to the clipboard. When the terminal application captures mouse input, it handles selection and copying itself. Hold Shift to select in ZoneTerm instead, which does not copy. |
 | Clipboard from applications | Applications can copy to and read the system clipboard with OSC 52. Any program running in a terminal can read the clipboard this way, except on SSH hosts, where programs can only copy to it. |
 | Browse scrollback | Use the mouse wheel, Shift+PageUp, or Shift+PageDown, or drag the scrollbar on the right. |
-| Find in a terminal | Press Ctrl+F to search the active terminal and its scrollback. Use **Aa** for case sensitivity and `.*` for regular expressions. Up moves to the previous match. Down or Enter moves to the next one. Esc closes the bar. N2N highlights up to 50,000 recent matches. Reassign or clear the shortcut in Settings to send Ctrl+F to the shell. |
+| Find in a terminal | Press Ctrl+F to search the active terminal and its scrollback. Use **Aa** for case sensitivity and `.*` for regular expressions. Up moves to the previous match. Down or Enter moves to the next one. Esc closes the bar. ZoneTerm highlights up to 50,000 recent matches. Reassign or clear the shortcut in Settings to send Ctrl+F to the shell. |
 | Zoom terminal text | Hold Ctrl and scroll the mouse wheel inside a terminal to change the font size in all terminals. |
 
 ## Files
@@ -147,7 +147,7 @@ In split layouts, the green highlight marks the pane receiving input. Background
 | Preview a file | Click a file in **Explorer** to fill the pane area with a read-only preview. Terminals keep running. Drag the scrollbar on the right to move through a long file. Press Esc or click **×** to return to the same layout. |
 | Reference a file | Right-click a file and choose **Send to Active Terminal**. This closes the preview and inserts its absolute path into the current draft. Press Enter yourself when ready. |
 
-Previews are read-only. They show UTF-8 text and code up to 2 MiB, 50,000 lines and 8,192 bytes per line. PNG, JPEG, GIF and WebP previews show the first frame, up to 8 MiB and 4,096 pixels on each axis. In WSL and on SSH hosts, N2N reads previews through its helper [n2n-server](architecture.md#n2n-server).
+Previews are read-only. They show UTF-8 text and code up to 2 MiB, 50,000 lines and 8,192 bytes per line. PNG, JPEG, GIF and WebP previews show the first frame, up to 8 MiB and 4,096 pixels on each axis. In WSL and on SSH hosts, ZoneTerm reads previews through its helper [n2n-server](architecture.md#n2n-server).
 
 Line numbers are on by default for text, source code and formatted JSON. Use the numbered list button next to **Close Preview** or **Settings → Fonts → File preview → Show line numbers**. Both controls change the same saved preference. Rendered Markdown and images have no line numbers.
 
@@ -159,15 +159,15 @@ GPUI Base renders Markdown (`.md` and `.markdown`) left-aligned with responsive 
 
 ### Send files to a terminal
 
-**Send to Active Terminal** quotes the path for the shell of that terminal and inserts an `@path` reference for AI clients. Each CLI decides how to interpret pasted references. Some require selecting a completion to attach a file. N2N sends neither the contents nor a newline.
+**Send to Active Terminal** quotes the path for the shell of that terminal and inserts an `@path` reference for AI clients. Each CLI decides how to interpret pasted references. Some require selecting a completion to attach a file. ZoneTerm sends neither the contents nor a newline.
 
-Drag files or folders onto a local terminal to insert their quoted paths: WSL paths in a WSL terminal, local paths in a terminal of the local system. A WSL terminal also accepts share paths of its own distribution, but no other network paths. SSH terminals do not accept dropped files yet. For dropped images, N2N shows up to four thumbnails. Clicking a thumbnail removes only the preview. You press Enter yourself.
+Drag files or folders onto a local terminal to insert their quoted paths: WSL paths in a WSL terminal, local paths in a terminal of the local system. A WSL terminal also accepts share paths of its own distribution, but no other network paths. SSH terminals do not accept dropped files yet. For dropped images, ZoneTerm shows up to four thumbnails. Clicking a thumbnail removes only the preview. You press Enter yourself.
 
 ## Appearance
 
 | Action | How |
 | --- | --- |
-| Change appearance | Click the gear on the activity bar or choose **File → Settings** (on macOS, **N2N Terminal → Settings**). Settings categories replace the current sidebar panel. Use Back, Esc or the gear to return to the previous view with its width and visibility preserved. Click **Workspace** or **Explorer** to return directly to that view. Full screen resumes auto-hide when you leave Settings. |
+| Change appearance | Click the gear on the activity bar or choose **File → Settings** (on macOS, **ZoneTerm → Settings**). Settings categories replace the current sidebar panel. Use Back, Esc or the gear to return to the previous view with its width and visibility preserved. Click **Workspace** or **Explorer** to return directly to that view. Full screen resumes auto-hide when you leave Settings. |
 | Choose a project theme | In **Settings → Appearance → Theme scope**, choose **Workspace** to configure the workspace root. Choose **App** to style the title bar, menus, sidebar, status bar and settings independently. |
 | Change terminal colors | In **Settings → Appearance → Theme scope**, choose **Terminals** to set the default. To change just one terminal, right-click its tab or sidebar entry and choose **Terminal Theme…**. Each terminal's theme applies to its tab and contents. Each split's toolbar follows the tab selected in that split. |
 | Choose terminal density | In **Settings → Appearance**, **Standard** sets 18 px text at 105% line height and **Compact** sets 16 px at 100%. Both keep the terminal font family. Other combinations set in **Fonts** appear as **Custom**. |
@@ -191,22 +191,22 @@ The default fonts depend on the system:
 
 Themes resolve in order from **This tab** to **Workspace**, **Terminals**, and finally **App**. **Inherit folder** clears a tab override. Folder rules match the workspace root within one location, so running `cd` keeps the same theme. **Inherit parent** removes the current rule and uses the nearest ancestor's theme. **Use terminal default** bypasses parent overrides. **Follow app** links the terminal default to the application theme. Switching tabs never changes the application theme. A tab override stays with that terminal when moved or restored from a saved layout.
 
-N2N adjusts low-contrast text for display only. Body text and selected tabs target 5.5:1, dim text 3.5:1, inactive tabs 4:1, and tab controls and pane dividers 3:1. ANSI red and yellow foregrounds (including bright variants) use a 4.5:1 alert target even when dimmed. RGB colors carry no message type, so they follow the text style. If the background makes the target impossible, N2N chooses black or white for maximum contrast.
+ZoneTerm adjusts low-contrast text for display only. Body text and selected tabs target 5.5:1, dim text 3.5:1, inactive tabs 4:1, and tab controls and pane dividers 3:1. ANSI red and yellow foregrounds (including bright variants) use a 4.5:1 alert target even when dimmed. RGB colors carry no message type, so they follow the text style. If the background makes the target impossible, ZoneTerm chooses black or white for maximum contrast.
 
 The terminal supports 16 ANSI colors, 256 colors, RGB true color, and Chinese IME preedit text. Stored colors and palette replies stay unchanged. Selections, block cursors, box drawing, block art, Braille patterns and Powerline separators retain their original colors.
 
 ## Settings and saved layouts
 
-N2N keeps `settings.json`, `recent.json` and `pinned.json` in `%APPDATA%\N2N Terminal`, in `~/Library/Application Support/N2N Terminal` on macOS, or in `~/.config/N2N Terminal` on Linux. It tracks recent and pinned directories separately for each location.
+ZoneTerm keeps `settings.json`, `recent.json` and `pinned.json` in `%APPDATA%\N2N Terminal`, in `~/Library/Application Support/N2N Terminal` on macOS, or in `~/.config/zoneterm` on Linux. It tracks recent and pinned directories separately for each location.
 
-N2N saves settings in the background and merges independent changes from other windows. On Windows, open windows pick up changes to settings, recent directories, pins and AI history automatically. On macOS and Linux, another window shows them after its next start. Running shells and AI processes remain independent. Auto-approval changes apply to new terminals only.
+ZoneTerm saves settings in the background and merges independent changes from other windows. On Windows, open windows pick up changes to settings, recent directories, pins and AI history automatically. On macOS and Linux, another window shows them after its next start. Running shells and AI processes remain independent. Auto-approval changes apply to new terminals only.
 
-If `settings.json` is invalid or unreadable at startup, for example because of an unknown field, the window turns off auto-approval and AI session restore and does not overwrite the file. On Windows, the window picks up the settings once you correct the file or restore access. On macOS and Linux, start N2N again.
+If `settings.json` is invalid or unreadable at startup, for example because of an unknown field, the window turns off auto-approval and AI session restore and does not overwrite the file. On Windows, the window picks up the settings once you correct the file or restore access. On macOS and Linux, start ZoneTerm again.
 
 Each instance reserves the lowest available window number until it exits. The first uses `window.json` and `layouts.json`. Additional instances use matching pairs such as `window-2.json` and `layouts-2.json`. Reopening a free number restores its own placement and layout.
 
-When you move or resize the window, N2N saves the monitor, position, restored size, and maximized state to `window.json`. On the next launch, it restores the window on that monitor. If the monitor is disconnected, the window opens centered on the primary display.
+When you move or resize the window, ZoneTerm saves the monitor, position, restored size, and maximized state to `window.json`. On the next launch, it restores the window on that monitor. If the monitor is disconnected, the window opens centered on the primary display.
 
-You can review terminal output after the shell exits. Closing the window releases its processes and saves the layout in `layouts.json`. If you launch N2N without a starting directory, it restores the active workspace and each workspace's tabs, working directories, split ratios, zoom, and focus. Empty workspaces remain empty. Older layouts are grouped by root directory when loaded.
+You can review terminal output after the shell exits. Closing the window releases its processes and saves the layout in `layouts.json`. If you launch ZoneTerm without a starting directory, it restores the active workspace and each workspace's tabs, working directories, split ratios, zoom, and focus. Empty workspaces remain empty. Older layouts are grouped by root directory when loaded.
 
 For AI clients in a restored layout, see [Restore on startup](ai-clients.md#restore-on-startup).

@@ -378,7 +378,7 @@ fn key_files_log_in_and_encrypted_ones_ask_for_the_passphrase() {
     let answers = [Some("1"), Some("2"), Some("3"), Some(PASSWORD)];
     assert_eq!(answering(&answers, || connect(&server.host())).0, Ok(()));
 
-    // N2N cannot sign with the file of a hardware key, so the next method follows.
+    // ZoneTerm cannot sign with the file of a hardware key, so the next method follows.
     use russh::keys::ssh_key::{private, public};
     let signer = new_key();
     let point = *signer.public_key().key_data().ed25519().unwrap();
@@ -743,7 +743,7 @@ fn directories_are_quoted_for_every_login_shell() {
 #[test]
 fn ssh_launcher_identifies_only_the_client_and_requires_its_directory() {
     let (command, script) = terminal("/srv/a b", "private", Some(crate::Agent::Codex));
-    assert!(command.ends_with(" n2n-terminal --agent codex"));
+    assert!(command.ends_with(" zoneterm --agent codex"));
     assert!(!command.contains("/srv/a b") && !command.contains("private"));
     assert_eq!(script, lines("cd -- '/srv/a b' || exit 1\nprivate"));
     let (shell, _) = terminal("/srv", "private", None);

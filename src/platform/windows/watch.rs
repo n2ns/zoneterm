@@ -34,7 +34,7 @@ pub fn start(dir: PathBuf) -> io::Result<(Stop, async_channel::Receiver<()>)> {
     let stop = Arc::new(unsafe { OwnedHandle::from_raw_handle(event) });
     let worker = stop.clone();
     thread::Builder::new()
-        .name("N2N shared files".into())
+        .name("ZoneTerm shared files".into())
         .spawn(move || {
             if let Err(e) = fs::create_dir_all(&dir) {
                 eprintln!("Cannot watch shared files: {e}");

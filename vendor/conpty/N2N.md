@@ -12,7 +12,7 @@ Both files carry Microsoft Corporation Authenticode signatures.
 | `runtimes/win-x64/native/conpty.dll` | `conpty.dll` |
 | `build/native/runtimes/x64/OpenConsole.exe` | `OpenConsole.exe` |
 
-`build.rs` copies both files to the profile directory, next to `n2n-terminal.exe`.
+`build.rs` copies both files to the profile directory, next to `zoneterm.exe`.
 `alacritty_terminal` loads `conpty.dll` from the executable's directory or `PATH`, and `conpty.dll`
 starts the `OpenConsole.exe` beside it. Test executables live elsewhere and find the copies through the
 profile directory that Cargo adds to `PATH`.

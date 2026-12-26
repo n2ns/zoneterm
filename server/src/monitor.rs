@@ -1,4 +1,4 @@
-//! Signed reports to N2N on the PTY, and the foreground monitor of one launch shell.
+//! Signed reports to ZoneTerm on the PTY, and the foreground monitor of one launch shell.
 use crate::proc;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use regex::bytes::Regex;
@@ -8,14 +8,14 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// `body:` and the SHA-256 of `body:key`, which N2N checks against the PTY's key.
+/// `body:` and the SHA-256 of `body:key`, which ZoneTerm checks against the PTY's key.
 pub fn sign(body: &str, key: &str) -> String {
     let digest = Sha256::digest(format!("{body}:{key}").as_bytes());
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     format!("{body}:{hex}")
 }
 
-/// Print a report signed with the PTY key. Without a key, N2N would not trust it.
+/// Print a report signed with the PTY key. Without a key, ZoneTerm would not trust it.
 pub fn report(osc: u32, body: &str, key: &str) {
     if key.is_empty() {
         return;

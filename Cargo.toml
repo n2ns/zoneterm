@@ -1,11 +1,11 @@
 [package]
-name = "n2n-terminal"
+name = "zoneterm"
 version = "0.5.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
 
-# n2n-server runs inside WSL, on SSH hosts and on the Mac. build.rs builds it for the host and N2N embeds it.
+# n2n-server runs inside WSL, on SSH hosts and on the Mac. build.rs builds it for the host and ZoneTerm embeds it.
 [workspace]
 members = ["server"]
 

@@ -94,8 +94,8 @@ pub(super) fn message(error: &russh::Error) -> String {
     use russh::Error;
     match error {
         Error::NoCommonAlgo { .. } => tr!(
-            "SSH 服务器只支持 N2N 不接受的旧加密算法",
-            "The SSH server supports only old encryption algorithms that N2N does not accept."
+            "SSH 服务器只支持 ZoneTerm 不接受的旧加密算法",
+            "The SSH server supports only old encryption algorithms that ZoneTerm does not accept."
         )
         .into(),
         Error::Disconnect | Error::HUP | Error::SendError | Error::RecvError => tr!(
@@ -147,7 +147,7 @@ impl client::Handler for Client {
             }
             Trust::Changed(record) => {
                 let own = &self.config.known_hosts[..self.config.own_files];
-                // N2N does not edit the files of the system.
+                // ZoneTerm does not edit the files of the system.
                 let fixed = self.records.outside(own);
                 if fixed.is_none() && self.config.unknown != Unknown::Refuse {
                     self.confirm_new_key(&record.key, key).await?;

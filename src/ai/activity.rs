@@ -1221,7 +1221,7 @@ mod tests {
 
     #[test]
     fn claude_without_hooks_keeps_its_status_on_an_empty_enter() {
-        // Claude started with arguments runs without N2N's hooks. Only its screen reports.
+        // Claude started with arguments runs without ZoneTerm's hooks. Only its screen reports.
         let prompt = screen(&["❯ ", "? for shortcuts"]);
         let busy = screen(&["✻ Thinking… (esc to interrupt)", "❯ "]);
         let mut a = Activity::default();

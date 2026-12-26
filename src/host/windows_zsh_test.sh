@@ -8,7 +8,7 @@ home=$(mktemp -d /tmp/n2n-zsh.XXXXXXXXXX)
 trap 'rm -rf -- "$home"' EXIT
 export HOME="$home" SHELL=/usr/bin/zsh HISTFILE=/dev/null WSL_INTEROP=enabled
 unset ZDOTDIR N2N_PTY_TOKEN
-eval "${N2N_BRIDGE:?missing N2N bridge}"
+eval "${N2N_BRIDGE:?missing ZoneTerm bridge}"
 n2n_dir="$home/integration"
 mkdir "$n2n_dir" "$home/custom zsh"
 prepare_integrations

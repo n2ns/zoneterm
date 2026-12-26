@@ -14,7 +14,7 @@ waits for pending callbacks before releasing its context. If the child exits
 before IOCP registration, the watcher posts the pending exit on registration.
 
 With `Options::leave_job`, `conpty.rs` starts the shell outside the job of the
-application. N2N sets it for PowerShell and the Command Prompt, so that programs
+application. ZoneTerm sets it for PowerShell and the Command Prompt, so that programs
 with a window of their own outlive the terminal. The application test
 `closing_a_windows_shell_spares_the_programs_with_a_window_of_their_own` covers it.
 
@@ -46,7 +46,7 @@ elsewhere, as upstream) without reducing the history limit.
 The alternate screen is allocated at its first use with the current grid
 dimensions, retained across screen switches and released on full reset.
 
-N2N also adds explicit history compaction for inactive terminals. In
+ZoneTerm also adds explicit history compaction for inactive terminals. In
 `grid/row/compact.rs`, old rows store UTF-8 text and runs of identical cell
 attributes. Reads restore a single row and edits return it to normal storage.
 `grid/row.rs` preserves the existing row and serialization interfaces.

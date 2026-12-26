@@ -161,7 +161,7 @@ fn write_lock(_file: &Path) -> io::Result<std::fs::File> {
     #[cfg(not(test))]
     let dir = crate::platform::paths::config_root()
         .ok_or(io::ErrorKind::NotFound)?
-        .join("N2N Terminal");
+        .join(crate::platform::CONFIG_DIR);
     #[cfg(test)]
     let dir = _file.parent().expect("test fixture directory").to_owned();
     std::fs::create_dir_all(&dir)?;
@@ -364,8 +364,8 @@ pub(super) fn revoked(file: &Path, key: &PublicKey) -> io::Result<bool> {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             tr!(
-                "N2N 不支持二进制格式的吊销列表",
-                "N2N does not support the binary format of revocation lists"
+                "ZoneTerm 不支持二进制格式的吊销列表",
+                "ZoneTerm does not support the binary format of revocation lists"
             ),
         ));
     }

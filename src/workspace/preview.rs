@@ -7,9 +7,9 @@ use super::{
 use crate::{session::InputTarget, ui::drop_files::paths};
 use alacritty_terminal::term::TermMode;
 use gpui::{AppContext, Context, Pixels, Point, SharedString, Task, Window};
-use n2n_terminal::host::windows;
 use std::sync::Arc;
 use unicode_width::UnicodeWidthStr;
+use zoneterm::host::windows;
 
 fn widest_line<'a>(lines: impl Iterator<Item = &'a str>) -> Option<usize> {
     let widths = lines.map(UnicodeWidthStr::width).enumerate();
@@ -51,7 +51,7 @@ impl Workspace {
         self.focus.focus(win, cx);
         let host = self.host.name.clone();
         let source = path.clone();
-        let (owner, query) = n2n_terminal::host::Query::cancellable();
+        let (owner, query) = zoneterm::host::Query::cancellable();
         let read = cx.background_spawn(async move {
             let content = preview_content::load(&query, &host, &source);
             let widest = match &content {

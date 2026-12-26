@@ -83,7 +83,7 @@ impl Writer {
             let baseline = self.baseline.clone();
             let status = self.status.clone();
             let handle = thread::Builder::new()
-                .name("N2N settings".into())
+                .name("ZoneTerm settings".into())
                 .spawn(move || persist(baseline, rx, status, &path))?;
             self.worker = Some((tx, handle));
         }

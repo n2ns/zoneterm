@@ -5,11 +5,11 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>N2N Terminal</string>
+	<string>ZoneTerm</string>
 	<key>CFBundleExecutable</key>
-	<string>n2n-terminal</string>
+	<string>zoneterm</string>
 	<key>CFBundleIconFile</key>
-	<string>n2n-terminal</string>
+	<string>zoneterm</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.n2n.terminal</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -20,7 +20,7 @@
 		<string>zh-Hans</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>N2N Terminal</string>
+	<string>ZoneTerm</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

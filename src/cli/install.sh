@@ -29,7 +29,7 @@ download_release() {
 }
 
 install_cli() {
-    # Serialize writes across N2N windows and recheck the executable under the lock.
+    # Serialize writes across ZoneTerm windows and recheck the executable under the lock.
     mkdir -p "$HOME/.local/bin"
     exec 9<"$HOME/.local/bin"
     os=$(uname -s | tr DL dl)

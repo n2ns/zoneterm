@@ -6,8 +6,8 @@ This document describes how the code is divided, where system-specific code belo
 
 | Crate | Root | Role |
 | --- | --- | --- |
-| Engine (library `n2n_terminal`) | `src/lib.rs` | Terminals, hosts, AI integration and the pane model. It does not depend on GPUI, so it can be tested without a window. |
-| Application (binary `n2n-terminal`) | `src/main.rs` | The GPUI window. It shares the `src` directory with the engine. |
+| Engine (library `zoneterm`) | `src/lib.rs` | Terminals, hosts, AI integration and the pane model. It does not depend on GPUI, so it can be tested without a window. |
+| Application (binary `zoneterm`) | `src/main.rs` | The GPUI window. It shares the `src` directory with the engine. |
 | n2n-server | `server/` | The helper that runs inside WSL, on SSH hosts, on a Mac and on a Linux desktop. `build.rs` builds it and embeds it compressed. |
 
 `vendor/` holds patched copies of `alacritty_terminal` and `vte` and the ConPTY binaries. Each has an `N2N.md` with the local changes.
@@ -20,7 +20,7 @@ This document describes how the code is divided, where system-specific code belo
 | `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS and Linux), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login), `server.rs` (n2n-server) |
 | `platform.rs`, `platform/` | Operating system services without a window: clipboard, locale, paths, and on Windows job objects, memory and file watching |
 | `ai/` | Client registry, one adapter per client, launch scripts, event protocol, activity, identity and recovery |
-| `foreground.sh`, `integration/` | Scripts that N2N puts into the user's shell |
+| `foreground.sh`, `integration/` | Scripts that ZoneTerm puts into the user's shell |
 | `cli.rs`, `cli/` | Finding and installing AI clients |
 | `panes.rs`, `panes/`, `order.rs` | Pane membership, layout and navigation order |
 | `dirs.rs`, `colors.rs`, `colors/`, `i18n.rs` | Folder listing, terminal palettes and contrast, localized text |
@@ -90,23 +90,23 @@ On Windows, `src/platform/windows/job.rs` places each shell in a job object, so 
 
 `src/foreground.sh` defines the client wrappers for Bash and zsh. Bash imports them as `BASH_FUNC_…` variables. zsh starts with a per-terminal `ZDOTDIR` whose `.zshenv` (`src/integration/zshenv.zsh`) defines them, restores the user's `ZDOTDIR` and then reads the user's own `.zshenv`, so zsh goes on to read the user's `.zprofile`, `.zshrc` and `.zlogin`. A restore runs only a wrapper that `functions_source` places in that file. A system `/etc/zshenv` that sets `ZDOTDIR` itself runs before that file and bypasses it, so such a shell gets no wrappers. Only adapters with `LaunchSpec::zsh` have a zsh wrapper: Claude and Codex. The Pi, Antigravity and OpenCode wrappers still use Bash-only syntax.
 
-`src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_path`: the installed n2n-server, in WSL and on the local system. For SSH hosts, `host::ssh_helper_path` names the build for that host. The Linux hibernation check recognizes the launcher's `n2n-terminal` marker and client command, including launches that return to a parked shell. Over SSH the directory, session ID and bridge script travel through the terminal after the ready signal. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
+`src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_path`: the installed n2n-server, in WSL and on the local system. For SSH hosts, `host::ssh_helper_path` names the build for that host. The Linux hibernation check recognizes the launcher's `zoneterm` marker and client command, including launches that return to a parked shell. Over SSH the directory, session ID and bridge script travel through the terminal after the ready signal. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
 
 Codex threads are bound by the device and inode of the thread writer lock file. Linux matches the flock write leases in `/proc/locks`. macOS has no list of flock owners and matches the files the foreground Codex has open, which is weaker. Codex's own OSC 7577 report is not enough on macOS, because Codex sends it only after the first saved turn and never in the default auto-approve (YOLO) mode.
 
-`server/src/process.rs` and `src/ai/foreground.ts` read `/proc`. On a Mac, the hibernation check therefore fails before it reaches n2n-server, OpenCode sends no reports and those of Pi are not signed, so N2N takes no session ID from them. `src/cli.rs` finds AI clients with a login-shell probe, limited in time by `/usr/bin/timeout` in WSL and by n2n-server on macOS and Linux.
+`server/src/process.rs` and `src/ai/foreground.ts` read `/proc`. On a Mac, the hibernation check therefore fails before it reaches n2n-server, OpenCode sends no reports and those of Pi are not signed, so ZoneTerm takes no session ID from them. `src/cli.rs` finds AI clients with a login-shell probe, limited in time by `/usr/bin/timeout` in WSL and by n2n-server on macOS and Linux.
 
 ## n2n-server
 
 n2n-server reads files, checks saved AI sessions and provides the helper commands that the launch scripts and client hooks run.
 
-- **Systems.** A Windows or Linux build of N2N embeds it for x86-64 Linux and for Macs with Apple silicon. A macOS build embeds it for x86-64 Linux and for its own architecture. For an SSH host, N2N asks for the system with `uname -sm` each time it starts the server. `build.rs` links the Mac build there with Rust's own lld, and Zig supplies `libSystem.tbd`.
+- **Systems.** A Windows or Linux build of ZoneTerm embeds it for x86-64 Linux and for Macs with Apple silicon. A macOS build embeds it for x86-64 Linux and for its own architecture. For an SSH host, ZoneTerm asks for the system with `uname -sm` each time it starts the server. `build.rs` links the Mac build there with Rust's own lld, and Zig supplies `libSystem.tbd`.
 - **Location.** `~/.n2n-server/<id>/n2n-server`. The ID is a hash of the binary, so each build has its own copy. Installing a build removes other copies that no process runs and that are older than 10 minutes. The host needs `gzip`.
-- **Lifetime.** N2N runs one server for each host. In WSL and on the local system it stops after a minute without a request, so it does not keep the distribution running. Over SSH it runs while N2N is connected.
+- **Lifetime.** ZoneTerm runs one server for each host. In WSL and on the local system it stops after a minute without a request, so it does not keep the distribution running. Over SSH it runs while ZoneTerm is connected.
 - **Frames.** `server/src/protocol.rs` defines them, and the engine compiles the same file. A frame is a little-endian `u32` length, a `u32` request ID, one byte for the operation or status, and the payload, at most 64 MiB. The operations are `READ_FILE`, `CHECK_SESSION` and `RUN_HELPER`. There is no operation that writes files.
 - **Helper commands.** `opencode-config`, `report`, `monitor`, `event`, `agy-settings`, `agy-auto`, `time-limit` and `list-directory`, dispatched in `server/src/lib.rs`.
 - **Reading files.** On Linux it pins the file with `O_PATH` and reads it through `/proc/self/fd`.
 
 ## Saved files
 
-The configuration directory is `%APPDATA%\N2N Terminal`, `~/Library/Application Support/N2N Terminal` on macOS, or `$XDG_CONFIG_HOME/N2N Terminal` (`~/.config` by default) on Linux. It holds `settings.json`, `recent.json`, `pinned.json` and `ai-history.json`. Windows of the application share `known-hosts.lock` to serialize changes to OpenSSH host key files. Each running window reserves a number through an `instance-N.lock` file and uses its own `window[-N].json` and `layouts[-N].json` (`src/placement/slot.rs`).
+The configuration directory is `%APPDATA%\N2N Terminal`, `~/Library/Application Support/N2N Terminal` on macOS, or `$XDG_CONFIG_HOME/zoneterm` (`~/.config` by default) on Linux. It holds `settings.json`, `recent.json`, `pinned.json` and `ai-history.json`. Windows of the application share `known-hosts.lock` to serialize changes to OpenSSH host key files. Each running window reserves a number through an `instance-N.lock` file and uses its own `window[-N].json` and `layouts[-N].json` (`src/placement/slot.rs`).

@@ -226,7 +226,7 @@ fn an_install_removes_only_old_copies_that_no_process_runs() {
             mkdir -p "$HOME/.n2n-server/$build"
             cp "$HOME/.n2n-server/$1/n2n-server" "$HOME/.n2n-server/$build/"
         done
-        # Another N2N has just installed the third one and is about to start it.
+        # Another ZoneTerm has just installed the third one and is about to start it.
         touch -t 202601010000 "$HOME/.n2n-server/running" "$HOME/.n2n-server/idle""#,
     );
     let mut other = server_command(HOST)

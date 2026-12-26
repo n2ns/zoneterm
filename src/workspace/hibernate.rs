@@ -1,8 +1,8 @@
 use crate::{Agent, Session, SessionId, Status, Tab, Workspace, session::Launch};
 use gpui::{AppContext, Context};
-use n2n_terminal::{ai::recovery::check_session, host::Query};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
+use zoneterm::{ai::recovery::check_session, host::Query};
 
 const DELAY: Duration = Duration::from_secs(30 * 60);
 const CACHE_DELAY: Duration = Duration::from_secs(60);
@@ -174,7 +174,7 @@ impl Workspace {
             let timer = cx.background_executor().timer(Duration::from_secs(4));
             cx.background_spawn(async move {
                 timer.await;
-                n2n_terminal::platform::memory::release_startup_allocations();
+                zoneterm::platform::memory::release_startup_allocations();
             })
             .detach();
         }

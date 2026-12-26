@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use super::*;
 use crate::{settings::FontTarget, workspace::folder::FolderPicker};
-use n2n_terminal::host::ssh;
+use zoneterm::host::ssh;
 
 impl Workspace {
     pub(super) fn folder_dialog(

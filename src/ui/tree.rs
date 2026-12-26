@@ -138,7 +138,7 @@ impl Workspace {
             })
             // The list of drives is not a folder.
             .when(
-                root.path != "/" || self.host().name != n2n_terminal::host::windows::NAME,
+                root.path != "/" || self.host().name != zoneterm::host::windows::NAME,
                 |s| {
                     s.child(self.directory_launch_button(
                         0,

@@ -14,7 +14,7 @@ fn field(stat: &[String], index: usize) -> Option<u32> {
 
 fn launcher(args: &[u8], client: &str) -> bool {
     let mut args = args.split(|b| *b == 0);
-    if !args.any(|arg| arg == b"n2n-terminal") {
+    if !args.any(|arg| arg == b"zoneterm") {
         return false;
     }
     let mut mode = args.next();
@@ -26,11 +26,11 @@ fn launcher(args: &[u8], client: &str) -> bool {
     matches!(mode, Some(b"--agent" | b"--restore-agent")) && args.next() == Some(client.as_bytes())
 }
 
-/// Whether the N2N launcher `shell` of `client` has the client as its idle foreground
+/// Whether the ZoneTerm launcher `shell` of `client` has the client as its idle foreground
 /// process. Fail closed even for tool servers: a live subprocess may own a task.
 pub fn alone(shell: u32, client: &str) -> bool {
     (|| {
-        // Only an N2N launcher can own a hibernation candidate.
+        // Only a ZoneTerm launcher can own a hibernation candidate.
         let args = fs::read(format!("/proc/{shell}/cmdline")).ok()?;
         if !launcher(&args, client) {
             return Some(false);
@@ -66,16 +66,16 @@ pub fn alone(shell: u32, client: &str) -> bool {
 
 #[test]
 fn recognizes_direct_and_in_place_launchers_only_for_the_requested_client() {
-    let direct = b"/bin/sh\0-c\0bridge\0n2n-terminal\0--agent\0codex\0";
+    let direct = b"/bin/sh\0-c\0bridge\0zoneterm\0--agent\0codex\0";
     let overlay =
-        b"/bin/sh\0-c\0bridge\0n2n-terminal\0--return-to-shell\0/a b\0--restore-agent\0codex\0";
+        b"/bin/sh\0-c\0bridge\0zoneterm\0--return-to-shell\0/a b\0--restore-agent\0codex\0";
     for args in [direct.as_slice(), overlay.as_slice()] {
         assert!(launcher(args, "codex"));
         assert!(!launcher(args, "claude"));
     }
     assert!(!launcher(b"/bin/sh\0-c\0bridge\0--agent\0codex\0", "codex"));
     assert!(!launcher(
-        b"n2n-terminal\0--return-to-shell\0--agent\0codex\0",
+        b"zoneterm\0--return-to-shell\0--agent\0codex\0",
         "codex"
     ));
 }

@@ -5,8 +5,8 @@ pub(crate) mod syntax;
 
 use crate::ui::drop_files::{preview_format, render_image};
 use gpui::RenderImage;
-use n2n_terminal::host::{self, Query};
 use std::{io::Cursor, ops::Range, sync::Arc};
+use zoneterm::host::{self, Query};
 
 pub(crate) struct Line {
     pub text: String,

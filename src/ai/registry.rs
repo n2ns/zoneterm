@@ -6,7 +6,7 @@ macro_rules! register {
     ($($variant:ident => $module:ident),+ $(,)?) => {
         $(pub(super) mod $module;)+
 
-        /// An AI command-line client that N2N can launch, detect and resume.
+        /// An AI command-line client that ZoneTerm can launch, detect and resume.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         pub enum Agent {
             $($variant,)+

@@ -1,3 +1,3 @@
 interface:
-  display_name: "N2N Terminal macOS Testing"
+  display_name: "ZoneTerm macOS Testing"
   short_description: "Run native Rust and GPUI window tests on a Mac"

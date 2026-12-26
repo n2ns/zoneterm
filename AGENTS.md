@@ -1,6 +1,6 @@
-# N2N Terminal
+# ZoneTerm
 
-N2N is a native terminal for Windows, macOS and Linux that runs independent shells and AI CLIs. On Windows, WSL, PowerShell, the Command Prompt and SSH hosts provide the shells. On macOS and Linux, the local system and SSH hosts do.
+ZoneTerm is a native terminal for Windows, macOS and Linux that runs independent shells and AI CLIs. On Windows, WSL, PowerShell, the Command Prompt and SSH hosts provide the shells. On macOS and Linux, the local system and SSH hosts do.
 
 ## Documents
 
@@ -12,7 +12,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 | [docs/user-guide.md](docs/user-guide.md) | Window, workspaces, panes, shortcuts, files, appearance and settings |
 | [docs/ssh.md](docs/ssh.md) | SSH hosts from the user's view |
 | [docs/ai-clients.md](docs/ai-clients.md) | AI client support by system, approval, status, sessions and hibernation |
-| [docs/cli-shortcuts.md](docs/cli-shortcuts.md) | Shortcuts of the AI clients and conflicts with N2N |
+| [docs/cli-shortcuts.md](docs/cli-shortcuts.md) | Shortcuts of the AI clients and conflicts with ZoneTerm |
 | [docs/development.md](docs/development.md) | Build prerequisites, packages and test commands |
 | [docs/architecture.md](docs/architecture.md) | Modules, platform code and n2n-server |
 | [docs/macos.md](docs/macos.md) | macOS differences and limits, building and testing on a Mac |
@@ -48,18 +48,18 @@ Choose by task. Follow additional links only for the parts of the change that ne
 
 | Skill | Use for |
 | --- | --- |
-| [n2n-terminal-dev](.agents/skills/n2n-terminal-dev/SKILL.md) | Terminal engine, WSL lifecycle and cross-module state |
-| [n2n-terminal-ui](.agents/skills/n2n-terminal-ui/SKILL.md) | GPUI interaction, layout, typography and localization |
-| [n2n-terminal-ai](.agents/skills/n2n-terminal-ai/SKILL.md) | CLI adapters, identity, status and recovery |
-| [n2n-terminal-perf](.agents/skills/n2n-terminal-perf/SKILL.md) | Profiling, rendering cost, latency and memory |
-| [n2n-terminal-test](.agents/skills/n2n-terminal-test/SKILL.md) | Build commands, focused checks and live regression tests |
-| [n2n-terminal-macos-test](.agents/skills/n2n-terminal-macos-test/SKILL.md) | Native Mac tests and GPUI window checks from the desktop or over SSH |
-| [n2n-terminal-package](.agents/skills/n2n-terminal-package/SKILL.md) | Windows installers, macOS app bundles and local package verification |
+| [zoneterm-dev](.agents/skills/zoneterm-dev/SKILL.md) | Terminal engine, WSL lifecycle and cross-module state |
+| [zoneterm-ui](.agents/skills/zoneterm-ui/SKILL.md) | GPUI interaction, layout, typography and localization |
+| [zoneterm-ai](.agents/skills/zoneterm-ai/SKILL.md) | CLI adapters, identity, status and recovery |
+| [zoneterm-perf](.agents/skills/zoneterm-perf/SKILL.md) | Profiling, rendering cost, latency and memory |
+| [zoneterm-test](.agents/skills/zoneterm-test/SKILL.md) | Build commands, focused checks and live regression tests |
+| [zoneterm-macos-test](.agents/skills/zoneterm-macos-test/SKILL.md) | Native Mac tests and GPUI window checks from the desktop or over SSH |
+| [zoneterm-package](.agents/skills/zoneterm-package/SKILL.md) | Windows installers, macOS app bundles and local package verification |
 
 ## Verification
 
 Run Cargo from the repository root with the lockfile. Before project test runs, close old clients from this checkout and verify their exit. Leave other WSL sessions alone. For build prerequisites, see [docs/development.md](docs/development.md). For macOS builds and tests, see [docs/macos.md](docs/macos.md#building-and-testing-on-the-mac), and for Linux desktops [docs/linux.md](docs/linux.md#building).
 
-For N2N Terminal UI tests on Windows, prefer native automation where permitted. Use Windows UI Automation to locate the intended control or notification, Win32 `SendInput` for mouse and keyboard input, and Rust integration tests to verify focus, session state and text. Use Computer Use for visual checks and exploratory interaction. When testing a system notification click, verify that Windows delivered `NIN_BALLOONUSERCLICK`. Report simulated callbacks separately.
+For ZoneTerm UI tests on Windows, prefer native automation where permitted. Use Windows UI Automation to locate the intended control or notification, Win32 `SendInput` for mouse and keyboard input, and Rust integration tests to verify focus, session state and text. Use Computer Use for visual checks and exploratory interaction. When testing a system notification click, verify that Windows delivered `NIN_BALLOONUSERCLICK`. Report simulated callbacks separately.
 
 Both Cargo patches carry local behavior. Before changing either dependency, read [the Alacritty patch notes](vendor/alacritty_terminal/N2N.md) or [the VTE patch notes](vendor/vte/N2N.md) and exercise the affected terminal paths.

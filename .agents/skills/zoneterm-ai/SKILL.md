@@ -1,6 +1,6 @@
 ---
-name: n2n-terminal-ai
-description: Implement or diagnose N2N Terminal integrations for Codex, Claude Code, Pi, agy and OpenCode. Use for CLI discovery, launch policy, foreground identity, AI status, session titles, handoff and recovery.
+name: zoneterm-ai
+description: Implement or diagnose ZoneTerm integrations for Codex, Claude Code, Pi, agy and OpenCode. Use for CLI discovery, launch policy, foreground identity, AI status, session titles, handoff and recovery.
 ---
 
 # AI CLI integration
@@ -29,4 +29,4 @@ Separate a missing launcher from a missing event. Check the login-shell probe in
 
 Keep `LaunchPolicy` scoped to newly created terminals and preserve explicit CLI permission options. For hibernation, recheck the candidate after asynchronous work in `src/workspace/hibernate.rs`. For handoff, leave the destination draft unsent until the user submits it.
 
-Use the [test guide](../n2n-terminal-test/SKILL.md) to distinguish parser coverage, wrapper fixtures and real client behavior.
+Use the [test guide](../zoneterm-test/SKILL.md) to distinguish parser coverage, wrapper fixtures and real client behavior.

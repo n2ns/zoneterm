@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 pub fn main() {
-    // Launch shells run helper commands. N2N itself talks over standard input and output.
+    // Launch shells run helper commands. ZoneTerm itself talks over standard input and output.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if !args.is_empty() {
         std::process::exit(n2n_server::helper(&args));

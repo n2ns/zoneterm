@@ -84,7 +84,7 @@ pub struct EndedAi {
 #[derive(Default)]
 struct State {
     pending_eof: bool,
-    /// A shell of Windows itself reports its folder without the N2N bridge.
+    /// A shell of Windows itself reports its folder without the ZoneTerm bridge.
     windows: bool,
     /// An OSC 52 copy the UI has not yet written to the clipboard. Reads return it.
     pending_copy: Option<Arc<str>>,
@@ -409,7 +409,7 @@ impl Session {
     }
 
     /// Start `shell`, which may read the disk. With a `host`, its helper commands are made
-    /// available first. Without a `policy`, it is a shell of Windows itself, which has no N2N
+    /// available first. Without a `policy`, it is a shell of Windows itself, which has no ZoneTerm
     /// bridge.
     fn start(
         shell: impl FnOnce() -> host::Shell + Send + 'static,
@@ -435,7 +435,7 @@ impl Session {
                     escape_args: true,
                     #[cfg(windows)]
                     leave_job: policy.is_none(),
-                    // WSL sets these on Windows. A local PTY inherits only N2N's own environment,
+                    // WSL sets these on Windows. A local PTY inherits only ZoneTerm's own environment,
                     // which has no TERM and no locale when the app starts from the Dock.
                     #[cfg(unix)]
                     env: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]
@@ -703,18 +703,13 @@ impl Session {
     }
 }
 
-/// Run the N2N bridge on the host, then `shell` or the user's login shell.
+/// Run the ZoneTerm bridge on the host, then `shell` or the user's login shell.
 fn monitored(mut host_shell: host::Shell, shell: &[&str]) -> host::Shell {
     host_shell.args.extend(
-        [
-            "/bin/sh",
-            "-c",
-            crate::ai::launch::BOOTSTRAP,
-            "n2n-terminal",
-        ]
-        .into_iter()
-        .chain(shell.iter().copied())
-        .map(str::to_owned),
+        ["/bin/sh", "-c", crate::ai::launch::BOOTSTRAP, "zoneterm"]
+            .into_iter()
+            .chain(shell.iter().copied())
+            .map(str::to_owned),
     );
     host_shell
 }
@@ -905,7 +900,7 @@ mod tests {
         };
         let ended = wait(&tab, 10_000);
         let spared = wait(&own, 1_000);
-        // It must not end with N2N either.
+        // It must not end with ZoneTerm either.
         let bound = job::Job::owns(own.as_raw_handle());
         unsafe { TerminateProcess(own.as_raw_handle(), 0) };
         wait(&own, 10_000);
@@ -2114,10 +2109,10 @@ mod tests {
     fn test_session(size: WindowSize) -> (Session, Receiver<()>) {
         // Bash and zsh pass the hangup to their background jobs. dash, the sh of Debian and
         // Ubuntu, does not.
-        let shell = if cfg!(target_os = "linux") {
-            "/bin/bash"
+        let shell: &[&str] = if cfg!(target_os = "linux") {
+            &["/bin/bash", "--norc", "-i"]
         } else {
-            "/bin/sh"
+            &["/bin/sh", "-i"]
         };
         // Use an isolated shell with history disabled and no interactive startup files.
         let shell = monitored(
@@ -2125,13 +2120,15 @@ mod tests {
             // A plain sh reads no login profile, which sets the locale on macOS. Without
             // it, the line editor mangles non-ASCII input.
             &[
-                "/usr/bin/env",
-                "LANG=C.UTF-8",
-                "HISTFILE=/dev/null",
-                "PS1=n2n-ready>",
+                &[
+                    "/usr/bin/env",
+                    "LANG=C.UTF-8",
+                    "HISTFILE=/dev/null",
+                    "PS1=n2n-ready>",
+                ],
                 shell,
-                "-i",
-            ],
+            ]
+            .concat(),
         );
         let (session, rx) =
             Session::start(move || shell, size, Some(LaunchPolicy::default()), None).unwrap();
@@ -2400,7 +2397,7 @@ mod tests {
         }
     }
 
-    // Started from the macOS Dock, N2N has no locale, and the system Bash reads no file that sets one.
+    // Started from the macOS Dock, ZoneTerm has no locale, and the system Bash reads no file that sets one.
     // Run this test without LANG, LC_ALL and LC_CTYPE to check that.
     #[test]
     #[cfg(not(windows))]

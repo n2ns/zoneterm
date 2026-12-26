@@ -3937,43 +3937,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "n2n-terminal"
-version = "0.5.0"
-dependencies = [
- "alacritty_terminal",
- "async-channel",
- "base64 0.23.1",
- "bytes",
- "embed-resource",
- "flate2",
- "getrandom 0.4.4",
- "gpui",
- "gpui-base",
- "gpui_platform",
- "hmac",
- "image",
- "jsonxf",
- "polling",
- "raw-window-handle",
- "regex",
- "russh",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "subtle",
- "syntect",
- "tempfile",
- "tokio",
- "two-face",
- "unicode-width",
- "url",
- "uuid",
- "windows-sys 0.101.0",
- "zeroize",
-]
-
-[[package]]
 name = "naga"
 version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8670,6 +8633,43 @@ checksum = "5c1011bb7a399425406a26c6f596feccb54832e0aa26faec7281561a5c514cc1"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "zoneterm"
+version = "0.5.0"
+dependencies = [
+ "alacritty_terminal",
+ "async-channel",
+ "base64 0.23.1",
+ "bytes",
+ "embed-resource",
+ "flate2",
+ "getrandom 0.4.4",
+ "gpui",
+ "gpui-base",
+ "gpui_platform",
+ "hmac",
+ "image",
+ "jsonxf",
+ "polling",
+ "raw-window-handle",
+ "regex",
+ "russh",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "subtle",
+ "syntect",
+ "tempfile",
+ "tokio",
+ "two-face",
+ "unicode-width",
+ "url",
+ "uuid",
+ "windows-sys 0.101.0",
+ "zeroize",
 ]
 
 [[package]]

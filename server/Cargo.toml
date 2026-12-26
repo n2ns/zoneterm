@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "Helper commands and file and process checks for N2N Terminal, inside a WSL distribution, on an SSH host or on a Mac"
+description = "Helper commands and file and process checks for ZoneTerm, inside a WSL distribution, on an SSH host or on a Mac"
 
 [dependencies]
 rusqlite = { version = "0.44.0", features = ["bundled"] }

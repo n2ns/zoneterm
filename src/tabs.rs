@@ -6,9 +6,9 @@ pub(crate) mod updates;
 
 use crate::session::LaunchPolicy;
 use gpui::{Bounds, Pixels};
-use n2n_terminal::host::windows;
 use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
+use zoneterm::host::windows;
 
 use crate::{
     Agent, Session, SessionId, Status, order::tab_insert_index, screen, ui, workspace::hibernate,

@@ -490,7 +490,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
 #[cfg(windows)]
 pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     use crate::settings::LaunchDefault;
-    use n2n_terminal::host::windows::{NAME, from_native};
+    use zoneterm::host::windows::{NAME, from_native};
     let handle = t.handle;
     let temporary = tempfile::tempdir().unwrap();
     let native = std::fs::canonicalize(temporary.path()).unwrap();

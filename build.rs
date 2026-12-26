@@ -12,7 +12,7 @@ fn main() {
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => {
             println!("cargo:rerun-if-changed=app.rc");
-            println!("cargo:rerun-if-changed=assets/n2n-terminal.ico");
+            println!("cargo:rerun-if-changed=assets/zoneterm.ico");
             let version = std::env::var("CARGO_PKG_VERSION").unwrap();
             let macros = [
                 format!("VERSION_NUMBERS={},0", version.replace('.', ",")),
@@ -54,7 +54,7 @@ fn write_licenses(mac_server: &str) {
     }
     let target = std::env::var("TARGET").unwrap();
     let programs = [
-        ("n2n-terminal", target.as_str()),
+        ("zoneterm", target.as_str()),
         ("n2n-server", LINUX),
         ("n2n-server", mac_server),
     ];

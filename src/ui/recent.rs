@@ -1,6 +1,6 @@
 use super::*;
 use crate::workspace::hosts::HostContext;
-use n2n_terminal::host::windows;
+use zoneterm::host::windows;
 
 const LIMIT: usize = 8;
 

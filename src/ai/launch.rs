@@ -81,7 +81,7 @@ pub(crate) struct LaunchSpec {
 
 // The child gets compiled shell code through WSLENV. Paths and IDs stay in "$@".
 // Expand once, then remove the source from the environment before any subprocess runs.
-pub(crate) const BOOTSTRAP: &str = r#"eval "${N2N_BRIDGE:?missing N2N bridge}""#;
+pub(crate) const BOOTSTRAP: &str = r#"eval "${N2N_BRIDGE:?missing ZoneTerm bridge}""#;
 
 // Both shells define these before the user's startup files, and the wrappers call them.
 const HELPERS: [(&str, &str); 2] = [

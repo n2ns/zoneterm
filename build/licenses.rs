@@ -41,7 +41,7 @@ pub fn write(directory: &Path, programs: &[(&str, &str)]) {
         }
     }
     let mut out = String::from(
-        "N2N Terminal contains the following Rust packages. Each list is followed by the license \
+        "ZoneTerm contains the following Rust packages. Each list is followed by the license \
          text that applies to it.\n",
     );
     for (text, packages) in texts {

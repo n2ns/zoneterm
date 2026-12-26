@@ -182,18 +182,18 @@ pub(crate) fn install(shortcuts: &Shortcuts, cx: &mut App) {
     cx.clear_key_bindings();
     cx.bind_keys(bindings);
     cx.set_menus([
-        Menu::new("N2N Terminal").items([
-            MenuItem::action(tr!("关于 N2N Terminal", "About N2N Terminal"), About),
+        Menu::new("ZoneTerm").items([
+            MenuItem::action(tr!("关于 ZoneTerm", "About ZoneTerm"), About),
             MenuItem::separator(),
             command(Action::Settings),
             MenuItem::separator(),
             MenuItem::os_submenu(tr!("服务", "Services"), SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action(tr!("隐藏 N2N Terminal", "Hide N2N Terminal"), Hide),
+            MenuItem::action(tr!("隐藏 ZoneTerm", "Hide ZoneTerm"), Hide),
             MenuItem::action(tr!("隐藏其他", "Hide Others"), HideOthers),
             MenuItem::action(tr!("全部显示", "Show All"), ShowAll),
             MenuItem::separator(),
-            MenuItem::action(tr!("退出 N2N Terminal", "Quit N2N Terminal"), Quit),
+            MenuItem::action(tr!("退出 ZoneTerm", "Quit ZoneTerm"), Quit),
         ]),
         Menu::new(tr!("文件", "File")).items([
             command(Action::New),

@@ -1,4 +1,4 @@
-//! N2N's terminal engine: shell hosts, PTY sessions, AI client detection and the pane
+//! ZoneTerm's terminal engine: shell hosts, PTY sessions, AI client detection and the pane
 //! model. Nothing in this crate depends on GPUI, so it can be tested without a window.
 
 #[macro_use]

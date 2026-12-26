@@ -26,7 +26,7 @@ pub fn saved(
     {
         return false;
     }
-    // N2N already checked the client's format. Allow only a single safe path component.
+    // ZoneTerm already checked the client's format. Allow only a single safe path component.
     let bytes = id.as_bytes();
     if !(1..=128).contains(&bytes.len())
         || !bytes[0].is_ascii_alphanumeric()
@@ -647,7 +647,7 @@ mod tests {
             }
             assert!(!home.saved(client, OTHER, false), "{client}");
             assert!(!home.saved_in(client, ID, "/demo/a/b", false), "{client}");
-            // N2N supplies only the selected client's variable names.
+            // ZoneTerm supplies only the selected client's variable names.
             for key in ["N2N_TEST_STORE", "N2N_TEST_OTHER_STORE"] {
                 home.env.insert(key, "/custom");
                 assert!(!home.saved(client, ID, false), "{client}");

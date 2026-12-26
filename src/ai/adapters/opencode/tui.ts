@@ -2,7 +2,7 @@ import { createEffect } from "solid-js";
 
 // Observe this TUI's selected route, never a directory-wide session list.
 export default {
-    id: "n2n-terminal",
+    id: "zoneterm",
     setup(api) {
         let previous, state, title;
         const send = (event, value) => {

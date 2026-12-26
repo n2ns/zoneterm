@@ -1,6 +1,6 @@
 use super::*;
 
-const REPOSITORY: &str = "https://github.com/n2ns/n2n-terminal";
+const REPOSITORY: &str = "https://github.com/n2ns/zoneterm";
 
 impl Workspace {
     pub(in crate::ui) fn about_dialog(&self, cx: &Context<Self>) -> Div {

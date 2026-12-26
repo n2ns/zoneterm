@@ -12,8 +12,8 @@ use crate::{
     ui::{LaunchTarget, Menu, Preferences, Search, overlays::FullscreenPanel},
 };
 use gpui::{Bounds, Context, Pixels, Point, Window};
-use n2n_terminal::host::ssh::Question;
 use std::collections::VecDeque;
+use zoneterm::host::ssh::Question;
 
 pub(crate) enum ContextMenu {
     Tab(usize),

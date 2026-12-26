@@ -1,16 +1,16 @@
 # Linux desktop
 
-N2N runs on x86-64 Linux desktops under Wayland and X11, with local shells and SSH hosts. This document lists what differs from the other systems, the known limits and how to build and test. [TODO.md](../TODO.md#linux-desktop) tracks the open work.
+ZoneTerm runs on x86-64 Linux desktops under Wayland and X11, with local shells and SSH hosts. This document lists what differs from the other systems, the known limits and how to build and test. [TODO.md](../TODO.md#linux-desktop) tracks the open work.
 
 The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with software Vulkan, under Xfce's window manager on X11 and under Weston on Wayland. No test ran on a physical GPU, GNOME or KDE yet.
 
 ## Differences
 
 - **Local shells.** They work as on macOS: `src/host/local.rs` runs `/usr/bin/env` in the directory, and Alacritty creates a Unix PTY. The n2n-server is the one that WSL uses, so `/proc` is available.
-- **Title bar.** N2N draws its menus and window buttons, moves the window from the title bar and resizes it from the borders (`src/ui/window_controls.rs`), because GPUI ignores window control areas on Linux. If the window manager keeps its own title bar, N2N leaves out its buttons. That happens on X11 without a compositor or without `_GTK_FRAME_EXTENTS`.
+- **Title bar.** ZoneTerm draws its menus and window buttons, moves the window from the title bar and resizes it from the borders (`src/ui/window_controls.rs`), because GPUI ignores window control areas on Linux. If the window manager keeps its own title bar, ZoneTerm leaves out its buttons. That happens on X11 without a compositor or without `_GTK_FRAME_EXTENTS`.
 - **Clipboard.** Only the connection of the window can read it, so terminals that ask for the clipboard with OSC 52 get it through the GPUI thread (`src/platform/linux/clipboard.rs`). On Wayland the window must have the focus.
 - **Notifications.** GPUI posts them over D-Bus. They need a notification server.
-- **Language.** N2N follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG` as gettext does. Local shells get `LANG=C.UTF-8` if N2N itself has no locale.
+- **Language.** ZoneTerm follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG` as gettext does. Local shells get `LANG=C.UTF-8` if ZoneTerm itself has no locale.
 - **Fonts.** The defaults are the first installed ones of a list for GNOME, KDE and Ubuntu (`src/settings/fonts.rs`). Chinese text needs a CJK font such as Noto Sans CJK.
 
 ## Limits
@@ -30,7 +30,7 @@ rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin
 cargo build --release --locked
 ```
 
-There is no package yet. Run `target/release/n2n-terminal`.
+There is no package yet. Run `target/release/zoneterm`.
 
 ## Testing
 

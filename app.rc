@@ -1,4 +1,4 @@
-1 ICON "assets/n2n-terminal.ico"
+1 ICON "assets/zoneterm.ico"
 
 1 VERSIONINFO
 FILEVERSION VERSION_NUMBERS
@@ -10,12 +10,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "N2N Terminal"
+            VALUE "FileDescription", "ZoneTerm"
             VALUE "FileVersion", VERSION_TEXT
-            VALUE "InternalName", "n2n-terminal"
-            VALUE "LegalCopyright", "Copyright 2026 n2n-terminal contributors"
-            VALUE "OriginalFilename", "n2n-terminal.exe"
-            VALUE "ProductName", "N2N Terminal"
+            VALUE "InternalName", "zoneterm"
+            VALUE "LegalCopyright", "Copyright 2026 zoneterm contributors"
+            VALUE "OriginalFilename", "zoneterm.exe"
+            VALUE "ProductName", "ZoneTerm"
             VALUE "ProductVersion", VERSION_TEXT
         END
     END

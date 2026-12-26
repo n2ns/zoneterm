@@ -1,6 +1,6 @@
-//! The N2N helper inside a WSL distribution, on an SSH host or on a Mac. N2N installs it in `~/.n2n-server`
-//! and talks to it over standard input and output, so N2N needs no tools from the host. It
-//! exits when N2N closes its input. Launch shells run it for their helper commands.
+//! The ZoneTerm helper inside a WSL distribution, on an SSH host or on a Mac. ZoneTerm installs it in `~/.n2n-server`
+//! and talks to it over standard input and output, so ZoneTerm needs no tools from the host. It
+//! exits when ZoneTerm closes its input. Launch shells run it for their helper commands.
 #[cfg(unix)]
 mod process;
 #[cfg(unix)]

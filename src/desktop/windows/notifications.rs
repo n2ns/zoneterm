@@ -124,12 +124,9 @@ fn wide<const N: usize>(text: &str) -> [u16; N] {
 #[cfg_attr(feature = "window-test", allow(dead_code))]
 pub(crate) fn show(hwnd: HWND, id: usize, status: Status, name: &str) -> bool {
     let title = match status {
-        Status::Waiting => tr!(
-            "N2N Terminal · 等待确认",
-            "N2N Terminal · Waiting for input"
-        ),
-        Status::Done => tr!("N2N Terminal · 本轮已完成", "N2N Terminal · Turn complete"),
-        Status::Failed => tr!("N2N Terminal · 任务失败", "N2N Terminal · Task failed"),
+        Status::Waiting => tr!("ZoneTerm · 等待确认", "ZoneTerm · Waiting for input"),
+        Status::Done => tr!("ZoneTerm · 本轮已完成", "ZoneTerm · Turn complete"),
+        Status::Failed => tr!("ZoneTerm · 任务失败", "ZoneTerm · Task failed"),
         _ => return false,
     };
     let data = NOTIFYICONDATAW {
@@ -142,7 +139,7 @@ pub(crate) fn show(hwnd: HWND, id: usize, status: Status, name: &str) -> bool {
                 std::ptr::without_provenance(1),
             )
         },
-        szTip: wide("N2N Terminal"),
+        szTip: wide("ZoneTerm"),
         szInfoTitle: wide(title),
         szInfo: wide(name),
         dwInfoFlags: NIIF_INFO | NIIF_RESPECT_QUIET_TIME,
