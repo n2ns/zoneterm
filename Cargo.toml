@@ -40,9 +40,10 @@ zeroize = "1.9.2"
 raw-window-handle = "0.6.2"
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
-# Without these, GPUI on Linux opens no window.
 [target.'cfg(target_os = "linux")'.dependencies]
+# Without these features, GPUI on Linux opens no window.
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+rustix = { version = "1.1.6", features = ["event", "fs"] }
 
 # Without font-kit, GPUI on macOS has no text system and draws no text.
 [target.'cfg(target_os = "macos")'.dependencies]

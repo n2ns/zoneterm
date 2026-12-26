@@ -8656,6 +8656,7 @@ dependencies = [
  "raw-window-handle",
  "regex",
  "russh",
+ "rustix",
  "serde",
  "serde_json",
  "sha1",

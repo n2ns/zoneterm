@@ -17,7 +17,7 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 
 - **Graphics.** GPUI draws with Vulkan or OpenGL. Without a GPU driver it needs a software one such as Mesa's lavapipe.
 - **Process cleanup.** Closing a terminal sends SIGHUP to its shell. Bash and zsh pass it to their background jobs. dash, the `/bin/sh` of Debian and Ubuntu, does not, so its background jobs survive (tested). So does a process started with `nohup` or `setsid`.
-- **Shared settings.** Changes in one window reach other open windows only after they restart.
+- **Shared settings.** Open windows see the changes of others through inotify (`src/platform/linux/watch.rs`). If the configuration directory is removed or renamed, or the system has no inotify instance or watch left, they see them only after a restart.
 - **SSH.** Reading the SSH configuration needs the OpenSSH client on `PATH`.
 
 ## Building

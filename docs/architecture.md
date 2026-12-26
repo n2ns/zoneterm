@@ -18,7 +18,7 @@ This document describes how the code is divided, where system-specific code belo
 | --- | --- |
 | `session.rs`, `session/` | One terminal: launch, connect, input queue, protocol replies, output updates, reading position, find, SSH terminals (`remote.rs`) |
 | `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS and Linux), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login), `server.rs` (n2n-server) |
-| `platform.rs`, `platform/` | Operating system services without a window: clipboard, locale, paths, and on Windows job objects, memory and file watching |
+| `platform.rs`, `platform/` | Operating system services without a window: clipboard, locale, paths, file watching on Windows and Linux, and on Windows job objects and memory |
 | `ai/` | Client registry, one adapter per client, launch scripts, event protocol, activity, identity and recovery |
 | `foreground.sh`, `integration/` | Scripts that ZoneTerm puts into the user's shell |
 | `cli.rs`, `cli/` | Finding and installing AI clients |
@@ -47,7 +47,7 @@ Each window has one `Workspace`. Views read its state and call the same actions 
 - `workspace/input/routing.rs` chooses the recipient of a key, paste or IME composition. `workspace/input/keyboard.rs` and `workspace/input.rs` deliver the event.
 - In `workspace/launch.rs`, `HostContext` resolves the launch default and applies history restrictions. `Tabs` registers the session or defers startup. `workspace/restore/ai.rs` limits automatic resumes to the permissions saved with the layout and verifies the conversation before launch.
 - `tabs/updates.rs` applies a PTY report to one tab and returns the next action. `workspace/updates.rs` handles shell return, closure, notifications and repaint scheduling.
-- `SettingsState` in `workspace/preferences/state.rs` owns the settings, writer and save errors. Each host tracks pending directory edits in `workspace/preferences/directories.rs`. On Windows, `workspace/sync.rs` checks revisions before applying changes from another window.
+- `SettingsState` in `workspace/preferences/state.rs` owns the settings, writer and save errors. Each host tracks pending directory edits in `workspace/preferences/directories.rs`. On Windows and Linux, `workspace/sync.rs` checks revisions before applying changes from another window.
 
 ## Hosts and workspace roots
 
@@ -74,7 +74,7 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 | `src/workspace/preferences.rs` | macOS menu installation and Windows system path settings |
 | `src/workspace/launch.rs` | Shell availability messages for WSL and local shells |
 | `src/workspace/chrome.rs` | Full screen with edge reveal on Windows and Linux |
-| `src/workspace/sync.rs` | Shared settings between windows, compiled only on Windows |
+| `src/workspace/sync.rs` | Shared settings between windows, compiled only on Windows and Linux, which have a file watcher (`src/platform/*/watch.rs`) |
 | `src/workspace/hibernate.rs` | `HeapOptimizeResources` on Windows |
 | `src/foreground.sh`, `src/ai/foreground.ts` | Bash and zsh setup, `/proc` reads for Pi and OpenCode |
 | `src/ai/adapters/opencode/install.sh` | AVX2 check through `/proc/cpuinfo` on Linux and `sysctl` on macOS |

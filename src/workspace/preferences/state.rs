@@ -98,13 +98,13 @@ impl SettingsState {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     pub(in crate::workspace) fn saved_revision(&self) -> Option<u64> {
         (!self.writer.is_pending()).then(|| self.writer.revision())
     }
 
     /// The accepted settings also become the baseline for subsequent local saves.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     pub(in crate::workspace) fn adopt(
         &mut self,
         mut next: Settings,

@@ -30,7 +30,7 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 ## macOS
 
 - [ ] Sign the bundle with a Developer ID and notarize it. `macos/bundle.sh` signs it ad hoc, so it runs only on the Mac that built it.
-- [ ] Sync settings, recent directories, pins and AI history between open windows. `src/workspace/sync.rs` is compiled only on Windows, and macOS has no file watcher.
+- [ ] Sync settings, recent directories, pins and AI history between open windows. `src/workspace/sync.rs` is compiled only on Windows and Linux, and macOS has no file watcher.
 - [ ] Support hibernation on Macs, local and over SSH. The check needs `/proc` (`server/src/process.rs`), and `check_session` in `src/host/server.rs` refuses it for Mac hosts.
 - [ ] Sign Pi reports and send OpenCode reports without `/proc` (`src/ai/foreground.ts`), so that both get session IDs and restore in Bash. Then make the live modes `1`, `resume-tab` and `file-draft` in `src/workspace/window_test/live.rs` work on a Mac. They wait for a Pi session ID, and `1` also names `Ubuntu_26` directly.
 - [ ] Reap processes started with `nohup` or `setsid` when a terminal closes. Windows does this with a job object.
@@ -46,7 +46,6 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 - [ ] Package the application with a desktop entry named after the `app_id` in `src/main.rs`, and set the window icon. The package format is undecided.
 - [ ] Cancel the IME composition when the focus moves to another terminal (`src/workspace/input.rs`). GPUI has no call for it on Linux.
 - [ ] Withdraw a notification once its terminal has been seen. GPUI ignores `dismiss` on Linux.
-- [ ] Sync settings, recent directories, pins and AI history between open windows, as on macOS.
 - [ ] Reap background jobs of dash and processes started with `nohup` or `setsid` when a terminal closes.
 - [ ] Support ARM64. `build.rs` refuses it, because n2n-server is built for x86-64 Linux only.
 
