@@ -7,20 +7,19 @@ use crate::{
     tabs::Tabs,
     workspace::Hosts,
 };
-use zoneterm_engine::host::Host;
 
 #[derive(Default)]
 pub(super) struct Projects {
     items: Vec<Project>,
     current: Option<usize>,
-    panes: Panes,
+    /// What `panes` returns while no project is open.
+    no_panes: Panes,
 }
 
-/// Inactive projects keep their selection, layout and last directory here.
-/// Selecting one exchanges them for the active slots in Tabs, Projects and Hosts.
-/// Its cwd then holds the host's start directory until the project is left.
+/// A project keeps its selection, layout and last directory, whether it is the current one or not.
 pub(super) struct Project {
     pub(super) root: String,
+    /// The directory of the active terminal, used for new terminals.
     pub(super) cwd: String,
     pub(super) active: Option<usize>,
     pub(super) panes: Panes,
@@ -88,8 +87,35 @@ impl Projects {
         self.current
     }
 
+    fn front(&self) -> Option<&Project> {
+        Some(&self.items[self.current?])
+    }
+
+    fn front_mut(&mut self) -> Option<&mut Project> {
+        Some(&mut self.items[self.current?])
+    }
+
     pub(super) fn root(&self) -> Option<&str> {
-        Some(&self.items[self.current?].root)
+        self.front().map(|project| project.root.as_str())
+    }
+
+    /// The selected terminal of the current project.
+    pub(super) fn active(&self) -> Option<usize> {
+        self.front()?.active
+    }
+
+    /// The directory of the current project.
+    pub(super) fn directory(&self) -> Option<&str> {
+        self.front().map(|project| project.cwd.as_str())
+    }
+
+    /// Follow the active terminal to another directory. Returns whether it changed.
+    pub(super) fn set_directory(&mut self, directory: &str) -> bool {
+        let Some(project) = self.front_mut().filter(|p| p.cwd != directory) else {
+            return false;
+        };
+        directory.clone_into(&mut project.cwd);
+        true
     }
 
     pub(super) fn roots(&self) -> impl Iterator<Item = &str> {
@@ -101,116 +127,104 @@ impl Projects {
     }
 
     pub(super) fn panes(&self) -> &Panes {
-        &self.panes
+        self.front()
+            .map_or(&self.no_panes, |project| &project.panes)
     }
 
-    pub(super) fn layout_mut(&mut self) -> &mut PaneLayout {
-        self.panes.layout_mut()
+    pub(super) fn layout_mut(&mut self) -> Option<&mut PaneLayout> {
+        self.front_mut().map(|project| project.panes.layout_mut())
+    }
+
+    pub(super) fn cancel_resize(&mut self) -> bool {
+        self.layout_mut().is_some_and(PaneLayout::cancel_resize)
     }
 
     pub(super) fn arrange(&mut self, mode: Arrangement, area: Area) {
-        self.panes.arrange(mode, area);
+        if let Some(project) = self.front_mut() {
+            project.panes.arrange(mode, area);
+        }
     }
 
     pub(super) fn split_cell(&mut self, id: usize, target: usize, down: bool) {
-        self.panes.split_cell(id, target, down);
+        if let Some(project) = self.front_mut() {
+            project.panes.split_cell(id, target, down);
+        }
     }
 
     pub(super) fn relocate(&mut self, tabs: &Tabs, id: usize, dest: Destination) -> bool {
+        let Some(project) = self.front_mut() else {
+            return false;
+        };
         tabs.get(id)
-            .is_some_and(|tab| self.root() == Some(&tab.directory))
-            && self.panes.relocate(id, dest, &tabs.pinned)
+            .is_some_and(|tab| project.root == tab.directory)
+            && project.panes.relocate(id, dest, &tabs.pinned)
     }
 
     pub(super) fn collapse(&mut self, tabs: &Tabs, id: usize, area: Area) -> Option<usize> {
-        let next = self.panes.collapse(id, area, &tabs.pinned)?;
-        Some(tabs.active.filter(|active| *active != id).unwrap_or(next))
+        let project = self.front_mut()?;
+        let next = project.panes.collapse(id, area, &tabs.pinned)?;
+        Some(
+            project
+                .active
+                .filter(|active| *active != id)
+                .unwrap_or(next),
+        )
     }
 
     // A background shell can change cwd after its workspace becomes inactive.
     pub(super) fn states<'a>(
         &'a self,
         tabs: &'a Tabs,
-        hosts: &'a Hosts,
     ) -> impl Iterator<Item = (&'a str, &'a Panes, Option<usize>, &'a str)> {
-        self.items.iter().enumerate().map(move |(i, project)| {
-            let (panes, active, cwd) = if self.current == Some(i) {
-                (&self.panes, tabs.active, &hosts.current().directory)
-            } else {
-                (&project.panes, project.active, &project.cwd)
-            };
-            let cwd = active
-                .and_then(|id| tabs.get(id))
-                .map_or(cwd, |tab| &tab.cwd);
-            (project.root.as_str(), panes, active, cwd.as_str())
+        self.items.iter().map(move |project| {
+            let tab = project.active.and_then(|id| tabs.get(id));
+            let cwd = tab.map_or(&project.cwd, |tab| &tab.cwd);
+            let root = project.root.as_str();
+            (root, &project.panes, project.active, cwd.as_str())
         })
     }
 
     pub(super) fn toggle_pin(&mut self, tabs: &mut Tabs, id: usize) {
         tabs.toggle_pin(id);
         let index = tabs.get(id).and_then(|t| self.index(&t.directory));
-        let panes = match index {
-            Some(i) if self.current != Some(i) => &mut self.items[i].panes,
-            _ => &mut self.panes,
-        };
-        panes.sort_pins(&tabs.pinned);
-    }
-
-    pub(super) fn set_start_directory(
-        &mut self,
-        hosts: &mut Hosts,
-        host: &Host,
-        directory: String,
-    ) {
-        if let Some(index) = self.current.filter(|_| hosts.current().id == *host) {
-            self.items[index].cwd = directory;
-        } else if let Some(host) = hosts.get_mut(host) {
-            host.directory = directory;
+        if let Some(index) = index {
+            self.items[index].panes.sort_pins(&tabs.pinned);
         }
     }
 
-    fn swap(&mut self, index: usize, tabs: &mut Tabs, hosts: &mut Hosts) {
-        let project = &mut self.items[index];
-        std::mem::swap(&mut project.panes, &mut self.panes);
-        std::mem::swap(&mut project.active, &mut tabs.active);
-        std::mem::swap(&mut project.cwd, &mut hosts.current_mut().directory);
-    }
-
-    /// Switch layout, selection and host together, before any UI callback can observe them.
-    pub(super) fn select(&mut self, index: usize, tabs: &mut Tabs, hosts: &mut Hosts) -> bool {
+    /// Switch project and host together, before any UI callback can observe them.
+    pub(super) fn select(&mut self, index: usize, hosts: &mut Hosts) -> bool {
         if self.current == Some(index) || index >= self.items.len() {
             return false;
         }
-        self.panes.layout_mut().cancel_resize();
-        if let Some(old) = self.current {
-            self.swap(old, tabs, hosts);
-        }
+        self.cancel_resize();
         hosts.select(&self.items[index].root);
-        self.swap(index, tabs, hosts);
         self.current = Some(index);
         true
     }
 
     /// Select a tab after its project has been brought to the front.
-    pub(super) fn select_tab(&mut self, tabs: &mut Tabs, hosts: &mut Hosts, index: usize) {
+    pub(super) fn select_tab(&mut self, tabs: &Tabs, index: usize) {
+        let Some(project) = self.front_mut() else {
+            return;
+        };
         let tab = &tabs[index];
-        self.panes.select(tab.id, tabs.active, |members| {
+        project.panes.select(tab.id, project.active, |members| {
             let peers = tabs
                 .iter()
                 .filter(|t| t.directory == tab.directory && !tabs.is_pinned(t.id))
                 .map(|t| (t.id, t.number));
             pane_insert_index(members, peers, tab.number)
         });
-        hosts.current_mut().directory.clone_from(&tab.cwd);
-        tabs.active = Some(tab.id);
+        project.cwd.clone_from(&tab.cwd);
+        project.active = Some(tab.id);
     }
 
-    pub(super) fn install(&mut self, items: Vec<Project>, tabs: &mut Tabs) {
+    pub(super) fn install(&mut self, items: Vec<Project>) {
         *self = Self {
             items,
             ..Self::default()
         };
-        tabs.active = None;
     }
 
     /// Restore only the tabs whose sessions could be registered, in one pane per root.
@@ -237,7 +251,7 @@ impl Projects {
             .iter()
             .position(|p| p.root == current)
             .unwrap_or(projects.items.len() - 1);
-        self.install(projects.items, tabs);
+        self.install(projects.items);
         Some(index)
     }
 
@@ -256,9 +270,6 @@ impl Projects {
         let after = match self.current {
             Some(current) if current == index => {
                 self.current = None;
-                hosts.current_mut().directory = closed.cwd;
-                self.panes = Panes::default();
-                tabs.active = None;
                 if let Some(last) = self.items.len().checked_sub(1) {
                     AfterClose::Select(index.min(last))
                 } else {
@@ -277,43 +288,35 @@ impl Projects {
     }
 
     /// Background tabs have their own pane selection and do not take keyboard focus.
-    pub(super) fn remove_tab(
-        &mut self,
-        tabs: &mut Tabs,
-        hosts: &mut Hosts,
-        id: usize,
-    ) -> Option<ClosedTab> {
+    pub(super) fn remove_tab(&mut self, tabs: &mut Tabs, id: usize) -> Option<ClosedTab> {
         let tab = tabs.remove(id)?;
-        let active = tabs.active == Some(id);
-        let mut next = None;
-        if let Some(index) = self.index(&tab.directory) {
-            if self.current == Some(index) {
-                next = self.panes.remove(id);
-            } else {
-                let project = &mut self.items[index];
-                let replacement = project.panes.remove(id);
-                if project.active == Some(id) {
-                    project.active = replacement;
-                    if let Some(id) = replacement {
-                        project.panes.select(id, None, |_| 0);
-                    }
-                    project.cwd.clone_from(
-                        replacement
-                            .and_then(|id| tabs.get(id))
-                            .map_or(&tab.cwd, |t| &t.cwd),
-                    );
-                }
+        let Some(index) = self.index(&tab.directory) else {
+            return Some(ClosedTab {
+                root: tab.directory,
+                was_active: false,
+                next: None,
+            });
+        };
+        let current = self.current == Some(index);
+        let project = &mut self.items[index];
+        let was_active = project.active == Some(id);
+        let next = project.panes.remove(id);
+        if was_active {
+            // The window selects the next terminal of the current project.
+            project.active = next.filter(|_| !current);
+            if let Some(id) = project.active {
+                project.panes.select(id, None, |_| 0);
             }
-        }
-        if active {
-            tabs.active = None;
-            if next.is_none() {
-                hosts.current_mut().directory = tab.cwd;
+            if !current || next.is_none() {
+                let next = next.and_then(|id| tabs.get(id));
+                project
+                    .cwd
+                    .clone_from(next.map_or(&tab.cwd, |tab| &tab.cwd));
             }
         }
         Some(ClosedTab {
             root: tab.directory,
-            was_active: active,
+            was_active: was_active && current,
             next,
         })
     }

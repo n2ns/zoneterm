@@ -50,7 +50,7 @@ impl Workspace {
                 }
                 SidebarRow::Session(tab) => {
                     let id = tab.id;
-                    let current = Some(id) == self.tabs().active;
+                    let current = Some(id) == self.active();
                     list = list.child(
                         row()
                             .id(("switch-terminal", id))

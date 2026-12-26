@@ -56,8 +56,7 @@ impl Workspace {
     fn history_search(&self) -> Search {
         Search::history(
             self.hosts.current().history.entries(),
-            self.project_root()
-                .map_or(&self.hosts.current().directory, root::path),
+            self.project_root().map_or(self.directory(), root::path),
         )
     }
 

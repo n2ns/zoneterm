@@ -80,7 +80,7 @@ pub(super) fn check_title_hover(t: Desktop, title: gpui::Point<Pixels>, cx: &mut
     let left = t
         .handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.tabs.active, Some(1));
+            assert_eq!(app.active(), Some(1));
             f32::from(app.tabs.get(2).unwrap().view.bounds.left()) - 16.
         })
         .unwrap();

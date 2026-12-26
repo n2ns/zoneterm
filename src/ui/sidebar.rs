@@ -142,7 +142,7 @@ impl Workspace {
         let ink = self.ink();
         let font_size = self.settings().sidebar_size as f32;
         let id = tab.id;
-        let active = self.tabs().active == Some(id);
+        let active = self.active() == Some(id);
         let view = cx.entity();
         let pinned = self.tabs().is_pinned(id);
         let indicator = self.tab_indicator(tab);
@@ -625,7 +625,7 @@ impl Workspace {
                         sleeping: tab.idle.sleeping,
                         exited: tab.exited,
                         pinned: self.tabs().is_pinned(tab.id),
-                        active: self.tabs().active == Some(tab.id),
+                        active: self.active() == Some(tab.id),
                         ink,
                     }
                     .cached(

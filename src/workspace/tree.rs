@@ -22,7 +22,7 @@ impl Workspace {
                     .await;
                 let _ = view.update(cx, |app, cx| {
                     app.sidebar.peeking = true;
-                    if let Some(id) = app.tabs.active {
+                    if let Some(id) = app.active() {
                         app.reveal_tab(id);
                     }
                     cx.notify();
@@ -55,7 +55,7 @@ impl Workspace {
             } else {
                 self.sidebar.tree = None;
                 if view == SidebarView::Workspace
-                    && let Some(id) = self.tabs.active
+                    && let Some(id) = self.active()
                 {
                     self.reveal_tab(id);
                 }

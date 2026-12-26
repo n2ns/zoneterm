@@ -122,7 +122,7 @@ impl Workspace {
             || tab.idle.sleeping
             || tab.exited
             || tab.status != Status::Done
-            || self.tabs.active == Some(tab.id)
+            || self.active() == Some(tab.id)
             || tab.idle.visible
             || self.projects.panes().visible().contains(&tab.id)
             || tab.idle.since.elapsed() < DELAY

@@ -32,12 +32,13 @@ impl Workspace {
     }
 
     pub(super) fn set_start_directory(&mut self, host: &Host, directory: String) {
-        self.projects
-            .set_start_directory(&mut self.hosts, host, directory);
+        if let Some(host) = self.hosts.get_mut(host) {
+            host.start_directory = directory;
+        }
     }
 
     pub(super) fn load_project(&mut self, index: usize, cx: &mut Context<Self>) {
-        if !self.projects.select(index, &mut self.tabs, &mut self.hosts) {
+        if !self.projects.select(index, &mut self.hosts) {
             return;
         }
         self.clear_tab_input();
@@ -66,7 +67,7 @@ impl Workspace {
             return;
         }
         self.load_project(index, cx);
-        if let Some(id) = self.tabs.active {
+        if let Some(id) = self.active() {
             self.select_terminal(id, false, cx);
         } else {
             self.sync_visible_tabs(cx);

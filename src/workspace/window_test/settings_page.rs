@@ -159,7 +159,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 assert_eq!(app.settings.language, language);
                 assert_eq!(app.tabs[0].label(), default_name);
                 assert_eq!(app.current().unwrap().label(), "第二个会话");
-                assert_eq!(app.tabs.active, Some(2));
+                assert_eq!(app.active(), Some(2));
             })
             .unwrap();
         t.press("escape", cx);
@@ -345,7 +345,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         t.press("f6", cx);
         handle
             .update(cx, |app, win, _| {
-                assert_eq!(app.tabs.active, Some(id));
+                assert_eq!(app.active(), Some(id));
                 assert!(app.focus.is_focused(win));
             })
             .unwrap();
@@ -379,7 +379,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.preferences.is_some() && app.overlays.menu.is_none());
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
         })
         .unwrap();
     appearance(cx);

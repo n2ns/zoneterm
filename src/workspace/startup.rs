@@ -97,7 +97,7 @@ impl Workspace {
                         (host, None, Some(message))
                     }
                 };
-                let (id, home) = (host.id.clone(), host.directory.clone());
+                let (id, home) = (host.id.clone(), host.start_directory.clone());
                 app.hosts.start(host, others);
                 #[cfg(not(target_os = "macos"))]
                 app.start_shared_sync(cx);
@@ -109,7 +109,10 @@ impl Workspace {
                         app.open(root::join(&host, &path), cx);
                     }
                     Some((host @ Host::Windows, Some(path))) => {
-                        let home = app.hosts.get(&host).map(|host| host.directory.clone());
+                        let home = app
+                            .hosts
+                            .get(&host)
+                            .map(|host| app.directory_on(host).to_owned());
                         if let Some(path) = windows::from_native(&path).or(home) {
                             app.open(root::join(&host, &path), cx);
                         }

@@ -293,14 +293,14 @@ exit 2
             drop(term);
             app.open_handoff(win, cx);
             assert!(app.overlays.handoff.is_some());
-            let source = app.tabs.active;
+            let source = app.active();
             app.open_from_notification(1, win, cx);
-            assert_eq!(app.tabs.active, source);
+            assert_eq!(app.active(), source);
             app.confirm_handoff(&handoff::HandoffStep::Create, win, cx);
-            let target = app.tabs.active;
+            let target = app.active();
             assert_ne!(target, source);
             app.open_from_notification(1, win, cx);
-            assert_eq!(app.tabs.active, target);
+            assert_eq!(app.active(), target);
         })
         .unwrap();
     let skipped = std::cell::Cell::new(false);
@@ -333,7 +333,7 @@ exit 2
     handle
         .update(cx, |app, win, cx| {
             assert_ne!(app.current().unwrap().status, Status::Running);
-            let target = app.tabs.active.unwrap();
+            let target = app.active().unwrap();
             app.split_right(target, 1, cx);
             app.open(TMP.into(), cx);
             app.activate(target, cx);
@@ -365,14 +365,14 @@ exit 2
                 .directory
                 .clone();
             app.restore_history(directory.clone(), Agent::Pi, thread.clone(), cx);
-            let pending = app.tabs.active;
+            let pending = app.active();
             assert_eq!(app.tabs.len(), count + 1);
             assert_eq!(app.current().unwrap().thread, None);
             let other = app.tabs[0].id;
             app.open_from_notification(other, win, cx);
-            assert_eq!(app.tabs.active, Some(other));
+            assert_eq!(app.active(), Some(other));
             app.restore_history(directory, Agent::Pi, thread.clone(), cx);
-            assert_eq!(app.tabs.active, pending);
+            assert_eq!(app.active(), pending);
             assert_eq!(app.tabs.len(), count + 1);
         })
         .unwrap();
@@ -455,13 +455,13 @@ async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients)
     .await;
     handle
         .update(cx, |app, win, cx| {
-            while let Some(id) = app.tabs.active {
+            while let Some(id) = app.active() {
                 app.close_now(id, cx);
             }
             for &(agent, _) in clients {
                 app.launch_at(
-                    app.hosts.current().directory.clone(),
-                    app.tabs.active,
+                    app.directory().to_owned(),
+                    app.active(),
                     Some(crate::session::Launch::New(agent)),
                     cx,
                 );
@@ -596,7 +596,7 @@ async fn switches(handle: Handle, window: AnyWindowHandle, cx: &mut gpui::AsyncA
         handle
             .update(cx, |app, win, _| {
                 assert!(app.focus.is_focused(win));
-                assert!(seen.insert(app.tabs.active.unwrap()));
+                assert!(seen.insert(app.active().unwrap()));
                 if seen.len() == FOUR_CLIENTS.len() {
                     seen.clear();
                 }

@@ -39,7 +39,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .update(cx, |app, win, _| {
                 assert!(app.overlays.preferences.is_none() && app.focus.is_focused(win));
                 assert_eq!(app.sidebar.hidden, hidden);
-                assert_eq!(app.tabs.active, Some(1));
+                assert_eq!(app.active(), Some(1));
             })
             .unwrap();
     };
@@ -118,7 +118,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             t.press("escape", cx);
             handle
                 .update(cx, |app, _, _| {
-                    assert!(app.overlays.menu.is_none() && app.tabs.active == Some(1));
+                    assert!(app.overlays.menu.is_none() && app.active() == Some(1));
                 })
                 .unwrap();
         }
@@ -128,14 +128,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .update(cx, |app, win, _| {
                 assert!(app.overlays.menu.is_none() && app.focus.is_focused(win));
                 assert_eq!(app.sidebar.hidden, hidden);
-                assert_eq!(app.tabs.active, Some(active));
+                assert_eq!(app.active(), Some(active));
             })
             .unwrap();
     }
     t.open_workspace_panel(cx);
     t.click(335., 51., cx);
     handle
-        .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(1)))
+        .update(cx, |app, _, _| assert_eq!(app.active(), Some(1)))
         .unwrap();
     t.click(580., 18., cx);
     handle
@@ -148,7 +148,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, _| {
             assert!(app.overlays.search.is_none() && app.focus.is_focused(win));
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             assert_eq!(app.panes().members(2), [1, 2]);
         })
         .unwrap();
@@ -180,7 +180,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         let copy = handle
             .update(cx, |app, win, cx| {
                 app.refresh_tab(index, win, cx);
-                let tab = app.tabs.current_mut().unwrap();
+                let tab = app.current_mut().unwrap();
                 assert!(tab.title.starts_with("test@host:"));
                 tab.cwd.clone_from(&path);
                 cx.notify();
@@ -201,7 +201,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     }
     handle
         .update(cx, |app, _, cx| {
-            let tab = app.tabs.current_mut().unwrap();
+            let tab = app.current_mut().unwrap();
             (tab.cwd, tab.title) = original;
             cx.notify();
         })
@@ -237,7 +237,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .update(cx, |app, win, _| {
                 assert_eq!(app.sidebar.hidden, hidden);
                 assert!(app.sidebar.collapsed.contains(&app.tabs[0].directory));
-                assert_eq!(app.tabs.active, Some(2));
+                assert_eq!(app.active(), Some(2));
                 assert!(app.focus.is_focused(win));
             })
             .unwrap();
@@ -254,7 +254,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.sidebar.collapsed.is_empty());
-            assert_eq!(app.tabs.active, Some(1));
+            assert_eq!(app.active(), Some(1));
         })
         .unwrap();
     t.press("ctrl-tab", cx);

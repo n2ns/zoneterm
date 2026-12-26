@@ -222,13 +222,11 @@ impl Tab {
     }
 }
 
-/// Terminals in sidebar order, plus the selection, pins and id allocation that refer to
-/// them. Structural changes go through the methods here so ids stay unique and numbers
-/// stay ordered; reads and in-place edits use the slice.
+/// Terminals in sidebar order, plus the pins and id allocation that refer to them. Their
+/// workspace knows which one is selected. Structural changes go through the methods here so ids
+/// stay unique and numbers stay ordered; reads and in-place edits use the slice.
 pub(crate) struct Tabs {
     tabs: Vec<Tab>,
-    /// The terminal that receives input.
-    pub active: Option<usize>,
     /// Pinned terminals stay at the top of their group and pane.
     pub pinned: HashSet<usize>,
     next_id: usize,
@@ -238,7 +236,6 @@ impl Default for Tabs {
     fn default() -> Self {
         Self {
             tabs: Vec::new(),
-            active: None,
             pinned: HashSet::new(),
             next_id: 1,
         }
@@ -303,14 +300,6 @@ impl Tabs {
 
     pub fn live_mut(&mut self, id: usize) -> Option<&mut Tab> {
         self.get_mut(id).filter(|t| !t.exited && !t.idle.sleeping)
-    }
-
-    pub fn current(&self) -> Option<&Tab> {
-        self.get(self.active?)
-    }
-
-    pub fn current_mut(&mut self) -> Option<&mut Tab> {
-        self.get_mut(self.active?)
     }
 
     pub fn is_pinned(&self, id: usize) -> bool {
@@ -550,13 +539,10 @@ mod tests {
     }
 
     #[test]
-    fn lookups_selection_and_pins_follow_ids() {
+    fn lookups_and_pins_follow_ids() {
         let mut tabs = Tabs::default();
         let a = add(&mut tabs, "/a");
         let b = add(&mut tabs, "/a");
-        assert!(tabs.current().is_none());
-        tabs.active = Some(b);
-        assert_eq!(tabs.current().unwrap().id, b);
         assert_eq!(tabs.index_of(b), Some(1));
         tabs.get_mut(a).unwrap().exited = true;
         assert!(tabs.live(a).is_none() && tabs.get(a).is_some());

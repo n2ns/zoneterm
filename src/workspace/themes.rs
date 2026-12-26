@@ -131,7 +131,7 @@ impl Workspace {
             }
             Scope::Folder => return self.set_folder_theme(value.map(Some), cx),
             Scope::Tab => {
-                if let Some(tab) = self.tabs.active.and_then(|id| self.tabs.get_mut(id)) {
+                if let Some(tab) = self.active().and_then(|id| self.tabs.get_mut(id)) {
                     tab.theme = value;
                     cx.notify();
                 }

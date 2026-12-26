@@ -7,7 +7,7 @@ use alacritty_terminal::{
 use gpui::WindowHandle;
 
 fn screen(app: &Workspace) -> String {
-    screen_of(app, app.tabs.active.unwrap())
+    screen_of(app, app.active().unwrap())
 }
 
 /// The screen with soft-wrapped output joined, for counting reports.
@@ -226,8 +226,8 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
         .unwrap();
     wait(cx, "native window activation", &|app| {
         app.terminal_focus.active
-            && app.tabs.active.is_some()
-            && app.terminal_focus.reported == app.tabs.active
+            && app.active().is_some()
+            && app.terminal_focus.reported == app.active()
     })
     .await;
     wait(cx, "focus reporting", &|app| {
@@ -237,7 +237,7 @@ pub(super) async fn pointer_and_focus(handle: WindowHandle<Workspace>, cx: &mut 
     .await;
     let first = handle
         .update(cx, |app, _, cx| {
-            let first = app.tabs.active.unwrap();
+            let first = app.active().unwrap();
             app.launch_at(TMP.into(), None, None, cx);
             first
         })
@@ -703,14 +703,14 @@ pub(super) async fn scrolled_back(t: Desktop, cx: &mut gpui::AsyncApp) {
             app.replace_and_mark_text_in_range(None, "pin", None, win, cx);
             assert_eq!(offset(app), 0, "composing left the prompt out of view");
             app.unmark_text(win, cx);
-            app.tabs.current_mut().unwrap().exited = true;
+            app.current_mut().unwrap().exited = true;
         })
         .unwrap();
     t.press("shift-pageup", cx);
     handle
         .update(cx, |app, _, _| {
             assert_ne!(offset(app), 0, "paging after the shell exited");
-            let tab = app.tabs.current_mut().unwrap();
+            let tab = app.current_mut().unwrap();
             tab.exited = false;
             tab.session.scroll_display(Scroll::Bottom);
             // The program draws below the output above.
@@ -795,14 +795,14 @@ pub(super) async fn unreported_presses(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, cx| {
             let font = app.settings.terminal_size;
             app.zoom_terminal(-40, cx);
-            let upper = app.tabs.active.unwrap();
+            let upper = app.active().unwrap();
             app.split_with(upper, true, None, cx);
             font
         })
         .unwrap();
     super::fit_viewport(window, 1500., 740., cx).await;
     let (upper, lower) = handle
-        .update(cx, |app, _, _| (app.panes()[0], app.tabs.active.unwrap()))
+        .update(cx, |app, _, _| (app.panes()[0], app.active().unwrap()))
         .unwrap();
     assert_ne!(upper, lower);
     live::until(handle, cx, "two shells", |app| {
@@ -870,7 +870,7 @@ pub(super) async fn unreported_presses(t: Desktop, cx: &mut gpui::AsyncApp) {
     click(far, Modifiers::default(), cx);
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.tabs.active, Some(upper));
+            assert_eq!(app.active(), Some(upper));
             assert!(app.focus.is_focused(win));
         })
         .unwrap();

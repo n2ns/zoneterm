@@ -173,7 +173,7 @@ fn assert_split_themes(app: &Workspace, win: &gpui::Window) {
     ] {
         let bounds = app.tabs.get(id).unwrap().view.bounds;
         let ink = Ink::new(theme, win.appearance());
-        let header = if app.tabs.active == Some(id) {
+        let header = if app.active() == Some(id) {
             colors::BACKGROUND
         } else {
             STRIP
@@ -185,7 +185,7 @@ fn assert_split_themes(app: &Workspace, win: &gpui::Window) {
                 image.get_pixel(x, y).0[..3],
                 expected[1..],
                 "tab {id} at {x},{y} with focus on {:?}",
-                app.tabs.active
+                app.active()
             );
         }
     }

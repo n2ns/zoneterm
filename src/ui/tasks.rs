@@ -220,7 +220,7 @@ impl Workspace {
                     })
                     .id(("task", id))
                     .cursor_pointer()
-                    .when(self.tabs().active == Some(id), |s| {
+                    .when(self.active() == Some(id), |s| {
                         s.bg(ink.rgb(0x20332f)).child(ink.glyph("check", 15., MINT))
                     })
                     .hover(move |s| s.bg(ink.rgb(HOVER)))

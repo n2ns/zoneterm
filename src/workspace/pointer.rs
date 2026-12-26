@@ -215,7 +215,7 @@ impl Workspace {
         // Right-click always pastes. Claude Code reports the mouse but ignores this button.
         if e.button == MouseButton::Right {
             drop(term);
-            if self.tabs.active != Some(id) || self.text.edit.is_some() {
+            if self.active() != Some(id) || self.text.edit.is_some() {
                 self.activate(id, cx);
             }
             self.focus.focus(window, cx);
@@ -237,7 +237,7 @@ impl Workspace {
                 && let Some(url) = links::at(tab, e.position, &self.metrics)
             {
                 drop(term);
-                if self.tabs.active != Some(id) || self.text.edit.is_some() {
+                if self.active() != Some(id) || self.text.edit.is_some() {
                     self.activate(id, cx);
                 }
                 self.focus.focus(window, cx);
@@ -268,7 +268,7 @@ impl Workspace {
             term.selection = Some(Selection::new(ty, start, side));
         }
         drop(term);
-        if self.tabs.active != Some(id) || self.text.edit.is_some() {
+        if self.active() != Some(id) || self.text.edit.is_some() {
             self.activate(id, cx);
         }
         self.focus.focus(window, cx);
@@ -295,7 +295,7 @@ impl Workspace {
             return;
         }
         let pressed = if let Some(button) = e.pressed_button {
-            if self.tabs.active != Some(id) {
+            if self.active() != Some(id) {
                 return;
             }
             if let Some((start, _)) = &self.pointer.pressed.link
@@ -358,7 +358,7 @@ impl Workspace {
     ) {
         // Other panes get mouse_up_out before mouse_up reaches the pane that started the drag.
         // Only that pane can end it.
-        if self.tabs.active != Some(id) {
+        if self.active() != Some(id) {
             return;
         }
         if e.button == MouseButton::Left

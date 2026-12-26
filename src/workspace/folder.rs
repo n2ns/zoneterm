@@ -147,7 +147,10 @@ impl Workspace {
 
     /// Browse `host` from where its terminals start.
     pub(super) fn browse_host(&mut self, host: Host, cx: &mut Context<Self>) {
-        let start = self.hosts.get(&host).map_or("", |host| &host.directory);
+        let start = self
+            .hosts
+            .get(&host)
+            .map_or("", |host| self.directory_on(host));
         let path = if start.starts_with('/') && !start.starts_with("//") {
             start.to_owned()
         } else {
@@ -172,7 +175,7 @@ impl Workspace {
                 let host = self.hosts.get(&picker.host);
                 picker.host.is_ssh()
                     && host.is_some_and(|host| {
-                        host.directory == picker.path || host.recent.contains(&picker.path)
+                        self.directory_on(host) == picker.path || host.recent.contains(&picker.path)
                     })
             };
             // The list of drives is not a folder.

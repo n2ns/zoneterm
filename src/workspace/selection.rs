@@ -17,8 +17,8 @@ impl TerminalFocus {
         }
     }
 
-    fn target(&self, tabs: &Tabs, overlays: &overlays::Overlays) -> Option<usize> {
-        tabs.active.filter(|_| {
+    fn target(&self, active: Option<usize>, overlays: &overlays::Overlays) -> Option<usize> {
+        active.filter(|_| {
             self.active
                 && overlays.preview.is_none()
                 && overlays.preferences.is_none()
@@ -52,7 +52,7 @@ impl Workspace {
     }
 
     pub(super) fn focused_terminal(&self) -> Option<usize> {
-        self.terminal_focus.target(&self.tabs, &self.overlays)
+        self.terminal_focus.target(self.active(), &self.overlays)
     }
 
     pub(super) fn set_window_active(&mut self, active: bool, cx: &mut Context<Self>) {
@@ -71,12 +71,12 @@ impl Workspace {
             .overlays
             .find
             .as_ref()
-            .is_some_and(|f| Some(f.id) != self.tabs.active)
+            .is_some_and(|f| Some(f.id) != self.active())
         {
             self.close_find(cx);
         }
         for index in 0..self.tabs.len() {
-            if Some(self.tabs[index].id) != self.tabs.active {
+            if Some(self.tabs[index].id) != self.active() {
                 self.tabs[index].cancel_restart_check();
             }
             let visible = self
@@ -112,11 +112,10 @@ impl Workspace {
         }
         self.overlays.context_menu = None;
         self.overlays.preview = None;
-        if self.tabs.active != Some(id) || self.text.edit.is_some() {
+        if self.active() != Some(id) || self.text.edit.is_some() {
             self.text.cancel_composition();
         }
-        self.projects
-            .select_tab(&mut self.tabs, &mut self.hosts, index);
+        self.projects.select_tab(&self.tabs, index);
         self.text.edit = None;
         self.error = None;
         self.sync_visible_tabs(cx);
@@ -171,7 +170,7 @@ impl Workspace {
     ) {
         let Some(index) = self
             .ordered_sessions()
-            .position(|id| Some(id) == self.tabs.active)
+            .position(|id| Some(id) == self.active())
         else {
             return;
         };

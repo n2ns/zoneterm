@@ -30,7 +30,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let grid = handle
         .update(cx, |app, win, _| {
             assert_eq!(app.panes().len(), 4);
-            assert_eq!(app.tabs.active, Some(app.panes()[0]));
+            assert_eq!(app.active(), Some(app.panes()[0]));
             let bounds = |i: usize| app.tabs.get(app.panes()[i]).unwrap().view.bounds;
             assert_eq!(bounds(0).right().round(), px(575.));
             assert_eq!(bounds(0).bottom().round(), px(281.));
@@ -75,7 +75,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert!(!app.tabs.contains(added));
             assert_eq!(&app.panes()[..], grid.map(|(id, _)| id));
-            assert_eq!(app.tabs.active, Some(grid[2].0));
+            assert_eq!(app.active(), Some(grid[2].0));
             for (id, bounds) in grid {
                 assert_eq!(app.tabs.get(id).unwrap().view.bounds, bounds);
             }
@@ -87,7 +87,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert_eq!(app.panes().len(), 4);
             assert_eq!(app.tabs.len(), 5);
-            app.tabs.active.unwrap()
+            app.active().unwrap()
         })
         .unwrap();
     t.click(489., 311., cx);
@@ -97,7 +97,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.panes().len(), 5);
             assert_eq!(app.panes()[2], grid[2].0);
             assert_eq!(app.panes()[3], existing);
-            assert_eq!(app.tabs.active, Some(existing));
+            assert_eq!(app.active(), Some(existing));
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
@@ -105,14 +105,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.tabs.len(), 4);
-            assert_eq!(app.tabs.active, Some(grid[2].0));
+            assert_eq!(app.active(), Some(grid[2].0));
             assert_eq!(&app.panes()[..], grid.map(|(id, _)| id));
         })
         .unwrap();
     t.click(710., 431., cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.tabs.active, Some(app.panes()[3]))
+            assert_eq!(app.active(), Some(app.panes()[3]))
         })
         .unwrap();
     // Handle the initial switch from mouse to keyboard
@@ -141,7 +141,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             let i = app
                 .tabs
                 .iter()
-                .position(|t| Some(t.id) == app.tabs.active)
+                .position(|t| Some(t.id) == app.active())
                 .unwrap();
             app.tabs[(i + 1) % app.tabs.len()].id
         })
@@ -153,7 +153,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.tabs.active, Some(expected));
+            assert_eq!(app.active(), Some(expected));
             assert!(app.focus.is_focused(win));
             assert!(app.frame.dirty, "按键分发前发生了多余绘制");
         })
@@ -201,7 +201,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     assert!(first == footer(cx));
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.tabs.active, Some(expected));
+            assert_eq!(app.active(), Some(expected));
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
@@ -229,7 +229,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, _| {
             assert_eq!(&app.panes()[..], [keep.0, keep.1]);
-            assert_eq!(app.tabs.active, Some(keep.1));
+            assert_eq!(app.active(), Some(keep.1));
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
@@ -277,7 +277,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, cx| {
             let mut launch = || {
                 app.launch_at(root.clone(), None, None, cx);
-                app.tabs.active.unwrap()
+                app.active().unwrap()
             };
             (launch(), launch())
         })
@@ -310,7 +310,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             let mut id = *app.panes().last().unwrap();
             for _ in 0..3 {
                 app.split_with(id, false, None, cx);
-                id = app.tabs.active.unwrap();
+                id = app.active().unwrap();
             }
             id
         })

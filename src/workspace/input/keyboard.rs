@@ -147,7 +147,7 @@ impl Workspace {
                 cx.notify();
             }
             KeyTarget::Terminal => {
-                let Some(tab) = self.tabs.active.and_then(|id| self.tabs.live_mut(id)) else {
+                let Some(tab) = self.active().and_then(|id| self.tabs.live_mut(id)) else {
                     return;
                 };
                 let Some(bytes) = keys::encode(key, || tab.session.mode()) else {

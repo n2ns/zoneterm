@@ -616,7 +616,7 @@ fn launcher_closes_with_its_pane(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.handle
         .update(cx, |app, win, cx| {
             app.choose_launch_default(None, Some(LaunchDefault::Ask), cx);
-            let id = app.tabs.active.unwrap();
+            let id = app.active().unwrap();
             app.split_in_direction(id, false, win, cx);
             assert!(app.overlays.launcher.is_some());
             app.close_now(id, cx);
@@ -682,7 +682,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert_eq!(app.tabs.len(), 3);
             assert!(app.overlays.launcher.is_none());
-            assert_eq!(app.tabs.active, Some(3));
+            assert_eq!(app.active(), Some(3));
         })
         .unwrap();
     launcher_closes_with_its_pane(t, cx);
@@ -708,7 +708,7 @@ pub(super) async fn live_agent(t: Desktop, cx: &mut gpui::AsyncApp) {
             && app.tabs[0].agent.is_none()
             && app.tabs[1].agent == Some(Agent::Pi)
             && app.tabs[1].directory == app.tabs[0].directory
-            && app.tabs.active == Some(2)
+            && app.active() == Some(2)
     })
     .await;
     // A new workspace starts the global default.
@@ -724,7 +724,7 @@ pub(super) async fn live_agent(t: Desktop, cx: &mut gpui::AsyncApp) {
     .await;
     // So do a split and every pane an arrangement adds.
     h.update(cx, |app, win, cx| {
-        app.split_in_direction(app.tabs.active.unwrap(), false, win, cx);
+        app.split_in_direction(app.active().unwrap(), false, win, cx);
         assert_eq!(app.panes().len(), 2);
         app.arrange(crate::panes::Arrangement::Grid, win, cx);
         assert_eq!(app.panes().len(), 4);

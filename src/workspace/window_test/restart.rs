@@ -265,7 +265,7 @@ impl Phase {
                 handle
                     .update(cx, |app, win, cx| {
                         assert!(app.focus.is_focused(win));
-                        let index = app.tabs.index_of(app.tabs.active.unwrap()).unwrap();
+                        let index = app.tabs.index_of(app.active().unwrap()).unwrap();
                         app.commit(&format!("N2Ncheck{index}"), cx);
                     })
                     .unwrap();
@@ -322,7 +322,7 @@ impl Phase {
                 if check_lazy {
                     app.zoom_pane(app.tabs[2].id, win, cx);
                     let layout = crate::workspace::restore::Snapshot::capture(app);
-                    while let Some(id) = app.tabs.active {
+                    while let Some(id) = app.active() {
                         app.close_now(id, cx);
                     }
                     assert!(app.restore_layout(Some(layout), cx));

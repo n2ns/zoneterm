@@ -123,7 +123,7 @@ impl Workspace {
             return;
         }
         if matches!(step, HandoffStep::Create) && draft.target.is_none() {
-            if self.tabs.active != Some(draft.source)
+            if self.active() != Some(draft.source)
                 || !self.hosts.current().agents.contains(&draft.agent)
             {
                 return;
@@ -132,7 +132,7 @@ impl Workspace {
             let id = self.tabs.next_id();
             let launch = Some(crate::session::Launch::New(draft.agent));
             self.launch_at(draft.directory.clone(), None, launch, cx);
-            if self.tabs.active == Some(id) {
+            if self.active() == Some(id) {
                 draft.target = Some(id);
                 self.overlays.handoff = Some(draft);
             }

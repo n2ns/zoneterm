@@ -305,7 +305,7 @@ impl Workspace {
             context.pinned = loaded.pinned;
             context.history = loaded.history;
             context.loaded = true;
-            self.set_start_directory(&host, loaded.directory);
+            self.set_start_directory(&host, loaded.start_directory);
             self.refresh_clients(&host, cx);
         } else {
             self.retry_clients(&host, cx);

@@ -262,7 +262,7 @@ impl Workspace {
             .collect::<Vec<_>>()
             .join(" · ");
         let name = host.id.clone();
-        let menu = root::join(&host.id, &host.directory);
+        let menu = root::join(&host.id, self.directory_on(host));
         let saved = host.id.is_ssh().then(|| host.id.clone());
         let action = |id, primary| {
             row()

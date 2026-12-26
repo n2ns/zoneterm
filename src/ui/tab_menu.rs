@@ -162,7 +162,7 @@ impl Workspace {
                                     let anchor =
                                         Bounds::new(win.mouse_position(), Default::default());
                                     app.new_terminal(
-                                        LaunchTarget::Current(app.host().directory.clone()),
+                                        LaunchTarget::Current(app.directory().to_owned()),
                                         anchor,
                                         win,
                                         cx,

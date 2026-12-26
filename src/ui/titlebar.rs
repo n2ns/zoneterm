@@ -349,7 +349,7 @@ impl Workspace {
 
     /// Whether a menu command applies now. The macOS menu bar uses the same rules.
     pub(crate) fn menu_enabled(&self, action: Action) -> bool {
-        let active = self.tabs().active.is_some();
+        let active = self.active().is_some();
         match action {
             Action::Close
             | Action::Rename
@@ -431,7 +431,7 @@ impl Workspace {
                         .on_click(invoke(action))
                 })
         };
-        let active = self.tabs().active.is_some();
+        let active = self.active().is_some();
         let item = |action| item(action, self.menu_enabled(action));
         match menu {
             Menu::Terminals => self.terminals_popup(window, cx),

@@ -10,7 +10,7 @@ use gpui::Point;
 impl Workspace {
     pub(crate) fn toggle_fullscreen(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.cancel_terminal_drag(win, cx);
-        self.projects.layout_mut().cancel_resize();
+        self.projects.cancel_resize();
         self.end_sidebar_drag();
         self.overlays.menu = None;
         self.overlays.context_menu = None;
@@ -95,7 +95,7 @@ impl Workspace {
             return;
         }
         self.sidebar.hidden = self.settings.sidebar_hidden;
-        if let Some(id) = self.tabs.active {
+        if let Some(id) = self.active() {
             self.reveal_tab(id);
         }
     }
@@ -164,7 +164,7 @@ fn min_panes(mode: Arrangement) -> usize {
 
 impl Workspace {
     pub(crate) fn arrange(&mut self, mode: Arrangement, win: &mut Window, cx: &mut Context<Self>) {
-        let Some(active) = self.tabs.active else {
+        let Some(active) = self.active() else {
             return;
         };
         if self.projects.panes().len() < min_panes(mode) {
@@ -182,13 +182,13 @@ impl Workspace {
         win: &Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(active) = self.tabs.active else {
+        let Some(active) = self.active() else {
             return;
         };
         self.projects.arrange(mode, self.pane_area(win));
         // Only a failure below may skip activation. Activation clears older errors anyway.
         self.error = None;
-        let directory = self.hosts.current().directory.clone();
+        let directory = self.directory().to_owned();
         for _ in self.projects.panes().len()..min_panes(mode) {
             let last = self.projects.panes().last().copied();
             self.launch_at(directory.clone(), last, launch.clone(), cx);
@@ -231,9 +231,7 @@ impl Workspace {
                 Some(tab) => &tab.directory,
                 None => return,
             },
-            LaunchTarget::Arrange(_) => self
-                .project_root()
-                .unwrap_or(&self.hosts.current().directory),
+            LaunchTarget::Arrange(_) => self.project_root().unwrap_or(self.directory()),
         };
         let host = self.target_host(&target);
         let launch = match host.default_launch(&self.settings, root) {
@@ -363,21 +361,27 @@ impl Workspace {
     }
 
     pub(crate) fn start_divider_drag(&mut self, id: DividerId, offset: f32) {
-        self.projects.layout_mut().start_resize(id, offset);
+        if let Some(layout) = self.projects.layout_mut() {
+            layout.start_resize(id, offset);
+        }
     }
 
     pub(crate) fn drag_divider(&mut self, divider: Divider, position: f32) {
-        self.projects.layout_mut().drag_divider(divider, position);
+        if let Some(layout) = self.projects.layout_mut() {
+            layout.drag_divider(divider, position);
+        }
     }
 
     pub(crate) fn end_divider_drag(&mut self) {
-        self.projects.layout_mut().cancel_resize();
+        self.projects.cancel_resize();
     }
 
     pub(crate) fn zoom_pane(&mut self, id: usize, win: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(win, cx);
         self.activate(id, cx);
-        self.projects.layout_mut().toggle_zoom(id);
+        if let Some(layout) = self.projects.layout_mut() {
+            layout.toggle_zoom(id);
+        }
         self.sync_visible_tabs(cx);
         cx.notify();
     }

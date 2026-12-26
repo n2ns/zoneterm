@@ -43,7 +43,7 @@ pub(super) async fn search_and_navigation(t: Desktop, cx: &mut gpui::AsyncApp) {
             let ready = handle
                 .update(cx, |app, _, _| {
                     let search = app.overlays.search.as_ref().unwrap();
-                    assert_eq!(app.tabs.active, Some(2));
+                    assert_eq!(app.active(), Some(2));
                     assert_eq!(app.project_root(), Some(PROJECTS.as_str()));
                     if app.tabs[0].cwd != expected {
                         return false;
@@ -75,11 +75,11 @@ pub(super) async fn search_and_navigation(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, cx| {
             app.open_from_notification(1, win, cx);
             assert!(app.overlays.search.is_none());
-            assert_eq!(app.tabs.active, Some(1));
+            assert_eq!(app.active(), Some(1));
             app.set_about(true, win, cx);
             app.open_from_notification(2, win, cx);
             assert!(!app.overlays.about && app.focus.is_focused(win));
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
         })
         .unwrap();
 }
@@ -173,11 +173,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(
-                app.tabs.active,
-                Some(1),
-                "sidebar click lost on agent change"
-            );
+            assert_eq!(app.active(), Some(1), "sidebar click lost on agent change");
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
@@ -265,7 +261,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         handle
             .update(cx, |app, win, _| {
                 assert!(!app.sidebar.hidden && app.focus.is_focused(win));
-                assert_eq!(app.tabs.active, Some(id));
+                assert_eq!(app.active(), Some(id));
             })
             .unwrap();
     }
@@ -281,7 +277,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.click(790. + caption, 99., cx);
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.tabs.active, Some(1));
+            assert_eq!(app.active(), Some(1));
             assert!(app.sidebar.hidden && app.focus.is_focused(win));
             app.settings.system_notifications = true;
             app.alerts.notifications.sent.clear();
@@ -304,7 +300,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .await;
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             assert!(app.focus.is_focused(win));
         })
         .unwrap();
@@ -316,7 +312,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         open_running(cx);
         t.click(790. + caption, if id == 1 { 99. } else { 149. }, cx);
         handle
-            .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(id)))
+            .update(cx, |app, _, _| assert_eq!(app.active(), Some(id)))
             .unwrap();
     }
     t.send_title(1, "Claude Code · Waiting for input", cx);
@@ -380,7 +376,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .await;
     t.open_workspace_panel(cx);
     handle
-        .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(2)))
+        .update(cx, |app, _, _| assert_eq!(app.active(), Some(2)))
         .unwrap();
     let first_label = point(px(320.), px(62.));
     t.mouse_gesture(MouseButton::Middle, first_label, first_label, cx);
@@ -445,7 +441,7 @@ async fn covered_terminal(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, cx| {
             let active = app.terminal_focus.active;
             app.set_window_active(true, cx);
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             active
         })
         .unwrap();

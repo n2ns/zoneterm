@@ -135,7 +135,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let active = self.tabs.active;
+        let active = self.active();
         let focused = self.focused_terminal();
         let palette = self.tab_palette(&self.tabs[index]);
         let tab = &mut self.tabs[index];
@@ -180,9 +180,8 @@ impl Workspace {
                 && self.overlays.preferences.is_none()
                 && self.overlays.preview.is_none()
                 && self.projects.panes().visible().contains(&id));
-        if changes.reported_cwd && active == Some(id) && self.hosts.current().directory != tab.cwd {
-            self.hosts.current_mut().directory.clone_from(&tab.cwd);
-            redraw = true;
+        if changes.reported_cwd && active == Some(id) {
+            redraw |= self.projects.set_directory(&tab.cwd);
         }
         if changes.status_changed {
             self.alerts.status_changed(

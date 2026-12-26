@@ -170,10 +170,7 @@ impl Workspace {
     }
 
     pub(super) fn close_now(&mut self, id: usize, cx: &mut Context<Self>) {
-        let Some(closed) = self
-            .projects
-            .remove_tab(&mut self.tabs, &mut self.hosts, id)
-        else {
+        let Some(closed) = self.projects.remove_tab(&mut self.tabs, id) else {
             return;
         };
         self.alerts.notifications.dismiss(id);
@@ -191,7 +188,7 @@ impl Workspace {
         if let Some((target, _)) = &self.overlays.launcher
             && match target {
                 LaunchTarget::Split { id, .. } => !self.tabs.contains(*id),
-                LaunchTarget::Arrange(_) => self.tabs.active.is_none(),
+                LaunchTarget::Arrange(_) => self.active().is_none(),
                 LaunchTarget::Current(_) | LaunchTarget::Workspace(_) => false,
             }
         {

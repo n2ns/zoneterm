@@ -111,7 +111,7 @@ impl Workspace {
     ) -> Stateful<Div> {
         let tab = self.tabs().get(id).unwrap();
         let ink = self.tab_ink(tab);
-        let active = self.tabs().active == Some(id);
+        let active = self.active() == Some(id);
         let single = selected && self.panes().members(id).len() == 1;
         let background = ink.color(if active {
             colors::BACKGROUND
@@ -210,7 +210,7 @@ impl Workspace {
         let tab = self.tabs().get(id).unwrap();
         let ink = self.tab_ink(tab);
         let members = self.panes().members(id);
-        let active = self.tabs().active == Some(id);
+        let active = self.active() == Some(id);
         let active_header = members.len() == 1 && active;
         let bar = self.tab_bar(self.panes().groups(), id, rect);
         let header = row()
@@ -655,7 +655,7 @@ impl Workspace {
                     |_, _, _| (),
                     move |bounds, _, window, cx| {
                         let app = view.read(cx);
-                        let active = app.tabs().active == Some(id)
+                        let active = app.active() == Some(id)
                         && !app.overlays().blocks_chrome()
                         // Its keys must not go to an input method.
                         && app.overlays().menu.is_none()

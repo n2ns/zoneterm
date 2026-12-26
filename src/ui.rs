@@ -333,7 +333,7 @@ impl Workspace {
     pub(crate) fn status_path(&self) -> Option<gpui::SharedString> {
         let root = self.project_root()?;
         let tab = self.current();
-        let path = tab.map_or(self.host().directory.as_str(), |tab| &tab.cwd);
+        let path = tab.map_or(self.directory(), |tab| tab.cwd.as_str());
         // A nested SSH shell can name its own directory. Keep the full monitored path
         // when the login shell just abbreviated its home directory in the title.
         if let Some(tab) = tab

@@ -49,7 +49,7 @@ impl Workspace {
 
     pub(super) fn home_launch_button(&self, cx: &Context<Self>) -> Div {
         let ink = self.ink();
-        let target = LaunchTarget::Current(self.host().directory.clone());
+        let target = LaunchTarget::Current(self.directory().to_owned());
         Self::measured_button(|bounds| {
             let button = |id| {
                 row()

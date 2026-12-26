@@ -8,11 +8,11 @@ use alacritty_terminal::grid::Scroll;
 
 impl Workspace {
     pub(crate) fn next_pending(&self) -> Option<usize> {
-        crate::tabs::activity::next_task(&self.tabs, self.tabs.active, Status::Waiting)
+        crate::tabs::activity::next_task(&self.tabs, self.active(), Status::Waiting)
     }
 
     pub(crate) fn next_completed(&self) -> Option<usize> {
-        crate::tabs::activity::next_task(&self.tabs, self.tabs.active, Status::Done)
+        crate::tabs::activity::next_task(&self.tabs, self.active(), Status::Done)
     }
 
     // Menus and shortcuts share one handler for consistent
@@ -49,7 +49,7 @@ impl Workspace {
                     |tab| tab.view.bounds.top_right(),
                 );
                 self.new_terminal(
-                    LaunchTarget::Current(self.hosts.current().directory.clone()),
+                    LaunchTarget::Current(self.directory().to_owned()),
                     gpui::Bounds::new(anchor, Default::default()),
                     win,
                     cx,
@@ -68,7 +68,7 @@ impl Workspace {
             }
             Action::Rename => self.begin_edit(cx),
             Action::Close => {
-                if let Some(id) = self.tabs.active {
+                if let Some(id) = self.active() {
                     self.close(id, cx);
                 }
             }
@@ -88,12 +88,12 @@ impl Workspace {
                 }
             }
             Action::Split => {
-                if let Some(id) = self.tabs.active {
+                if let Some(id) = self.active() {
                     self.split_current(id, win, cx);
                 }
             }
             Action::Collapse => {
-                if let Some(id) = self.tabs.active
+                if let Some(id) = self.active()
                     && self.projects.panes().len() > 1
                 {
                     self.collapse(id, win, cx);

@@ -193,7 +193,7 @@ fn two_tabs(desktop: Desktop, cx: &mut gpui::AsyncApp) -> Vec<u8> {
     handle
         .update(cx, |app, _, cx| {
             assert_eq!(app.tabs.len(), 2);
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             assert_eq!(app.tabs[1].agent, None);
             app.begin_edit(cx);
             app.commit("第二个会话", cx);
@@ -208,9 +208,9 @@ async fn exit(desktop: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = desktop.handle;
     let (previous, shell) = handle
         .update(cx, |app, _, cx| {
-            let previous = app.tabs.active.unwrap();
+            let previous = app.active().unwrap();
             app.launch_at(app.current().unwrap().cwd.clone(), None, None, cx);
-            (previous, app.tabs.active.unwrap())
+            (previous, app.active().unwrap())
         })
         .unwrap();
     assert_ne!(shell, previous);
@@ -226,12 +226,12 @@ async fn exit(desktop: Desktop, cx: &mut gpui::AsyncApp) {
     // The files of a closed workspace go with it.
     handle
         .update(cx, |app, _, cx| {
-            assert_eq!(app.hosts.current().directory, PROJECTS.as_str());
+            assert_eq!(app.directory(), PROJECTS.as_str());
             app.new_in_project("/usr", cx);
             app.open_project_tree(cx);
-            assert_eq!(app.hosts.current().directory, "/usr");
+            assert_eq!(app.directory(), "/usr");
             // The shell went to another folder.
-            app.hosts.current_mut().directory = "/usr/share".into();
+            app.projects.set_directory("/usr/share");
         })
         .unwrap();
     handle
@@ -251,7 +251,7 @@ async fn exit(desktop: Desktop, cx: &mut gpui::AsyncApp) {
             }
             assert!(app.project_root().is_none());
             assert!(app.overlays.find.is_none());
-            assert_eq!(app.hosts.current().directory, "/usr");
+            assert_eq!(app.directory(), "/usr");
             assert_eq!(app.status_path(), None);
             let tree = app.sidebar.tree.as_ref().unwrap();
             assert_eq!(tree.model.rows.len(), 1);

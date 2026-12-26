@@ -243,7 +243,7 @@ impl Workspace {
                 };
                 offer.checking = None;
                 cx.notify();
-                if app.tabs.active != Some(id)
+                if app.active() != Some(id)
                     || app.overlays.blocks_text()
                     || app.overlays.search.is_some()
                     || app.overlays.preferences.is_some()
@@ -334,14 +334,11 @@ impl Workspace {
     }
 
     pub(super) fn pty_changed(&mut self, id: usize) {
-        if self.tabs.active == Some(id) {
+        if self.active() == Some(id) {
             self.text.cancel_composition();
             self.pointer.pressed.clear();
             self.terminal_focus.reported = None;
-            self.hosts
-                .current_mut()
-                .directory
-                .clone_from(&self.tabs.get(id).unwrap().cwd);
+            self.projects.set_directory(&self.tabs.get(id).unwrap().cwd);
         }
         if self
             .overlays

@@ -166,7 +166,7 @@ impl Workspace {
             .py(px(6.))
             .cursor_pointer()
             .hover(move |s| s.bg(ink.rgb(HOVER)))
-            .when(self.tabs().active == Some(id), |s| s.bg(ink.rgb(0x262b2e)))
+            .when(self.active() == Some(id), |s| s.bg(ink.rgb(0x262b2e)))
             .child(label)
             .when_some(
                 tab.reply_preview

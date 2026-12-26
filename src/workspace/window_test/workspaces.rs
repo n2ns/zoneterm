@@ -31,14 +31,14 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(&app.panes()[..], [2]);
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
         })
         .unwrap();
     t.press(shortcut!("2"), cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(&app.panes()[..], [4, 5, 3]);
-            assert_eq!(app.tabs.active, Some(3));
+            assert_eq!(app.active(), Some(3));
         })
         .unwrap();
     // Include an empty workspace so direction and wraparound are observable.
@@ -103,7 +103,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                     win,
                     cx,
                 );
-                assert_eq!(app.tabs.active, Some(id));
+                assert_eq!(app.active(), Some(id));
                 assert!(app.focus.is_focused(win));
             })
             .unwrap();
@@ -149,7 +149,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         handle
             .update(cx, |app, win, _| {
                 assert_eq!(&app.panes()[..], order);
-                assert_eq!(app.tabs.active, Some(active));
+                assert_eq!(app.active(), Some(active));
                 assert!(app.focus.is_focused(win));
                 assert!(app.tabs.iter().map(|tab| tab.id).eq([2, 5, 4, 3]));
             })
@@ -209,14 +209,14 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.overlays.tab_menu_id(), Some(2));
-            assert_eq!(app.tabs.active, Some(4));
+            assert_eq!(app.active(), Some(4));
         })
         .unwrap();
     t.click(140., 168., cx);
     handle
         .update(cx, |app, win, _| {
             assert!(app.overlays.context_menu.is_none() && app.tabs.is_pinned(2));
-            assert_eq!(app.tabs.active, Some(4));
+            assert_eq!(app.active(), Some(4));
             assert_eq!(&app.panes()[..], [5, 4]);
             assert!(app.focus.is_focused(win));
         })
@@ -228,7 +228,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, cx| {
             assert_eq!(&app.panes()[..], [5, 4]);
             assert_eq!(app.project_roots().count(), 2);
-            assert_eq!(app.tabs.active, Some(4));
+            assert_eq!(app.active(), Some(4));
             app.request_close_project(PROJECTS.as_str(), cx);
             assert_eq!(app.project_roots().count(), 1);
         })
@@ -245,7 +245,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.context_menu.is_none() && app.tabs.is_pinned(5));
-            assert_eq!(app.tabs.active, Some(4));
+            assert_eq!(app.active(), Some(4));
         })
         .unwrap();
     t.mouse_gesture(MouseButton::Right, fourth, fourth, cx);
@@ -267,7 +267,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(&app.panes()[..], [5, 4]);
-            assert_eq!(app.tabs.active, Some(4));
+            assert_eq!(app.active(), Some(4));
             assert_eq!(app.tabs.len(), 3);
         })
         .unwrap();
@@ -275,7 +275,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, _| {
             assert_eq!(&app.panes()[..], [4]);
-            assert_eq!(app.tabs.active, Some(4));
+            assert_eq!(app.active(), Some(4));
             assert_eq!(app.tabs.len(), 2);
             assert!(app.tabs.iter().all(|tab| tab.id != 5));
             assert!(app.focus.is_focused(win));
@@ -291,7 +291,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert!(app.overlays.menu.is_none());
             assert_eq!(app.tabs.len(), 2);
-            assert_eq!(app.tabs.active, Some(6));
+            assert_eq!(app.active(), Some(6));
             assert_eq!(app.tabs[0].label(), tr!("终端 1", "Terminal 1"));
             assert_eq!(app.current().unwrap().label(), tr!("终端 2", "Terminal 2"));
         })
@@ -311,7 +311,7 @@ fn check_empty_workspace_clicks(t: Desktop, cx: &mut gpui::AsyncApp) {
         .handle
         .update(cx, |app, _, _| {
             assert_eq!(app.project_root(), Some(HOME.as_str()));
-            assert_eq!(app.tabs.active, Some(3));
+            assert_eq!(app.active(), Some(3));
             (ids(app), layout(app))
         })
         .unwrap();
@@ -322,7 +322,7 @@ fn check_empty_workspace_clicks(t: Desktop, cx: &mut gpui::AsyncApp) {
             .update(cx, |app, win, _| {
                 assert_eq!(app.project_root(), Some(root));
                 assert_eq!(ids(app), before);
-                assert_eq!(app.tabs.active, active);
+                assert_eq!(app.active(), active);
                 assert!(app.focus.is_focused(win));
                 assert!(app.overlays.launcher.is_none());
                 if active.is_some() {

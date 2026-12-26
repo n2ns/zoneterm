@@ -172,7 +172,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         handle
             .update(cx, |app, _, _| {
                 assert_eq!(app.tabs.len(), 1);
-                assert_eq!(app.tabs.active, Some(app.tabs[0].id));
+                assert_eq!(app.active(), Some(app.tabs[0].id));
                 assert_eq!(app.sidebar.collapsed.contains(TMP), collapsed);
             })
             .unwrap();
@@ -234,9 +234,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     t.gesture(seventh, seventh, cx);
     handle
-        .update(cx, |app, _, _| {
-            assert_eq!(app.tabs.active, Some(seventh_id))
-        })
+        .update(cx, |app, _, _| assert_eq!(app.active(), Some(seventh_id)))
         .unwrap();
     t.gesture(sixth, sixth, cx);
 
@@ -486,7 +484,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             app.projects.ensure(&other);
             app.switch_project(&other, cx);
             assert_eq!(app.hosts.current().id, names[0]);
-            assert_eq!(app.hosts.own().directory, second);
+            assert_eq!(app.hosts.own().start_directory, second);
             app.forget_host(&names[0], cx);
             app.switch_project(&root, cx);
         })
@@ -508,7 +506,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     let wsl = handle
         .update(cx, |app, _, cx| {
             app.choose_launch_default(None, Some(LaunchDefault::Agent(Agent::Codex)), cx);
-            app.hosts.get_mut(&Host::Windows).unwrap().directory = folder.clone();
+            app.hosts.get_mut(&Host::Windows).unwrap().start_directory = folder.clone();
             app.project_roots().map(str::to_owned).collect::<Vec<_>>()
         })
         .unwrap();
@@ -527,7 +525,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, cx| {
             assert!(app.overlays.launcher.is_none());
-            let shell = app.tabs.active.unwrap();
+            let shell = app.active().unwrap();
             app.close_now(shell, cx);
             let target = ui::LaunchTarget::Current(TMP.into());
             app.open_launcher(target, Default::default(), win, cx);
@@ -597,7 +595,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     let next = format!("{folder}/next");
     live::until(handle, cx, "the folder of PowerShell", |app| {
-        app.current().unwrap().cwd == next && app.hosts.current().directory == next
+        app.current().unwrap().cwd == next && app.directory() == next
     })
     .await;
     // Always asking offers the Command Prompt.
@@ -629,7 +627,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.gesture(row, row, cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.tabs.active, Some(powershell));
+            assert_eq!(app.active(), Some(powershell));
             // With the scrollbar.
             assert_eq!(app.scroll.children_count(), rows + 1);
         })

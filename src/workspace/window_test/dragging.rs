@@ -13,13 +13,13 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     for id in [1, 2] {
         t.press("ctrl-tab", cx);
         handle
-            .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(id)))
+            .update(cx, |app, _, _| assert_eq!(app.active(), Some(id)))
             .unwrap();
     }
     t.gesture(tab1, point(px(85.), px(120.)), cx);
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.tabs.active, Some(1));
+            assert_eq!(app.active(), Some(1));
             assert!(app.text.edit.is_none());
             assert!(app.focus.is_focused(win));
         })
@@ -32,7 +32,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .await;
         let echoed = handle
             .update(cx, |app, _, _| {
-                assert_eq!(app.tabs.active, Some(1));
+                assert_eq!(app.active(), Some(1));
                 let tab = app.current().unwrap();
                 let term = tab.session.grid_lock();
                 let p = term.grid().cursor.point;
@@ -63,7 +63,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(&app.panes()[..], [2]);
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
         })
         .unwrap();
     assert!(
@@ -148,14 +148,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(&app.panes()[..], [1, 2]);
-            assert_eq!(app.tabs.active, Some(1));
+            assert_eq!(app.active(), Some(1));
         })
         .unwrap();
     t.press("ctrl-tab", cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(&app.panes()[..], [1, 2]);
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             let left = app.tabs[0].view.bounds;
             let right = app.tabs[1].view.bounds;
             assert!(left.right() <= right.left() && right.size.width > px(300.));

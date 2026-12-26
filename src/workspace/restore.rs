@@ -94,7 +94,7 @@ impl Snapshot {
     pub(super) fn capture(app: &Workspace) -> Self {
         let projects = app
             .projects
-            .states(&app.tabs, &app.hosts)
+            .states(&app.tabs)
             .map(|(root, panes, active, cwd)| ProjectLayout {
                 root: root.into(),
                 cwd: cwd.into(),
@@ -253,10 +253,7 @@ impl Workspace {
         self.sidebar.activity = saved.activity_selected && !saved.tree_selected;
         self.sidebar.width = saved.sidebar_width;
         let Some(current) = saved.current else {
-            self.open(
-                root::join(&self.hosts.current().id, &self.hosts.current().directory),
-                cx,
-            );
+            self.open(root::join(&self.hosts.current().id, self.directory()), cx);
             if saved.tree_selected {
                 self.open_project_tree(cx);
             }
@@ -311,7 +308,7 @@ impl Workspace {
             })
             .collect();
         self.sidebar.collapsed = saved.collapsed;
-        self.projects.install(items, &mut self.tabs);
+        self.projects.install(items);
         self.switch_project_index(current, cx);
         if saved.tree_selected {
             self.open_project_tree(cx);

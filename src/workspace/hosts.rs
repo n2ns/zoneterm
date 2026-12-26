@@ -9,9 +9,9 @@ use zoneterm_engine::host::{self, Host};
 #[derive(Default)]
 pub(crate) struct HostContext {
     pub id: Host,
-    /// The current directory of the active terminal, used for new terminals. While another
-    /// host is current, the directory to start in.
-    pub directory: String,
+    /// Where the first terminal starts. `Workspace::directory_on` prefers the directory of the
+    /// active terminal.
+    pub start_directory: String,
     pub recent: Vec<String>,
     pub pinned: Vec<String>,
     pub(crate) directory_revision: u64,
@@ -99,7 +99,7 @@ impl HostContext {
             None => host::start_directory(&id, recent.first().map(String::as_str)),
         }?;
         Some(Self {
-            directory,
+            start_directory: directory,
             recent,
             pinned: settings::pinned_dirs(&id),
             history: History::load(&id),
@@ -223,7 +223,7 @@ fn each_root_belongs_to_its_own_host() {
     hosts.start(
         HostContext {
             id: Host::Wsl("Ubuntu".into()),
-            directory: "/home/me".into(),
+            start_directory: "/home/me".into(),
             ..Default::default()
         },
         Vec::new(),
@@ -234,9 +234,9 @@ fn each_root_belongs_to_its_own_host() {
     assert_eq!(hosts.host_of(&remote), dev);
     hosts.select(&remote);
     assert_eq!(hosts.current().id, dev);
-    hosts.current_mut().directory = "/work/src".into();
-    assert_eq!(hosts.of("/work").directory, "/home/me");
-    assert_eq!(hosts.of(&remote).directory, "/work/src");
+    hosts.current_mut().start_directory = "/work/src".into();
+    assert_eq!(hosts.of("/work").start_directory, "/home/me");
+    assert_eq!(hosts.of(&remote).start_directory, "/work/src");
     hosts.select("/work");
     assert_eq!(hosts.current().id, ubuntu);
     assert_eq!(hosts.ensure(&dev), 1);
@@ -255,7 +255,7 @@ fn each_root_belongs_to_its_own_host() {
 fn windows_itself_can_be_the_own_host() {
     let mut hosts = Hosts::default();
     let own = HostContext::load(Host::Windows, None).unwrap();
-    let home = root::join(&own.id, &own.directory);
+    let home = root::join(&own.id, &own.start_directory);
     hosts.start(own, Vec::new());
     assert_eq!(hosts.host_of(&home), Host::Windows);
     hosts.select(&home);

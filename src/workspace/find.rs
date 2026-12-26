@@ -51,7 +51,7 @@ impl Find {
 
 impl Workspace {
     pub(super) fn open_find(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.tabs.active else { return };
+        let Some(id) = self.active() else { return };
         self.text.cancel_composition();
         self.text.edit = None;
         self.pointer.pressed.clear();

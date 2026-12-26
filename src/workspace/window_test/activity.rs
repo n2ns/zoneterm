@@ -9,7 +9,7 @@ pub(super) async fn resume_pi(t: Desktop, cx: &mut gpui::AsyncApp) {
     let (thread, shell) = handle
         .update(cx, |app, win, _| {
             assert!(app.sidebar.activity && app.focus.is_focused(win));
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             let tab = app.current().unwrap();
             assert!(
                 tab.reply_preview
@@ -51,7 +51,7 @@ pub(super) async fn resume_pi(t: Desktop, cx: &mut gpui::AsyncApp) {
     .await;
     handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             assert_eq!(app.tabs.len(), 2);
             assert_eq!(app.project_root(), Some(HOME.as_str()));
             let tab = app.current().unwrap();
@@ -75,9 +75,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
     let (original, second) = handle
         .update(cx, |app, _, cx| {
-            let original = app.tabs.active.unwrap();
+            let original = app.active().unwrap();
             app.open(VAR_TMP.into(), cx);
-            (original, app.tabs.active.unwrap())
+            (original, app.active().unwrap())
         })
         .unwrap();
     live::until(handle, cx, "second workspace", |app| {
@@ -170,7 +170,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         t.press("f9", cx);
         handle
             .update(cx, |app, win, _| {
-                assert_eq!(app.tabs.active, Some(original));
+                assert_eq!(app.active(), Some(original));
                 assert!(app.sidebar.activity && !app.sidebar.hidden);
                 assert!(
                     !app.sidebar
@@ -191,7 +191,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.next_pending().is_none());
-            assert_eq!(app.tabs.active, Some(original));
+            assert_eq!(app.active(), Some(original));
         })
         .unwrap();
 
@@ -211,7 +211,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.menu == Some(ui::Menu::Tasks(Status::Waiting)));
-            assert_eq!(app.tabs.active, Some(original));
+            assert_eq!(app.active(), Some(original));
         })
         .unwrap();
     t.click(right - 240. + caption, 99., cx);
@@ -219,14 +219,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         handle
             .update(cx, |app, win, _| {
                 assert!(app.overlays.menu.is_none() && app.focus.is_focused(win));
-                assert_eq!(app.tabs.active, Some(id));
+                assert_eq!(app.active(), Some(id));
             })
             .unwrap();
         t.press("f9", cx);
     }
     let width = handle
         .update(cx, |app, win, _| {
-            assert_eq!(app.tabs.active, Some(original));
+            assert_eq!(app.active(), Some(original));
             assert!(app.focus.is_focused(win));
             assert!(app.sidebar.activity_clock.is_some());
             app.pane_area(win).left
@@ -234,7 +234,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     t.click(width - 20., 55., cx);
     handle
-        .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(second)))
+        .update(cx, |app, _, _| assert_eq!(app.active(), Some(second)))
         .unwrap();
     t.open_activity(cx);
     handle
@@ -252,13 +252,13 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, _| {
             assert!(app.sidebar.hidden);
             assert!(app.overlays.menu.is_none() && app.focus.is_focused(win));
-            assert_eq!(app.tabs.active, Some(original));
+            assert_eq!(app.active(), Some(original));
         })
         .unwrap();
     // A failed turn is not a completion. Both shortcuts work with the sidebar hidden.
     t.press("f8", cx);
     handle
-        .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(original)))
+        .update(cx, |app, _, _| assert_eq!(app.active(), Some(original)))
         .unwrap();
     t.send_title(second_index, "Codex · Done", cx);
     live::until(handle, cx, "one completion", |app| {
@@ -270,7 +270,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         handle
             .update(cx, |app, win, _| {
                 assert!(app.sidebar.hidden && app.focus.is_focused(win));
-                assert_eq!(app.tabs.active, Some(id));
+                assert_eq!(app.active(), Some(id));
             })
             .unwrap();
     }
@@ -284,7 +284,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         handle
             .update(cx, |app, win, _| {
                 assert!(app.focus.is_focused(win));
-                assert_eq!(app.tabs.active, Some(id));
+                assert_eq!(app.active(), Some(id));
             })
             .unwrap();
     }

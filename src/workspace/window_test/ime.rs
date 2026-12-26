@@ -200,7 +200,7 @@ async fn shells(handle: Handle, cx: &mut gpui::AsyncApp) {
     press(handle, cx, &[VK_CONTROL, VK_TAB]).await;
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.tabs.active, Some(1));
+            assert_eq!(app.active(), Some(1));
             assert_eq!(chinese(&app.tabs[0]), "中国");
             assert_eq!(chinese(&app.tabs[1]), "谢谢");
         })
@@ -212,7 +212,7 @@ async fn shells(handle: Handle, cx: &mut gpui::AsyncApp) {
         .unwrap();
     click(handle, cx, 80., 152.).await;
     handle
-        .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(2)))
+        .update(cx, |app, _, _| assert_eq!(app.active(), Some(2)))
         .unwrap();
     word(handle, cx, "shanghai").await;
     handle
@@ -224,7 +224,7 @@ async fn shells(handle: Handle, cx: &mut gpui::AsyncApp) {
     spell(handle, cx, "ni").await;
     press(handle, cx, &[VK_CONTROL, VK_TAB]).await;
     handle
-        .update(cx, |app, _, _| assert_eq!(app.tabs.active, Some(1)))
+        .update(cx, |app, _, _| assert_eq!(app.active(), Some(1)))
         .unwrap();
     word(handle, cx, "tianqi").await;
     spell(handle, cx, "ni").await;
@@ -266,7 +266,7 @@ async fn shells(handle: Handle, cx: &mut gpui::AsyncApp) {
     .await;
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.tabs.active, Some(1), "Ctrl released first")
+            assert_eq!(app.active(), Some(1), "Ctrl released first")
         })
         .unwrap();
 }
@@ -302,7 +302,7 @@ async fn ai_drafts(handle: Handle, cx: &mut gpui::AsyncApp) {
     for (i, (_, expected)) in DRAFTS.iter().enumerate() {
         handle
             .update(cx, |app, _, _| {
-                assert_eq!(app.tabs.active, Some(app.tabs[i].id))
+                assert_eq!(app.active(), Some(app.tabs[i].id))
             })
             .unwrap();
         word(handle, cx, "tianqi").await;

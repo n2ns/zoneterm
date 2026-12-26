@@ -53,7 +53,7 @@ impl Desktop {
                 app.tabs
                     .iter()
                     .filter(|tab| app.panes().contains(&tab.id))
-                    .map(|tab| (tab.view.bounds, app.tabs.active == Some(tab.id)))
+                    .map(|tab| (tab.view.bounds, app.active() == Some(tab.id)))
                     .collect::<Vec<_>>()
             })
             .unwrap();
@@ -246,7 +246,7 @@ impl Desktop {
                     return;
                 };
                 let (left, right) = edges.expect("missing drop preview");
-                assert_eq!(app.tabs.active, Some(id));
+                assert_eq!(app.active(), Some(id));
                 // Compare the preview with the tab highlight after the
                 // drop so content padding cannot skew the bounds.
                 let image = win.render_to_image().unwrap();
@@ -413,7 +413,7 @@ impl Desktop {
                 .update(cx, |app, win, _| {
                     assert_eq!(app.sidebar.hidden, hidden);
                     assert_eq!(app.settings.sidebar_hidden, hidden);
-                    assert_eq!(app.tabs.active, Some(2));
+                    assert_eq!(app.active(), Some(2));
                     assert!(app.focus.is_focused(win));
                 })
                 .unwrap();
@@ -436,7 +436,7 @@ impl Desktop {
         self.gesture(arrow, arrow, cx);
         handle
             .update(cx, |app, win, _| {
-                assert_eq!(app.tabs.active, id);
+                assert_eq!(app.active(), id);
                 assert!(app.focus.is_focused(win));
             })
             .unwrap();

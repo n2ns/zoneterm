@@ -54,7 +54,7 @@ impl Workspace {
         routing::composition_target(
             &self.overlays,
             self.text.edit.is_some(),
-            self.tabs.active,
+            self.active(),
             |id| self.tabs.live(id).is_some(),
         )
     }
@@ -74,7 +74,7 @@ impl Workspace {
             return;
         }
         if let Some(name) = self.text.edit.take()
-            && let Some(tab) = self.tabs.current_mut()
+            && let Some(tab) = self.current_mut()
         {
             let name = name.trim();
             tab.name = (!name.is_empty()).then(|| name.into());
@@ -114,13 +114,13 @@ impl Workspace {
                 self.error = None;
             }
             Field::Terminal if paste => {
-                if let Some(id) = self.tabs.active {
+                if let Some(id) = self.active() {
                     self.paste_into(id, text, cx);
                 }
                 return;
             }
             Field::Terminal => {
-                if let Some(tab) = self.tabs.active.and_then(|id| self.tabs.live_mut(id)) {
+                if let Some(tab) = self.active().and_then(|id| self.tabs.live_mut(id)) {
                     tab.cancel_restart_check();
                     tab.session.input(text.as_bytes().to_vec());
                 }

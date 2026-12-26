@@ -92,7 +92,7 @@ fn open(t: Desktop, name: &str, cx: &mut gpui::AsyncApp) {
                     app.open_launcher(target, button, win, cx);
                 }
                 "tab" => {
-                    let id = app.tabs.active.unwrap();
+                    let id = app.active().unwrap();
                     app.show_tab_menu(id, point(px(500.), px(200.)), win, cx);
                 }
                 _ => {
@@ -374,7 +374,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let index = t
         .handle
         .update(cx, |app, _, _| {
-            app.tabs.index_of(app.tabs.active.unwrap()).unwrap()
+            app.tabs.index_of(app.active().unwrap()).unwrap()
         })
         .unwrap();
     // The second click of a double click belongs to the previous step. macOS counts
@@ -392,7 +392,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         let button = t
             .handle
             .update(cx, |app, win, cx| {
-                let id = app.tabs.active.unwrap();
+                let id = app.active().unwrap();
                 let tab = app.tabs.get_mut(id).unwrap();
                 if count == 1 {
                     tab.agent = Some(agent);

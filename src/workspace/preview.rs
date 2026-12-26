@@ -117,7 +117,7 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let destination = self.tabs.active.and_then(|id| {
+        let destination = self.active().and_then(|id| {
             let tab = self.tabs.live(id)?;
             let target = tab.session.input_target(tab.agent, tab.thread.clone())?;
             let host = &self.hosts.current().id;
@@ -141,7 +141,7 @@ impl Workspace {
         let Some((id, target, text)) = menu.destination else {
             return;
         };
-        if self.tabs.active != Some(id) || self.overlays.protects_confirmation() {
+        if self.active() != Some(id) || self.overlays.protects_confirmation() {
             return;
         }
         let Some(tab) = self.tabs.live_mut(id) else {

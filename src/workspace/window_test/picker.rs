@@ -62,7 +62,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.picker.is_some() && app.overlays.launcher.is_none());
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             assert_eq!(
                 app.overlays.picker.as_ref().unwrap().path,
                 PROJECTS.as_str()
@@ -183,14 +183,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, cx| {
             assert!(app.focus.is_focused(win));
-            assert_eq!(app.tabs.active, Some(3));
+            assert_eq!(app.active(), Some(3));
             assert_eq!(app.current().unwrap().label(), tr!("终端 1", "Terminal 1"));
             assert_eq!(app.tabs[0].id, 2);
             assert_eq!(app.tabs[0].directory, PROJECTS.as_str());
-            assert_eq!(app.hosts.current().directory, HOME.as_str());
+            assert_eq!(app.directory(), HOME.as_str());
             assert_eq!(app.tabs.len(), 2);
             assert_eq!(&app.panes()[..], [3]);
-            app.open(app.hosts.current().directory.clone(), cx);
+            app.open(app.directory().to_owned(), cx);
             assert_eq!(
                 app.tabs.len(),
                 2,
@@ -234,14 +234,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.current().unwrap().agent, None);
             app.move_tab(4, 3, cx);
             assert_eq!(app.tabs[1].id, 4);
-            assert_eq!(app.tabs.active, Some(4));
+            assert_eq!(app.active(), Some(4));
             app.split_right(2, 4, cx);
             assert_eq!(
                 &app.panes()[..],
                 [4],
                 "a background tab cannot enter this layout"
             );
-            app.launch_at(app.hosts.current().directory.clone(), None, None, cx);
+            app.launch_at(app.directory().to_owned(), None, None, cx);
             app.move_tab(5, 4, cx);
             app.activate(4, cx);
             app.split_right(5, 4, cx);
@@ -254,7 +254,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(&app.panes()[..], [4, 3]);
             app.split_right(3, 3, cx);
             assert_eq!(&app.panes()[..], [4, 5, 3]);
-            assert_eq!(app.tabs.active, Some(3));
+            assert_eq!(app.active(), Some(3));
         })
         .unwrap();
 }

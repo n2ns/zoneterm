@@ -60,7 +60,7 @@ pub(super) async fn exercise(
     handle
         .update(cx, |app, _, _| {
             assert!(app.overlays.launcher.is_none());
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             assert_eq!(app.project_root(), Some(PROJECTS.as_str()));
         })
         .unwrap();
@@ -116,7 +116,7 @@ pub(super) async fn exercise(
     handle
         .update(cx, |app, win, cx| {
             assert!(app.sidebar.tree.is_none() && !app.sidebar.hidden);
-            assert_eq!(app.tabs.active, Some(2));
+            assert_eq!(app.active(), Some(2));
             assert!(app.focus.is_focused(win));
             // Subsequent viewport tests exercise the automatic width.
             app.sidebar.width = None;
@@ -257,7 +257,7 @@ pub(super) async fn other_scrollbars(t: Desktop, cx: &mut AsyncApp) {
             .unwrap();
         t.handle
             .update(cx, |app, win, _| {
-                let id = app.tabs.active.unwrap();
+                let id = app.active().unwrap();
                 let grid = app.tabs.get(id).unwrap().view.bounds;
                 let area = app.pane_area(win).top;
                 // Pixels do not match the sizes at every scale.
@@ -614,7 +614,7 @@ pub(super) async fn send_draft(t: Desktop, ai: bool, cx: &mut AsyncApp) {
                 if !cancel {
                     assert!(app.focus.is_focused(win));
                 }
-                assert_eq!(app.tabs.active, Some(2));
+                assert_eq!(app.active(), Some(2));
             })
             .unwrap();
     }
@@ -690,7 +690,7 @@ pub(super) fn settings_round_trip(t: Desktop, exit: impl FnOnce(&mut AsyncApp), 
             app.sidebar.tree.is_some(),
             app.sidebar.hidden,
             app.pane_area(win).left,
-            app.tabs.active,
+            app.active(),
         )
     };
     let before = handle.update(cx, |app, win, _| state(app, win)).unwrap();

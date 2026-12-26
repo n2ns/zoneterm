@@ -1,5 +1,6 @@
 use super::*;
 use crate::{Session, workspace::HostContext};
+use zoneterm_engine::host::Host;
 
 fn insert(tabs: &mut Tabs, root: &str) -> usize {
     tabs.insert(root.into(), Session::dormant(), Default::default())
@@ -11,7 +12,7 @@ fn switching_hosts_preserves_each_layout_and_start_directory() {
     hosts.start(
         HostContext {
             id: Host::Wsl("local".into()),
-            directory: "/home".into(),
+            start_directory: "/home".into(),
             ..Default::default()
         },
         vec![],
@@ -21,27 +22,28 @@ fn switching_hosts_preserves_each_layout_and_start_directory() {
     let local = projects.ensure("/work");
     let first = insert(&mut tabs, "/work");
     let second = insert(&mut tabs, "/work");
-    assert!(projects.select(local, &mut tabs, &mut hosts));
-    projects.select_tab(&mut tabs, &mut hosts, 0);
+    assert!(projects.select(local, &mut hosts));
+    projects.select_tab(&tabs, 0);
     projects.split_cell(second, first, false);
-    projects.select_tab(&mut tabs, &mut hosts, 1);
-    projects.set_start_directory(&mut hosts, &Host::from_name("local"), "/last".into());
+    projects.select_tab(&tabs, 1);
+    hosts.current_mut().start_directory = "/last".into();
     let remote = projects.ensure("ssh:dev:/work");
-    assert!(projects.select(remote, &mut tabs, &mut hosts));
-    assert_eq!(hosts.own().directory, "/last");
+    assert!(projects.select(remote, &mut hosts));
+    assert_eq!(hosts.own().start_directory, "/last");
     assert_eq!(hosts.current().id, Host::Ssh("dev".into()));
-    assert!(projects.panes().is_empty() && tabs.active.is_none());
+    assert!(projects.panes().is_empty() && projects.active().is_none());
     // Adding a workspace on the first host shifts the index of the current one.
     projects.ensure("/another");
     assert_eq!(projects.root(), Some("ssh:dev:/work"));
-    assert!(projects.select(local, &mut tabs, &mut hosts));
-    assert_eq!(tabs.active, Some(second));
+    assert!(projects.select(local, &mut hosts));
+    assert_eq!(projects.active(), Some(second));
     assert_eq!(&projects.panes()[..], [first, second]);
-    assert_eq!(hosts.current().directory, "/work");
+    assert_eq!(projects.directory(), Some("/work"));
     let (_, ids, after) = projects.close(local, &mut tabs, &mut hosts).unwrap();
     assert_eq!(ids, [first, second]);
     assert!(matches!(after, AfterClose::Select(0)));
-    assert_eq!(hosts.current().directory, "/last");
+    assert!(projects.directory().is_none());
+    assert_eq!(hosts.current().start_directory, "/last");
 }
 
 #[test]
@@ -54,21 +56,21 @@ fn rebuilding_and_closing_background_tabs_keep_the_front_selection() {
     let front = insert(&mut tabs, "/front");
     tabs.toggle_pin(second);
     let index = projects.rebuild(&mut tabs, "/front").unwrap();
-    projects.select(index, &mut tabs, &mut hosts);
+    projects.select(index, &mut hosts);
     tabs.get_mut(first).unwrap().cwd = "/back/src".into();
-    let closed = projects.remove_tab(&mut tabs, &mut hosts, second).unwrap();
+    let closed = projects.remove_tab(&mut tabs, second).unwrap();
     assert!(!closed.was_active && !tabs.is_pinned(second));
-    assert_eq!(tabs.active, Some(front));
-    assert_eq!(hosts.current().directory, "/front");
-    let (root, panes, selected, cwd) = projects.states(&tabs, &hosts).next().unwrap();
+    assert_eq!(projects.active(), Some(front));
+    assert_eq!(projects.directory(), Some("/front"));
+    let (root, panes, selected, cwd) = projects.states(&tabs).next().unwrap();
     assert_eq!((root, selected, cwd), ("/back", Some(first), "/back/src"));
     assert_eq!(panes.visible(), [first]);
-    projects.remove_tab(&mut tabs, &mut hosts, first).unwrap();
+    projects.remove_tab(&mut tabs, first).unwrap();
     let (_, _, after) = projects.close(0, &mut tabs, &mut hosts).unwrap();
     assert!(matches!(after, AfterClose::Background));
     assert_eq!(projects.current(), Some(0));
-    assert_eq!(tabs.active, Some(front));
+    assert_eq!(projects.active(), Some(front));
     let (_, _, after) = projects.close(0, &mut tabs, &mut hosts).unwrap();
     assert!(matches!(after, AfterClose::StartPage));
-    assert!(projects.root().is_none() && tabs.is_empty() && tabs.active.is_none());
+    assert!(projects.root().is_none() && tabs.is_empty() && projects.active().is_none());
 }

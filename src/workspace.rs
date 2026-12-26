@@ -84,7 +84,6 @@ impl Workspace {
     pub fn panes(&self) -> &crate::panes::Panes {
         self.projects.panes()
     }
-    /// The hosts, which stand for the one of the current workspace.
     pub fn hosts(&self) -> &Hosts {
         &self.hosts
     }
@@ -211,7 +210,7 @@ impl Workspace {
                 this.overlays.context_menu = None;
                 this.pointer.pressed.clear();
                 this.cancel_terminal_drag(win, cx);
-                if this.projects.layout_mut().cancel_resize() {
+                if this.projects.cancel_resize() {
                     cx.notify();
                 }
             }
@@ -222,13 +221,38 @@ impl Workspace {
         this
     }
 
+    /// The selected terminal of the current workspace.
+    pub(crate) fn active(&self) -> Option<usize> {
+        self.projects.active()
+    }
+
     pub(super) fn current(&self) -> Option<&Tab> {
-        self.tabs.current()
+        self.tabs.get(self.active()?)
+    }
+
+    pub(super) fn current_mut(&mut self) -> Option<&mut Tab> {
+        self.tabs.get_mut(self.active()?)
+    }
+
+    /// Where new terminals start: in the directory of the active one, or without a workspace in
+    /// the start directory of the host.
+    pub(crate) fn directory(&self) -> &str {
+        let start = &self.hosts.current().start_directory;
+        self.projects.directory().unwrap_or(start)
+    }
+
+    /// Where new terminals start on `host`.
+    pub(crate) fn directory_on<'a>(&'a self, host: &'a HostContext) -> &'a str {
+        if host.id == self.hosts.current().id {
+            self.directory()
+        } else {
+            &host.start_directory
+        }
     }
 
     #[cfg(any(test, feature = "window-test"))]
     pub(super) fn active_session(&self) -> Option<&Session> {
-        self.tabs.live(self.tabs.active?).map(|t| &t.session)
+        self.tabs.live(self.active()?).map(|t| &t.session)
     }
 }
 
