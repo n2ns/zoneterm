@@ -40,18 +40,22 @@ Use the script instead of `cargo xwin`. Without the shaders, a release build fai
 
 ## Commit hook
 
-Commits and pull requests carry no Claude attribution. `.claude/settings.json` turns it off in Claude Code, and `.githooks/commit-msg` rejects commits whose message, author or committer credits Claude. Git does not enable hooks on clone, so run this once in each clone:
+Commits and pull requests carry no Claude attribution. `.claude/settings.json` turns it off in Claude Code, and `.githooks/commit-msg` rejects commits whose message, author or committer credits Claude. Git does not enable hooks on clone. To enable this one, copy it into the clone, and again after it changes:
 
 ```sh
-git config core.hooksPath .githooks
+cp .githooks/commit-msg "$(git rev-parse --git-common-dir)/hooks/"
 ```
 
-Git then ignores hooks in `.git/hooks`.
+**Do not set `core.hooksPath` to `.githooks`.** Git would then run any hook in the files that are checked out, so checking out the branch of a pull request could run its code. If an earlier setup did this in your clone, undo it with `git config --unset core.hooksPath`.
 
-Claude Code runs the same command when a session starts in the repository. Claude project threads in the cloud do not run repository hooks. Their cloud environment needs this setup script:
+Claude project threads in the cloud start from a new clone. The setup script of their environment copies the hook to a directory outside the clone:
 
 ```sh
-git config --system core.hooksPath .githooks
+if [ -f zoneterm/.githooks/commit-msg ]; then
+  mkdir -p /usr/local/share/git-hooks
+  cp zoneterm/.githooks/commit-msg /usr/local/share/git-hooks/
+  git config --system core.hooksPath /usr/local/share/git-hooks
+fi
 ```
 
 ## Packages
