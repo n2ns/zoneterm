@@ -1,30 +1,32 @@
 # N2N Terminal
 
-N2N Terminal runs terminals of several systems and hosts in one window and keeps track of the AI clients in them. On Windows it opens PowerShell, the Command Prompt, WSL shells and terminals on SSH hosts. On macOS it opens local shells and SSH hosts. It is written in Rust with GPUI and `alacritty_terminal`.
+Open local shells, WSL distributions and SSH hosts in one window. N2N Terminal groups tabs by host and working directory and tracks AI clients where the shell supports it. The desktop app uses Rust, GPUI and `alacritty_terminal`.
+
+[Build on Windows](docs/development.md#build-on-windows) · [Build on macOS](docs/macos.md#building-and-testing-on-the-mac) · [Quick start](#quick-start) · [User guide](docs/user-guide.md)
 
 ## Features
 
 - **Workspaces.** Each workspace has a root directory and its own tabs, selected terminal and pane layout, with side-by-side panes, stacked panes or a 2×2 grid. N2N restores them on the next start.
 - **SSH hosts.** N2N connects to the hosts in your SSH configuration and opens their folders beside local ones.
-- **AI clients.** Codex, Claude Code, Pi, Antigravity and OpenCode show their status in the sidebar and on tabs. N2N can resume their sessions, notify you when they finish or need input, and approve their requests automatically.
+- **AI clients.** Track Codex, Claude Code, Pi, Antigravity CLI and OpenCode in the sidebar and on tabs. Support for session restore and automatic approval [depends on the client and login shell](docs/ai-clients.md#support-by-location).
 - **Files.** Browse folders, preview code, Markdown and images, and send paths to a terminal.
 - **Customization.** Themes for the application, workspaces and single tabs, fonts and shortcuts. The interface is available in English and Simplified Chinese.
 
-**Automatic approval is on by default** for new terminals. Clients may then run commands, delete files or access content outside the workspace without asking. Turn it off in **Settings → AI Agents → Auto-approve**, or read [how it works](docs/ai-clients.md#automatic-approval) first.
+**Automatic approval defaults to on** for supported clients in new terminals. Clients may then run commands, delete files or access content outside the workspace without asking. To change this, use **Settings → AI Agents → Auto-approve** before starting a client in a new terminal. Existing terminals [keep their original policy](docs/ai-clients.md#automatic-approval).
 
 ## Platforms
 
 | System | Terminals | AI integration |
 | --- | --- | --- |
 | Windows x64 | WSL, SSH hosts, PowerShell, Command Prompt | In WSL and on SSH hosts, not yet in PowerShell and the Command Prompt |
-| macOS 11 or later | Local shells, SSH hosts | Codex and Claude Code. The other clients need Bash and have [limits](docs/ai-clients.md#support-by-location) |
+| macOS 11 or later | Local shells, SSH hosts | Codex and Claude Code support restore. Other clients have basic integration in zsh and [additional features in Bash](docs/ai-clients.md#support-by-location) |
 
 N2N does not run on Linux desktops. Linux is supported in WSL and on SSH hosts.
 
 ## Quick start
 
-1. Build the program or a package as described in [docs/development.md](docs/development.md).
-2. Start `n2n-terminal.exe`, or `N2N Terminal.app` on macOS. It opens the default WSL distribution, or Windows itself if there is no WSL. On macOS it opens a local shell.
+1. Follow the [Windows build instructions](docs/development.md#build-on-windows) or the [macOS build instructions](docs/macos.md#building-and-testing-on-the-mac).
+2. On first launch, `n2n-terminal.exe` opens the default WSL distribution or a Windows shell if WSL is unavailable. On macOS, `N2N Terminal.app` opens a local shell.
 3. Click **+** in the **Workspace** header to open a folder, or choose **File → Connect to SSH Host**.
 4. Click **+** beside a workspace to start another shell or an AI client in it.
 
