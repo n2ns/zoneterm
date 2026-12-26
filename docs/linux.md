@@ -10,7 +10,7 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 - **Title bar.** ZoneTerm draws its menus and window buttons, moves the window from the title bar and resizes it from the borders (`src/ui/window_controls.rs`), because GPUI ignores window control areas on Linux. If the window manager keeps its own title bar, ZoneTerm leaves out its buttons. That happens on X11 without a compositor or without `_GTK_FRAME_EXTENTS`.
 - **Clipboard.** Only the connection of the window can read it, so terminals that ask for the clipboard with OSC 52 get it through the GPUI thread (`src/platform/linux/clipboard.rs`). On Wayland the window must have the focus.
 - **Notifications.** GPUI posts them over D-Bus. They need a notification server.
-- **Input methods.** GPUI talks to Fcitx and IBus through XIM on X11 and through the compositor on Wayland. Fcitx does not report a composition through XIM by default, so ZoneTerm sends the caret position whenever it changes (`src/workspace/paint.rs`).
+- **Input methods.** GPUI talks to Fcitx and IBus through XIM on X11 and through the compositor on Wayland. Fcitx does not report a composition through XIM by default, so ZoneTerm sends the caret position whenever it changes (`src/workspace/paint.rs`). GPUI carries [a patch](../vendor/gpui_platform_linux/N2N.md) that keeps the connection to Fcitx.
 - **Language.** ZoneTerm follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG` as gettext does. Local shells get `LANG=C.UTF-8` if ZoneTerm itself has no locale.
 - **Fonts.** The defaults are the first installed ones of a list for GNOME, KDE and Ubuntu (`src/settings/fonts.rs`). Chinese text needs a CJK font such as Noto Sans CJK.
 

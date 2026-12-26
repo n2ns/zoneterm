@@ -60,6 +60,7 @@ install -m644 assets/LICENSE-opencode "$licenses/opencode-logo.txt"
 install -m644 "$target"/release/licenses/* "$licenses/"
 install -m644 vendor/alacritty_terminal/LICENSE-APACHE "$licenses/alacritty-terminal.txt"
 install -m644 vendor/vte/LICENSE-MIT "$licenses/vte.txt"
+install -m644 vendor/gpui_platform_linux/LICENSE-APACHE "$licenses/gpui_platform_linux.txt"
 install -m644 "$output/tools/runtime-$runtime-LICENSE" "$licenses/appimage-runtime.txt"
 
 image="$output/ZoneTerm-$version-x86_64.AppImage"

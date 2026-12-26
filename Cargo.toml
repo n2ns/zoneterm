@@ -76,6 +76,8 @@ raw-window-handle = "0.6.2"
 
 # Upstream alacritty_terminal 0.26.0 leaks four handles per PTY on Windows.
 # See vendor/alacritty_terminal/N2N.md for the local patch.
+# See vendor/gpui_platform_linux/N2N.md for why GPUI's Linux platform is patched.
 [patch.crates-io]
 alacritty_terminal = { path = "vendor/alacritty_terminal" }
 vte = { path = "vendor/vte" }
+gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
