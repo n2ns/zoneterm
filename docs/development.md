@@ -15,6 +15,16 @@ cargo clippy --locked --all-targets -- -D warnings
 
 A release build also collects the licenses of the Rust packages, the Rust library, musl and the syntax definitions in `licenses` next to the executable.
 
+## Commit hook
+
+Commits and pull requests carry no Claude attribution. `.claude/settings.json` turns it off in Claude Code, and `.githooks/commit-msg` rejects commits whose message, author or committer credits Claude. Git does not enable hooks on clone, so run this once in each clone on Windows or macOS:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Git then ignores hooks in `.git/hooks`.
+
 ## Packages
 
 ### Windows installer
