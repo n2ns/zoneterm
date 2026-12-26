@@ -63,11 +63,7 @@ impl Workspace {
                 None
             };
             let host = HostContext::load(host, directory).ok_or_else(|| {
-                tr!(
-                    "无法获取 WSL 启动目录",
-                    "Could not resolve the WSL startup directory."
-                )
-                .to_owned()
+                tr!("无法获取启动目录", "Could not find the startup directory.").to_owned()
             })?;
             Ok::<_, String>((host, layout))
         };
