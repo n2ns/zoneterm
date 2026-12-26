@@ -1,0 +1,32 @@
+#!/bin/sh
+# Rejects commits that credit Claude in the message, author or committer.
+# Only whole attribution lines match, so messages may mention Claude Code.
+# Enable once per clone: git config core.hooksPath .githooks
+
+LC_ALL=C
+export LC_ALL
+status=0
+
+# Ignore the diff that `git commit --verbose` puts below the scissors line.
+lines=$(sed '/^. -* >8 -*$/,$d' "$1" | tr -d '\r' | grep -iE \
+    -e '^[[:space:]]*co-authored-by:.*@anthropic\.com' \
+    -e '^[[:space:]]*co-authored-by:[[:space:]]*claude([[:space:]]+(code|opus|sonnet|haiku|fable|[0-9])[^<]*)?[[:space:]]*(<|$)' \
+    -e '^[[:space:]]*claude-session:' \
+    -e '^[^[:alnum:]]*generated (with|by) \[?claude( code)?\]?(\([^)]*\))?[^[:alnum:]]*$' \
+    -e '^[^[:alnum:]]*https://claude\.ai/code/(session_|project/)[^[:space:]]*[[:space:]]*$')
+if [ -n "$lines" ]; then
+    printf 'commit-msg: remove the Claude attribution from the message:\n%s\n' "$lines" >&2
+    status=1
+fi
+
+for role in AUTHOR COMMITTER; do
+    ident=$(git var "GIT_${role}_IDENT") || exit 1
+    case $ident in
+        *'@anthropic.com>'*)
+            printf 'commit-msg: %s is Claude: %s\n' "$role" "${ident%>*}>" >&2
+            status=1
+            ;;
+    esac
+done
+
+exit $status
