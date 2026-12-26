@@ -440,6 +440,11 @@ impl Workspace {
         self.save_settings(cx);
     }
 
+    pub(crate) fn toggle_clipboard_read(&mut self, cx: &mut Context<Self>) {
+        self.settings.clipboard_read = !self.settings.clipboard_read;
+        self.save_settings(cx);
+    }
+
     pub(crate) fn toggle_auto_allow(&mut self, agent: crate::Agent, cx: &mut Context<Self>) {
         if !self.can_auto_approve(agent) {
             return;

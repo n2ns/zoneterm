@@ -65,6 +65,8 @@ pub(crate) struct Workspace {
     alerts: crate::notifications::Alerts,
     /// Menus, popups and dialogs that cover the terminals.
     overlays: overlays::Overlays,
+    /// What to open once the user has answered `Overlays::approval`.
+    startup: Option<startup::Startup>,
     /// IME composition and the rename field.
     text: input::TextInput,
     sidebar: sidebar::SidebarState,
@@ -190,6 +192,7 @@ impl Workspace {
             tabs: Default::default(),
             projects: Default::default(),
             overlays: Default::default(),
+            startup: None,
             text: Default::default(),
             pointer: Default::default(),
             scroll: Default::default(),

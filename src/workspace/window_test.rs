@@ -160,6 +160,36 @@ async fn fit_viewport(window: AnyWindowHandle, width: f32, height: f32, cx: &mut
     panic!("未能将测试客户区调整到 {target:?}");
 }
 
+/// A new profile asks about automatic approval and starts nothing before the answer.
+async fn first_start(t: Desktop, cx: &mut gpui::AsyncApp) {
+    let handle = t.handle;
+    let undecided = |app: &Workspace| app.settings.undecided_approvals().next().is_some();
+    if !handle
+        .update(cx, |app, _, _| {
+            assert_eq!(app.overlays.approval, undecided(app));
+            app.overlays.approval
+        })
+        .unwrap()
+    {
+        return;
+    }
+    live::until(handle, cx, "the hosts", |app| app.startup.is_some()).await;
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.tabs.is_empty() && !app.hosts.own().loaded);
+            assert!(!app.settings.launch_policy().auto_approves(Agent::Claude));
+        })
+        .unwrap();
+    // The other cases expect the clients to be approved.
+    dialogs::answer_approval(t, true, cx);
+    handle
+        .update(cx, |app, _, _| {
+            assert!(!undecided(app) && app.startup.is_none());
+            assert!(app.settings.launch_policy().auto_approves(Agent::Claude));
+        })
+        .unwrap();
+}
+
 fn assert_split_themes(app: &Workspace, win: &gpui::Window) {
     use crate::theme::{Ink, STRIP, Theme};
     let image = win.render_to_image().unwrap();
@@ -310,6 +340,7 @@ pub(crate) fn run() {
                         .await;
                 }
                 fit_viewport(window, 1160., 740., cx).await;
+                first_start(Desktop { handle, window }, cx).await;
                 if let Some((phase, clients)) = restart_mode() {
                     phase.run(handle, cx, clients).await;
                     return;

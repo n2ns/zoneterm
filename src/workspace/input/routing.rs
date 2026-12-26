@@ -67,6 +67,7 @@ pub(super) fn composition_target(
 pub(super) enum Priority {
     Fullscreen,
     Prompt,
+    Approval,
     Loading,
     Close,
     About,
@@ -88,6 +89,8 @@ pub(super) fn priority(
         Some(Priority::Fullscreen)
     } else if overlays.prompt.is_some() {
         Some(Priority::Prompt)
+    } else if overlays.approval {
+        Some(Priority::Approval)
     } else if !loaded {
         Some(Priority::Loading)
     } else if overlays.pending_close.is_some() {
@@ -216,6 +219,13 @@ mod tests {
             priority(&overlays, None, false, false),
             Some(Priority::Loading)
         );
+        // It is shown before the host has loaded.
+        overlays.approval = true;
+        assert_eq!(
+            priority(&overlays, None, false, false),
+            Some(Priority::Approval)
+        );
+        assert_eq!(field(&overlays, false, Text::Committed), Field::Blocked);
         let (question, _answer) = Question::new("test", Kind::Notice(String::new()), None);
         overlays.prompt = Some(Prompt {
             question,

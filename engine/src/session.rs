@@ -368,7 +368,9 @@ impl Session {
             let directory = directory.to_owned();
             let cmd = matches!(launch, Some(Launch::Cmd));
             let shell = move || host::windows::shell(&directory, cmd);
-            return Self::start(shell, size, None, None);
+            let started = Self::start(shell, size, None, None)?;
+            started.0.allow_clipboard(policy);
+            return Ok(started);
         }
         let mut args = Vec::new();
         if let Some(launch) = launch {
@@ -383,14 +385,29 @@ impl Session {
         let mut shell = monitored(host::shell(host, directory)?, &[]);
         shell.args.extend(args);
         host::check_command_size(shell.program, &shell.args)?;
-        Self::start(move || shell, size, Some(*policy), Some(host.clone()))
+        let started = Self::start(move || shell, size, Some(*policy), Some(host.clone()))?;
+        started.0.allow_clipboard(policy);
+        Ok(started)
+    }
+
+    /// Let programs read the clipboard if the user has turned that on. A program in a local shell
+    /// can be `ssh`, so its output is no more trusted than that of an SSH terminal.
+    fn allow_clipboard(&self, policy: &LaunchPolicy) {
+        if policy.clipboard_read {
+            self.term
+                .lock()
+                .set_options(alacritty_terminal::term::Config {
+                    osc52: alacritty_terminal::term::Osc52::CopyPaste,
+                    ..Default::default()
+                });
+        }
     }
 
     fn pending(size: WindowSize) -> (Self, async_channel::Receiver<()>) {
         let (proxy, rx) = Proxy::new(size);
-        // Programs may write and read the clipboard with OSC 52.
+        // Programs may write the clipboard with OSC 52, but not read what the user copied elsewhere.
         let config = alacritty_terminal::term::Config {
-            osc52: alacritty_terminal::term::Osc52::CopyPaste,
+            osc52: alacritty_terminal::term::Osc52::OnlyCopy,
             ..Default::default()
         };
         let term = Arc::new(FairMutex::new(Term::new(
@@ -1667,6 +1684,37 @@ mod tests {
         }
     }
 
+    const READS: LaunchPolicy = LaunchPolicy {
+        auto_approve: [false; Agent::ALL.len()],
+        clipboard_read: true,
+        #[cfg(windows)]
+        append_windows_system_path: true,
+        isolate_extensions: false,
+    };
+
+    #[test]
+    fn osc_52_reads_are_ignored_unless_the_user_allows_them() {
+        for (policy, answered) in [(LaunchPolicy::default(), false), (READS, true)] {
+            let (session, _rx) = Session::pending(WindowSize {
+                num_cols: 80,
+                num_lines: 24,
+                cell_width: 8,
+                cell_height: 16,
+            });
+            session.allow_clipboard(&policy);
+            let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
+            // The device attributes request shows that the rest of the output was handled.
+            parser.advance(&mut *session.term.lock(), b"\x1b]52;c;?\x07\x1b[c");
+            wait_for_replies(&session);
+            let Writer::Starting(sent) = &session.proxy.endpoint.lock().writer else {
+                panic!("the session started");
+            };
+            let sent = String::from_utf8_lossy(sent);
+            assert_eq!(sent.starts_with("\x1b]52;"), answered, "{sent:?}");
+            assert!(sent.ends_with("\x1b[?6c"), "{sent:?}");
+        }
+    }
+
     #[test]
     fn osc_52_reads_return_a_copy_the_ui_has_not_written_yet() {
         let (session, _rx) = Session::pending(WindowSize {
@@ -1675,6 +1723,7 @@ mod tests {
             cell_width: 8,
             cell_height: 16,
         });
+        session.allow_clipboard(&READS);
         let mut parser: alacritty_terminal::vte::ansi::Processor =
             alacritty_terminal::vte::ansi::Processor::new();
         // base64 of "copied", written and read back in one batch.
@@ -1697,6 +1746,7 @@ mod tests {
             cell_width: 8,
             cell_height: 16,
         });
+        session.allow_clipboard(&READS);
         let mut parser: alacritty_terminal::vte::ansi::Processor =
             alacritty_terminal::vte::ansi::Processor::new();
         // Programs probe OSC 52 reads with a device attributes request as a sentinel.

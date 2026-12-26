@@ -198,7 +198,21 @@ impl Workspace {
                         .on_click(cx.listener(|app, _, _, cx| app.toggle_ignored_files(cx))),
                 ),
             )
-            .child(self.launch_options(cx));
+            .child(self.launch_options(cx))
+            .child(
+                self.option(
+                    tr!("允许程序读取剪贴板", "Let programs read the clipboard"),
+                    tr!(
+                        "仅对新开的本地终端和 WSL 终端生效。开启后，终端中的程序可随时用 OSC 52 读取剪贴板，包括在其中用 ssh 连接的远端。",
+                        "New local and WSL terminals only. Programs in them can then read the clipboard with OSC 52 at any time, including servers you reach with ssh there."
+                    ),
+                    compact,
+                )
+                .child(
+                    self.toggle("settings-clipboard-read", self.settings().clipboard_read)
+                        .on_click(cx.listener(|app, _, _, cx| app.toggle_clipboard_read(cx))),
+                ),
+            );
         #[cfg(windows)]
         let options = options.child(
             self.option(

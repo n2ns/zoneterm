@@ -347,7 +347,10 @@ mod tests {
         let agent = Agent::Codex;
         let id = codex_id(1);
         let approves = |history: &History| {
-            let mut policy = LaunchPolicy::default();
+            let mut policy = LaunchPolicy {
+                auto_approve: Agent::ALL.map(|_| true),
+                ..Default::default()
+            };
             history.restrict(&mut policy, agent, &id);
             assert!(policy.auto_approves(Agent::Claude));
             policy.auto_approves(agent)
@@ -365,7 +368,10 @@ mod tests {
         history.entries = History::for_host(&mut file, &Host::Wsl("One".into()));
         assert!(approves(&history));
         // A setting that is off stays off.
-        let mut off = LaunchPolicy::default();
+        let mut off = LaunchPolicy {
+            auto_approve: Agent::ALL.map(|_| true),
+            ..Default::default()
+        };
         off.restrict_approval(agent, false);
         history.restrict(&mut off, agent, &id);
         assert!(!off.auto_approves(agent));
@@ -376,7 +382,16 @@ mod tests {
         use crate::{Session, session::Launch};
         let agent = Agent::Codex;
         let mut history = History::default();
-        let mut tab = Tab::new(1, 1, "/work".into(), Session::dormant(), Default::default());
+        let mut tab = Tab::new(
+            1,
+            1,
+            "/work".into(),
+            Session::dormant(),
+            LaunchPolicy {
+                auto_approve: Agent::ALL.map(|_| true),
+                ..Default::default()
+            },
+        );
         tab.agent = Some(agent);
         tab.thread = Some(codex_id(1));
         // Nothing confirms that ZoneTerm started this client.

@@ -12,7 +12,7 @@ Open local shells, WSL distributions and SSH hosts in one window. ZoneTerm group
 - **Files.** Browse folders, preview code, Markdown and images, and send paths to a terminal.
 - **Customization.** Themes for the application, workspaces and single tabs, fonts and shortcuts. The interface is available in English and Simplified Chinese.
 
-**Automatic approval defaults to on** for supported clients in new terminals. Clients may then run commands, delete files or access content outside the workspace without asking. To change this, use **Settings → AI Agents → Auto-approve** before starting a client in a new terminal. Existing terminals [keep their original policy](docs/ai-clients.md#automatic-approval).
+**ZoneTerm asks about automatic approval at the first start** and leaves it off until you decide. With it, supported clients in new terminals may run commands, delete files or access content outside the workspace without asking. You can change the choice for each client in **Settings → AI Agents → Auto-approve**. Existing terminals [keep their original policy](docs/ai-clients.md#automatic-approval).
 
 ## Platforms
 
@@ -42,6 +42,10 @@ Open local shells, WSL distributions and SSH hosts in one window. ZoneTerm group
 | [macOS](docs/macos.md) | Differences, limits and building on a Mac |
 | [Linux desktop](docs/linux.md) | Differences, limits, building and testing |
 | [TODO](TODO.md) | Open work |
+
+## Security
+
+Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Licenses
 

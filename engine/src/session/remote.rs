@@ -2,7 +2,6 @@
 //! goes from the connection to the grid without Alacritty's event loop.
 use super::*;
 use crate::host::ssh::{self, Output, Reader};
-use alacritty_terminal::term::{Config, Osc52};
 use alacritty_terminal::vte::ansi::Processor;
 
 /// Bytes parsed before the grid lock is released for a moment.
@@ -19,12 +18,7 @@ impl Session {
         let (session, rx) = Self::pending(size);
         let proxy = session.proxy.clone();
         let term = session.term.clone();
-        // A server may write the clipboard, as local programs do, but not read what the user
-        // copied elsewhere.
-        term.lock().set_options(Config {
-            osc52: Osc52::OnlyCopy,
-            ..Default::default()
-        });
+        // The setting that lets programs read the clipboard does not apply to servers.
         let agent = launcher(args);
         let token = protocol::token()?;
         let script = script(&token, args, policy, &host::ssh_helper_path(alias));

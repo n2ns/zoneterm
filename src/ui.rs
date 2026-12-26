@@ -457,7 +457,10 @@ impl Render for Workspace {
                         .child(window_controls::drag_region())
                         .child(window_controls::controls(window, ink, cx)),
                 )
-                .child(self.startup_message());
+                .child(self.startup_message())
+                .when(self.overlays().approval, |s| {
+                    s.child(self.approval_dialog(cx).id("approval-dialog"))
+                });
         }
         #[cfg(target_os = "macos")]
         let root = self.menu_bar_actions(root, cx);
@@ -650,6 +653,9 @@ impl Render for Workspace {
             })
             .when_some(self.overlays().pending_close, |s, target| {
                 s.child(self.close_dialog(target, cx).id("close-dialog"))
+            })
+            .when(self.overlays().approval, |s| {
+                s.child(self.approval_dialog(cx).id("approval-dialog"))
             })
             .children(self.prompt_dialog(cx).map(|s| s.id("login-dialog")))
     }

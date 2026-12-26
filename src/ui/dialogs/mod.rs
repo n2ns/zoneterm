@@ -4,6 +4,7 @@
 //! `dialog_grip`. Those that only ask or tell something are a `small_dialog`.
 
 mod about;
+mod approval;
 mod close;
 mod handoff;
 mod ssh;

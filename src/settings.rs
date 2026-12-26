@@ -55,6 +55,11 @@ pub(crate) struct Settings {
     pub restore_ai: bool,
     #[serde(default)]
     pub system_notifications: bool,
+    /// Whether programs in local and WSL terminals may read the clipboard.
+    #[serde(default)]
+    pub clipboard_read: bool,
+    /// The clients the user has decided about. The others are not approved, and ZoneTerm asks
+    /// about them at the next start.
     #[serde(deserialize_with = "read_permissions")]
     pub auto_allow: BTreeMap<String, bool>,
     pub muted_dirs: std::collections::BTreeSet<(String, String)>,
@@ -78,7 +83,7 @@ pub(crate) struct Settings {
     unreadable: Option<String>,
 }
 
-// Missing clients inherit the default, so reject typos and duplicate keys before
+// A missing client is undecided, so reject typos and duplicate keys before
 // a map can silently discard an explicit denial.
 fn read_permissions<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -133,6 +138,7 @@ impl Default for Settings {
             hibernate: false,
             restore_ai: Self::default_enabled(),
             system_notifications: false,
+            clipboard_read: false,
             auto_allow: Default::default(),
             muted_dirs: Default::default(),
             terminal_font: FontTarget::Terminal.defaults().0.into(),
@@ -258,12 +264,27 @@ impl Settings {
                 .auto_allow
                 .get(agent.command())
                 .copied()
-                .unwrap_or(true)
+                .unwrap_or(false)
+    }
+
+    /// The clients to ask the user about. Settings that cannot be saved ask nothing.
+    pub(crate) fn undecided_approvals(&self) -> impl Iterator<Item = Agent> {
+        Agent::ALL.into_iter().filter(|agent| {
+            self.unreadable.is_none() && !self.auto_allow.contains_key(agent.command())
+        })
+    }
+
+    /// Keep every choice made before, also by an older version.
+    pub(crate) fn decide_approvals(&mut self, allow: bool) {
+        for agent in self.undecided_approvals().collect::<Vec<_>>() {
+            self.auto_allow.insert(agent.command().into(), allow);
+        }
     }
 
     pub(crate) fn launch_policy(&self) -> zoneterm_engine::ai::LaunchPolicy {
         zoneterm_engine::ai::LaunchPolicy {
             auto_approve: Agent::ALL.map(|agent| self.auto_allow(agent)),
+            clipboard_read: self.clipboard_read,
             #[cfg(windows)]
             append_windows_system_path: self.append_windows_system_path,
             ..Default::default()
@@ -313,7 +334,7 @@ impl Settings {
             })
     }
 
-    // Only a missing file gets first-run approval defaults. Preserve invalid files.
+    // Only a missing file gets the defaults. Preserve invalid files.
     fn read_existing(path: &Path) -> io::Result<Option<Self>> {
         match fs::read(path) {
             Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
@@ -558,13 +579,18 @@ fn adding_opencode_preserves_existing_client_permissions() {
         "codex": false, "claude": true, "pi": true, "agy": false
     });
     let mut settings: Settings = serde_json::from_value(saved.clone()).unwrap();
-    assert!(settings.launch_policy().auto_approves(Agent::OpenCode));
-    settings.toggle_auto_allow(Agent::OpenCode);
-    saved["auto_allow"]["opencode"] = false.into();
+    assert!(!settings.launch_policy().auto_approves(Agent::OpenCode));
+    assert_eq!(
+        settings.undecided_approvals().collect::<Vec<_>>(),
+        [Agent::OpenCode]
+    );
+    settings.decide_approvals(true);
+    assert_eq!(settings.undecided_approvals().count(), 0);
+    saved["auto_allow"]["opencode"] = true.into();
     assert_eq!(serde_json::to_value(&settings).unwrap(), saved);
     let loaded: Settings = serde_json::from_value(saved).unwrap();
     let policy = loaded.launch_policy();
-    assert!(!policy.auto_approves(Agent::OpenCode));
+    assert!(policy.auto_approves(Agent::OpenCode));
     assert!(!policy.auto_approves(Agent::Codex));
     assert!(policy.auto_approves(Agent::Claude));
     assert!(policy.auto_approves(Agent::Pi));
@@ -572,7 +598,7 @@ fn adding_opencode_preserves_existing_client_permissions() {
 }
 
 #[test]
-fn auto_allow_defaults_on_and_persists_per_cli() {
+fn auto_allow_stays_off_until_chosen_and_persists_per_cli() {
     let mut settings = Settings {
         theme: Theme::Light,
         ..Default::default()
@@ -580,8 +606,9 @@ fn auto_allow_defaults_on_and_persists_per_cli() {
     assert!(
         Agent::ALL
             .into_iter()
-            .all(|agent| settings.auto_allow(agent))
+            .all(|agent| !settings.auto_allow(agent))
     );
+    settings.decide_approvals(true);
     for selected in Agent::ALL {
         settings.toggle_auto_allow(selected);
         let saved = serde_json::to_vec(&settings).unwrap();
@@ -668,6 +695,7 @@ fn settings_round_trip_and_follow_appearance() {
         sidebar_hidden: false,
         show_hidden_directories: true,
         restore_ai: false,
+        clipboard_read: true,
         system_notifications: true,
         picker_size: Some(gpui::size(gpui::px(842.), gpui::px(534.))),
         terminal_size: 22,
@@ -693,6 +721,9 @@ fn settings_round_trip_and_follow_appearance() {
         .remove("system_notifications");
     prefs.system_notifications = false;
     assert!(!Settings::default().system_notifications);
+    assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());
+    legacy.as_object_mut().unwrap().remove("clipboard_read");
+    prefs.clipboard_read = false;
     assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());
     legacy.as_object_mut().unwrap().remove("directory_themes");
     assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());

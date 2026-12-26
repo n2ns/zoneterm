@@ -40,6 +40,7 @@ impl Workspace {
             match priority {
                 Priority::Fullscreen if !event.is_held => self.toggle_fullscreen(window, cx),
                 Priority::Prompt => return self.prompt_key(event, cx),
+                Priority::Approval if name == "escape" => self.answer_approval(None, window, cx),
                 Priority::Loading => return,
                 Priority::Close if name == "escape" => self.cancel_close(window, cx),
                 Priority::About if matches!(name, "escape" | "enter") => {

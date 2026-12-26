@@ -5,6 +5,8 @@ use crate::Agent;
 pub struct LaunchPolicy {
     /// Whether each AI client starts with automatic approval, in [`Agent::ALL`] order.
     pub auto_approve: [bool; Agent::ALL.len()],
+    /// Whether programs in a local or WSL terminal may read the clipboard with OSC 52.
+    pub clipboard_read: bool,
     /// Append missing Windows system directories to this WSL terminal's PATH.
     #[cfg(windows)]
     pub append_windows_system_path: bool,
@@ -13,10 +15,11 @@ pub struct LaunchPolicy {
 }
 
 impl Default for LaunchPolicy {
-    // Matches the settings default: every client auto-approves.
+    // Matches the settings before the user has decided: nothing is approved.
     fn default() -> Self {
         Self {
-            auto_approve: [true; Agent::ALL.len()],
+            auto_approve: [false; Agent::ALL.len()],
+            clipboard_read: false,
             #[cfg(windows)]
             append_windows_system_path: true,
             isolate_extensions: false,

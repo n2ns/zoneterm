@@ -509,7 +509,7 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
     })
     .await;
 
-    // Programs copy with OSC 52 and may read the clipboard back.
+    // Programs copy with OSC 52. They read the clipboard only if the user allows it.
     set("sentinel", cx);
     input(
         " printf '\\e]52;c;%s\\a' $(printf OSC52_N2N | base64)\r",
@@ -531,10 +531,26 @@ pub(super) async fn copy_and_paste(handle: WindowHandle<Workspace>, cx: &mut gpu
     }
     set("READ_N2N", cx);
     // The reply ends with BEL. Print it without the leading ESC.
-    input(
-        " clear; printf '\\e]52;c;?\\a'; read -rs -t 5 -d $'\\a' r; echo \"R=${r:1}\"\r",
-        cx,
-    );
+    let read = " clear; printf '\\e]52;c;?\\a'; read -rs -t 2 -d $'\\a' r; echo \"R=${r:1}\"\r";
+    input(read, cx);
+    wait(cx, "no OSC 52 read", &|app| {
+        screen(app).lines().any(|line| line.trim_end() == "R=")
+    })
+    .await;
+    handle
+        .update(cx, |app, _, cx| {
+            app.toggle_clipboard_read(cx);
+            assert!(!app.current().unwrap().launch_policy.clipboard_read);
+            let root = app.project_root().unwrap().to_owned();
+            app.launch_in_project(root, TMP.into(), None, None, cx);
+            assert!(app.current().unwrap().launch_policy.clipboard_read);
+        })
+        .unwrap();
+    wait(cx, "prompt of the new terminal", &|app| {
+        screen(app).contains(*PROMPT)
+    })
+    .await;
+    input(read, cx);
     // base64 of READ_N2N.
     wait(cx, "OSC 52 read", &|app| {
         screen(app).contains("R=]52;c;UkVBRF9OMk4=")

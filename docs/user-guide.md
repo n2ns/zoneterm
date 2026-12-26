@@ -12,7 +12,7 @@ To choose a different location, pass its name followed by the starting directory
 
 ```powershell
 # A WSL distribution
-& '.\target\release\zoneterm.exe' 'Ubuntu_26' '/home/user/_projects'
+& '.\target\release\zoneterm.exe' 'Ubuntu' '/home/me/projects'
 # A Windows folder. Without one, ZoneTerm asks for it.
 & '.\target\release\zoneterm.exe' 'windows:local' 'D:\projects'
 # An SSH host. Without a folder, ZoneTerm connects and asks for one.
@@ -132,7 +132,7 @@ In split layouts, the green highlight marks the pane receiving input. Background
 | Open a URL | Ctrl+click an HTTP or HTTPS link in terminal output to open it in your default browser. |
 | Paste | Right-click a terminal or press Shift+Insert. The rename field also accepts Ctrl+V. Right-click also pastes while the terminal application captures mouse input, so the application does not receive it. |
 | Select text | Drag to select text, double-click to select a word, or triple-click to select a line. Releasing the mouse copies the selection to the clipboard. When the terminal application captures mouse input, it handles selection and copying itself. Hold Shift to select in ZoneTerm instead, which does not copy. |
-| Clipboard from applications | Applications can copy to and read the system clipboard with OSC 52. Any program running in a terminal can read the clipboard this way, except on SSH hosts, where programs can only copy to it. |
+| Clipboard from applications | Applications can copy to the system clipboard with OSC 52 but not read it. To let them read it in new local and WSL terminals, turn on **Settings → General → Let programs read the clipboard**. Every program in such a terminal can then read it at any time, including a server that you reach with `ssh` there. Terminals of [SSH hosts](ssh.md) never can. |
 | Browse scrollback | Use the mouse wheel, Shift+PageUp, or Shift+PageDown, or drag the scrollbar on the right. |
 | Find in a terminal | Press Ctrl+F to search the active terminal and its scrollback. Use **Aa** for case sensitivity and `.*` for regular expressions. Up moves to the previous match. Down or Enter moves to the next one. Esc closes the bar. ZoneTerm highlights up to 50,000 recent matches. Reassign or clear the shortcut in Settings to send Ctrl+F to the shell. |
 | Zoom terminal text | Hold Ctrl and scroll the mouse wheel inside a terminal to change the font size in all terminals. |
@@ -199,7 +199,7 @@ The terminal supports 16 ANSI colors, 256 colors, RGB true color, and Chinese IM
 
 ZoneTerm keeps `settings.json`, `recent.json` and `pinned.json` in `%APPDATA%\N2N Terminal`, in `~/Library/Application Support/N2N Terminal` on macOS, or in `~/.config/zoneterm` on Linux. It tracks recent and pinned directories separately for each location.
 
-ZoneTerm saves settings in the background and merges independent changes from other windows. On Windows and Linux, open windows pick up changes to settings, recent directories, pins and AI history automatically. On macOS, another window shows them after its next start. Running shells and AI processes remain independent. Auto-approval changes apply to new terminals only.
+ZoneTerm saves settings in the background and merges independent changes from other windows. On Windows and Linux, open windows pick up changes to settings, recent directories, pins and AI history automatically. On macOS, another window shows them after its next start. Running shells and AI processes remain independent. Changes to auto-approval and clipboard access apply to new terminals only.
 
 If `settings.json` is invalid or unreadable at startup, for example because of an unknown field, the window turns off auto-approval and AI session restore and does not overwrite the file. On Windows and Linux, the window picks up the settings once you correct the file or restore access. On macOS, start ZoneTerm again.
 

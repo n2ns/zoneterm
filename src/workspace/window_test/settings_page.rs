@@ -661,7 +661,6 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    #[cfg(windows)]
     {
         fit_viewport(window, settings_width, 620., cx).await;
         general(cx);
@@ -687,8 +686,16 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 .update(cx, |app, _, _| {
                     let next = app.settings.launch_policy();
                     let current = app.current().unwrap().launch_policy;
-                    assert_eq!(next.append_windows_system_path, enabled);
-                    assert!(current.append_windows_system_path);
+                    #[cfg(windows)]
+                    {
+                        assert_eq!(next.append_windows_system_path, enabled);
+                        assert!(current.append_windows_system_path);
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        assert_eq!(next.clipboard_read, !enabled);
+                        assert!(!current.clipboard_read);
+                    }
                 })
                 .unwrap();
         }

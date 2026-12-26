@@ -245,11 +245,18 @@ mod tests {
         test(&dir.path().join(SETTINGS));
     }
 
+    fn approving() -> Settings {
+        let mut settings = Settings::default();
+        settings.decide_approvals(true);
+        settings
+    }
+
     #[test]
     fn invalid_settings_never_enable_auto_approval_or_replace_the_file() {
         with_settings(|path| {
-            let original = Settings::load_from(path);
-            assert!(original.auto_allow(Agent::Codex));
+            let mut original = Settings::load_from(path);
+            assert!(!original.auto_allow(Agent::Codex));
+            original.decide_approvals(true);
             let mut denied = original.clone();
             denied.toggle_auto_allow(Agent::Codex);
             let sparse = serde_json::to_string(&denied).unwrap();
@@ -292,7 +299,7 @@ mod tests {
     #[test]
     fn merge_independent_edits_from_two_windows() {
         with_settings(|path| {
-            let start = Settings::default();
+            let start = approving();
             let mut a = start.clone();
             let mut b = start.clone();
             a.toggle_auto_allow(Agent::Codex);
@@ -337,7 +344,7 @@ mod tests {
         use crate::settings::LaunchDefault;
         use crate::theme::Theme;
         with_settings(|path| {
-            let start = Settings::default();
+            let start = approving();
             let mut a = start.clone();
             let mut b = start.clone();
             a.directory_themes.set(
@@ -420,7 +427,7 @@ mod tests {
     #[test]
     fn adopting_an_external_snapshot_rebases_the_next_local_edit() {
         with_settings(|path| {
-            let start = Settings::default();
+            let start = approving();
             let (tx, rx) = async_channel::bounded(1);
             let mut writer = Writer::new(&start, tx);
             let mut local = start.clone();
@@ -451,7 +458,7 @@ mod tests {
     #[test]
     fn conflicting_shortcuts_keep_independent_bindings_and_permissions() {
         with_settings(|path| {
-            let start = Settings::default();
+            let start = approving();
             let mut a = start.clone();
             let mut b = start.clone();
             let key = gpui::Keystroke::parse("f6").unwrap();
@@ -481,7 +488,7 @@ mod tests {
     #[test]
     fn sharing_violation_recovers_and_lock_wait_is_bounded() {
         with_settings(|path| {
-            let start = Settings::default();
+            let start = approving();
             let mut next = start.clone();
             next.toggle_auto_allow(Agent::Codex);
             let (tx, rx) = async_channel::bounded(1);
@@ -512,7 +519,7 @@ mod tests {
     #[test]
     fn slow_disk_does_not_block_zoom_and_close_flushes_latest_snapshot() {
         with_settings(|path| {
-            let start = Settings::default();
+            let start = approving();
             let mut next = start.clone();
             let (tx, rx) = async_channel::bounded(1);
             let mut writer = Writer::new(&start, tx);

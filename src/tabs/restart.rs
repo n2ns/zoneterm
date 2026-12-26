@@ -216,7 +216,16 @@ fn only_a_lost_connection_marks_the_session_to_restore() {
 
 #[test]
 fn repeated_resume_keeps_the_restriction_of_a_manual_launch() {
-    let mut tab = Tab::new(1, 1, "/work".into(), Session::dormant(), Default::default());
+    let mut tab = Tab::new(
+        1,
+        1,
+        "/work".into(),
+        Session::dormant(),
+        LaunchPolicy {
+            auto_approve: Agent::ALL.map(|_| true),
+            ..Default::default()
+        },
+    );
     let agent = Agent::Codex;
     let mut ended = EndedAi {
         agent,

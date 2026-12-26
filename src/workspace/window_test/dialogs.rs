@@ -75,6 +75,10 @@ fn open(t: Desktop, name: &str, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, cx| {
             match name {
                 "about" => app.set_about(true, win, cx),
+                "approval" => {
+                    app.settings.auto_allow.clear();
+                    app.overlays.approval = true;
+                }
                 "close" => app.ask_close(crate::CloseTarget::Window),
                 "login" => {
                     let kind = Kind::Notice("Welcome".into());
@@ -118,6 +122,50 @@ fn opened(t: Desktop, cx: &mut gpui::AsyncApp) -> (bool, bool) {
         .unwrap()
 }
 
+/// Click one of the two buttons.
+pub(super) fn answer_approval(t: Desktop, allow: bool, cx: &mut gpui::AsyncApp) {
+    let corner = close_button(t, "approval", cx);
+    let offset = if allow { 185. } else { 60. };
+    // The dialog is centered, and its close button is 31 pixels below the top.
+    let button = point(
+        corner.x + px(36. - offset),
+        px(t.viewport(cx).1) - (corner.y - px(31.)) - px(39.),
+    );
+    t.gesture(button, button, cx);
+}
+
+/// Only a button decides. A client that already has a setting keeps it.
+fn approval(t: Desktop, cx: &mut gpui::AsyncApp) {
+    use zoneterm_engine::ai::Agent;
+    t.handle
+        .update(cx, |app, _, _| {
+            assert_eq!(app.settings.undecided_approvals().count(), Agent::ALL.len());
+        })
+        .unwrap();
+    for allow in [false, true] {
+        open(t, "approval", cx);
+        t.handle
+            .update(cx, |app, _, _| {
+                let pi = Agent::Pi.command().to_owned();
+                app.settings.auto_allow.insert(pi, !allow);
+            })
+            .unwrap();
+        answer_approval(t, allow, cx);
+        assert_eq!(opened(t, cx), (false, false), "{allow}");
+        t.handle
+            .update(cx, |app, _, _| {
+                for agent in Agent::ALL {
+                    let expected = allow != (agent == Agent::Pi);
+                    assert_eq!(app.settings.auto_allow(agent), expected, "{agent:?}");
+                }
+                assert_eq!(app.settings.undecided_approvals().count(), 0);
+                app.settings.auto_allow.clear();
+                app.settings.decide_approvals(true);
+            })
+            .unwrap();
+    }
+}
+
 /// Every dialog and popup closes in the same ways.
 fn closing(t: Desktop, cx: &mut gpui::AsyncApp) {
     let outside = point(px(1090.), px(690.));
@@ -147,7 +195,9 @@ fn closing(t: Desktop, cx: &mut gpui::AsyncApp) {
             .update(cx, |app, _, _| app.overlays = Default::default())
             .unwrap();
     };
-    for name in ["folder", "hosts", "handoff", "about", "close", "login"] {
+    for name in [
+        "folder", "hosts", "handoff", "about", "close", "login", "approval",
+    ] {
         for way in ["outside", "escape", "button"] {
             clear(cx);
             open(t, name, cx);
@@ -166,6 +216,7 @@ fn closing(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(opened(t, cx), (false, false), "{name} {way}");
         }
     }
+    approval(t, cx);
     for name in ["search", "launcher", "tab", "picker hosts"] {
         for button in [MouseButton::Left, MouseButton::Right] {
             clear(cx);

@@ -66,6 +66,8 @@ pub(crate) enum FullscreenPanel {
 pub(crate) struct Overlays {
     pub revealed: Option<FullscreenPanel>,
     pub about: bool,
+    /// Asks at the start whether AI clients may act without asking. Nothing starts before.
+    pub approval: bool,
     /// A close waiting for confirmation because an AI client is busy.
     pub pending_close: Option<CloseTarget>,
     pub search: Option<Search>,
@@ -100,7 +102,10 @@ impl Overlays {
     }
 
     pub(super) fn protects_confirmation(&self) -> bool {
-        self.pending_close.is_some() || self.handoff.is_some() || self.prompt.is_some()
+        self.pending_close.is_some()
+            || self.handoff.is_some()
+            || self.prompt.is_some()
+            || self.approval
     }
 
     /// Notifications can dismiss temporary navigation surfaces, but must never
