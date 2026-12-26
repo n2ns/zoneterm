@@ -14,8 +14,6 @@ Use the same absolute launch path for each temporary test program every time, in
 - On Windows use `%TEMP%\zoneterm-test` from the original user environment. Keep these paths fixed. Launch the program at the listed path even if the build system generates a different filename elsewhere.
   - Terminal app: `%TEMP%\zoneterm-test\zoneterm.exe`.
   - Rust test binaries: `%TEMP%\zoneterm-test\<package>-<target-kind>-<target-name>.exe`. Use Cargo's no-run build and copy the artifact to the stable path before execution.
-  - Nexus test host: `%TEMP%\zoneterm-test\n2n-nexus-host.exe`. Build with `go build -tags testclock -o` and set `NEXUS_HOST_BIN` to this absolute path.
-  - Go tests: `%TEMP%\zoneterm-test\<package>.test.exe` (e.g. `agents.test.exe`). Use `go test -c -o` per package and run from its package directory.
 - For other helpers choose one stable program name per role in this root. Never use random, timestamped, PID, hash, build-mode or retry suffixes in launch paths. Use stable subdirectories for fixtures and profiles. In WSL use `${TMPDIR:-/tmp}/zoneterm-test-$UID`. The restart harness requires the fixed data directory below.
 - Serialize runs sharing a path. Check for active use, unexpected files, ownership and links before reuse. Stop if the path is unsafe. Prefer loopback. Leave firewall settings to the user.
 - In cleanup even after failure or cancellation, stop only processes started by this run and wait for exit. Verify resolved paths and ownership before removing only this run's temporary files, executables and directories. Preserve pre-existing build outputs and user data. Verify removal and report leftovers. For restart checks, clean up after the pair or an aborted run.

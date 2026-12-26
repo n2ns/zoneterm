@@ -24,17 +24,27 @@ ZoneTerm runs on macOS 11 or later with local shells and SSH hosts. Testing cove
 - **Process cleanup.** Closing a terminal sends SIGHUP to its shell, which passes it to its jobs. One second later the PTY closes, which ends a shell that missed the signal. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.
 - **Shared settings.** Changes in one window reach other open windows only after they restart.
 - **Hibernation.** AI tabs are not hibernated, on the local Mac or on a Mac reached over SSH.
-- **Option as Meta.** `src/keys.rs` sends Escape and the key for Option with a letter, so Option+B moves back a word. This is not tested in the running app, because the Mac's VNC server sends Alt as Cmd.
+- **Option as Meta.** `src/keys.rs` sends Escape and the key for Option with a letter, so Option+B moves back a word. This is not tested in the running app.
 - **Distribution.** The bundle runs only on the Mac that built it. Distribution needs a Developer ID signature and notarization.
 
 ## Building and testing on the Mac
 
-The Mac keeps a clone at `~/_projects/n2n-terminal`. Rust is installed with rustup in `~/.cargo`, at the same version as Windows, without changing the shell startup files, so commands add `~/.cargo/bin` to `PATH` themselves. GPUI compiles Metal shaders and needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`). The build also compiles n2n-server for Linux, as on Windows, and needs `rustup target add x86_64-unknown-linux-musl` and [Zig](https://ziglang.org/) on `PATH`.
+Install:
 
-Bring the clone to the Windows checkout's commit with a `git bundle`, then copy the changed and untracked files over SSH. The clone sets `core.fileMode false`, because files copied from Windows appear executable.
+- Xcode with its Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`), which compiles GPUI's shaders.
+- Stable Rust from [rustup](https://rustup.rs/), with the target `x86_64-unknown-linux-musl`, and `aarch64-apple-darwin` on an Intel Mac.
+- [Zig](https://ziglang.org/) on `PATH`. The build compiles n2n-server for Linux with it, as on Windows.
 
 ```sh
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin
+git clone https://github.com/n2ns/zoneterm.git
+cd zoneterm
+sh macos/bundle.sh
+```
+
+`macos/bundle.sh` builds `ZoneTerm.app` and signs it ad hoc. Add `--debug` for a debug build. To check a change, run:
+
+```sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked

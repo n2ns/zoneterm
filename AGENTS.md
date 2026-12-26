@@ -17,6 +17,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 | [docs/architecture.md](docs/architecture.md) | Modules, platform code and n2n-server |
 | [docs/macos.md](docs/macos.md) | macOS differences and limits, building and testing on a Mac |
 | [docs/linux.md](docs/linux.md) | Linux desktop differences and limits, AppImage requirements, building and testing |
+| [SECURITY.md](SECURITY.md) | Reporting vulnerabilities and what counts as one |
 | [TODO.md](TODO.md) | All open work and known problems. Record them only here |
 | `vendor/*/N2N.md` | Local changes to vendored code |
 
