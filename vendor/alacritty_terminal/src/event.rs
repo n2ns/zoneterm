@@ -1,3 +1,4 @@
+// Modified by ZoneTerm. See ../N2N.md for the changes.
 use std::borrow::Cow;
 use std::fmt::{self, Debug, Formatter};
 use std::process::ExitStatus;

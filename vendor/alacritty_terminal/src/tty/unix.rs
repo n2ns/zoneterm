@@ -1,3 +1,4 @@
+// Modified by ZoneTerm. See ../../N2N.md for the changes.
 //! TTY related functionality.
 
 use std::ffi::{CStr, CString};

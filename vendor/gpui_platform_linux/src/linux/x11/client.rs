@@ -1,3 +1,4 @@
+// Modified by ZoneTerm. See ../../../N2N.md for the changes.
 use anyhow::{Context as _, anyhow};
 use ashpd::WindowIdentifier;
 use calloop::{

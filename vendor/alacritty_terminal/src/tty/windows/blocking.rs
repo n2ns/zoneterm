@@ -1,3 +1,4 @@
+// Modified by ZoneTerm. See ../../../N2N.md for the changes.
 //! Code for running a reader/writer on another thread while driving it through `polling`.
 
 use std::io::prelude::*;
