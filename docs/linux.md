@@ -30,7 +30,20 @@ rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin
 cargo build --release --locked
 ```
 
-There is no package yet. Run `target/release/zoneterm`.
+Run `target/release/zoneterm`, or [build an AppImage](development.md#linux-appimage).
+
+## AppImage
+
+Make `ZoneTerm-<version>-x86_64.AppImage` executable and run it. It needs no installation, root or libfuse2, but these from the system:
+
+- **glibc 2.35 or later**, as in Ubuntu 22.04, Debian 12 and Fedora 36.
+- **libxcb, libxkbcommon and libxkbcommon-x11.** ZoneTerm does not start without them, on Wayland either. GNOME, KDE, Cinnamon, MATE, LXQt and i3 bring all three. Xfce, Sway and Weston may lack the last one, `libxkbcommon-x11-0` on Debian and Ubuntu. The image contains none of them, because the two xkbcommon libraries must have the same version, and those of the build system would require a newer glibc.
+- **Fonts and a graphics driver**, with the Vulkan loader or EGL. On Wayland also libwayland-client and libwayland-cursor.
+- **FUSE with `fusermount3` or `fusermount`.** Without them, as in a container, start the image with `--appimage-extract-and-run`. That leaves about 70 MB in the temporary directory, which the next start uses again.
+
+The image does not add itself to the application menu. For an entry, and for the icon on Wayland, extract `usr/share/applications/zoneterm.desktop` and `usr/share/icons` with `--appimage-extract`, copy them to `~/.local/share`, and put the image or a link to it on `PATH` as `zoneterm`.
+
+Shells in ZoneTerm do not inherit the variables of the AppImage runtime (`linux/AppRun`) or its open files (`src/platform/linux/descriptors.rs`), so the image can be unmounted once ZoneTerm exits.
 
 ## Testing
 

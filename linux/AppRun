@@ -1,0 +1,6 @@
+#!/bin/sh
+# Start ZoneTerm from an AppImage. The shells in it must not inherit the variables of the
+# AppImage runtime. With ARGV0, for example, zsh gives its commands a wrong name.
+here=$(dirname "$(readlink -f "$0")")
+unset APPDIR APPIMAGE ARGV0 OWD
+exec "$here/usr/bin/zoneterm" "$@"

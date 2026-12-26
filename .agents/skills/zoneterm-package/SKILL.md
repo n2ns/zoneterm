@@ -1,6 +1,6 @@
 ---
 name: zoneterm-package
-description: Build or verify ZoneTerm Windows installers and macOS app bundles, or install a requested local package. Use for packaging and installation work. Ordinary development builds, UI tests and AI CLI installation use other workflows.
+description: Build or verify ZoneTerm Windows installers, macOS app bundles and Linux AppImages, or install a requested local package. Use for packaging and installation work. Ordinary development builds, UI tests and AI CLI installation use other workflows.
 ---
 
 # ZoneTerm packaging
@@ -21,3 +21,9 @@ Packaging ends with a verified artifact. Install, launch, uninstall, publish, or
 - Use an authorized Mac and the [Mac prerequisites](../../../docs/macos.md#building-and-testing-on-the-mac). Run [`sh macos/bundle.sh`](../../../macos/bundle.sh) for Release. The script replaces the generated bundle in the selected build profile.
 - Check `codesign --verify --strict "target/release/ZoneTerm.app"` and compare `CFBundleShortVersionString` in Contents/Info.plist with the Cargo version. The bundle is ad hoc signed for local use. A distributable, notarized package requires a separate workflow.
 - For a requested preview, open the verified bundle in the logged-in desktop session and confirm the executable path and visible window. Installing into Applications is a separate action.
+
+## Linux x86-64
+
+- Follow the [build prerequisites](../../../docs/linux.md#building). Run [`sh linux/appimage.sh`](../../../linux/appimage.sh). The [development guide](../../../docs/development.md#linux-appimage) describes the output, the pinned tools and the glibc check. To update a tool, change its version and checksum together.
+- Verify a successful exit and a nonempty versioned image in Cargo's `appimage` output directory. In an empty temporary directory, run the image with `--appimage-extract` and compare `usr/bin/zoneterm` with the build. Check that `ldd` finds every library and that the required glibc matches [linux.md](../../../docs/linux.md#appimage). Report the full path, and that the image is not signed.
+- For a requested preview, start the image with a temporary `XDG_CONFIG_HOME`. Without FUSE add `--appimage-extract-and-run`. In a terminal of the window, `env` must show no `APPDIR`, `APPIMAGE`, `ARGV0` or `OWD`, and `ls -l /proc/self/fd` nothing in the mounted image. On X11, `xprop _NET_WM_ICON WM_CLASS` shows the icon and the class `zoneterm`.

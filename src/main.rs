@@ -45,6 +45,8 @@ enum CloseTarget {
 fn main() {
     #[cfg(feature = "window-test")]
     return workspace::window_test::run();
+    #[cfg(target_os = "linux")]
+    zoneterm::platform::descriptors::keep_private();
     let storage = std::rc::Rc::new(settings::Storage::default());
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -88,6 +90,11 @@ fn main() {
                 // Only Linux reads these two. The desktop entry has the same name as the ID.
                 app_id: Some(APP_ID.into()),
                 window_decorations: Some(gpui::WindowDecorations::Client),
+                // Only X11 uses it. Wayland takes the icon from the desktop entry.
+                #[cfg(target_os = "linux")]
+                icon: image::load_from_memory(include_bytes!("../assets/zoneterm.png"))
+                    .ok()
+                    .map(|icon| std::sync::Arc::new(icon.into_rgba8())),
                 ..Default::default()
             };
             cx.open_window(options, move |window, cx| {

@@ -1,5 +1,5 @@
 //! Collect the licenses of everything a release contains besides the files in `assets` and
-//! `vendor`, for the installer and the macOS bundle.
+//! `vendor`, for the packages.
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

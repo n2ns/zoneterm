@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ZoneTerm
+GenericName=Terminal
+GenericName[zh]=终端
+Comment=Run shells and AI command line clients in one window
+Comment[zh]=在一个窗口中运行 Shell 和 AI 命令行客户端
+Exec=zoneterm
+Icon=zoneterm
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;ssh;
+StartupWMClass=zoneterm

@@ -46,6 +46,20 @@ and registers an uninstaller in Windows Settings. WSL and AI clients are install
 
 On a Mac, `sh macos/bundle.sh` builds `target/release/ZoneTerm.app`, and `--debug` builds the debug version. With a custom Cargo target directory, the bundle is created there. It needs macOS 11 or later. It is signed ad hoc and runs only on the Mac that built it.
 
+### Linux AppImage
+
+On x86-64 Linux with the [build prerequisites](linux.md#building) and `curl`, run `sh linux/appimage.sh`. It prints the path to `target/appimage/ZoneTerm-<version>-x86_64.AppImage` under the default Cargo target directory. The first run downloads [appimagetool](https://github.com/AppImage/appimagetool) and the [static runtime](https://github.com/AppImage/type2-runtime) from GitHub to `target/appimage/tools`. The script pins their versions and checksums and stops if a checksum differs. Building needs neither root nor FUSE.
+
+The image contains the program, a desktop entry, icons and licenses, but no libraries. [linux.md](linux.md#appimage) lists what it needs from the system. The desktop entry `linux/zoneterm.desktop` must keep the name of the `app_id` in `src/main.rs`, or desktops cannot match the window to its icon.
+
+A build on a system with a newer glibc can raise the version that the image requires. Print it with:
+
+```sh
+objdump -T target/release/zoneterm | grep -v '  w  ' | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1
+```
+
+Weak symbols do not count, because the program runs without them.
+
 ## Tests
 
 `cargo test --locked` runs the tests that need no WSL, window or AI client. The others are ignored by default. The [test skill](../.agents/skills/zoneterm-test/SKILL.md) describes how to select them, where to run the binaries and how to clean up.

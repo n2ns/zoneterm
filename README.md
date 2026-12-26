@@ -45,7 +45,7 @@ Open local shells, WSL distributions and SSH hosts in one window. ZoneTerm group
 
 ## Licenses
 
-ZoneTerm is licensed under the [Apache License 2.0](LICENSE). The code and binaries in `vendor/` keep their own licenses. A release build collects the licenses of the Rust packages, the Rust library and musl in `licenses` next to the executable, and the installer and the macOS bundle include them.
+ZoneTerm is licensed under the [Apache License 2.0](LICENSE). The code and binaries in `vendor/` keep their own licenses. A release build collects the licenses of the Rust packages, the Rust library and musl in `licenses` next to the executable, and the packages include them.
 
 The OpenAI, Claude, and Antigravity logos come from [LobeHub Icons](https://github.com/lobehub/lobe-icons), package `@lobehub/icons-static-svg` version 1.107.0. See [LICENSE-lobe-icons](assets/LICENSE-lobe-icons). Pi uses its [official three-color logo](https://pi.dev/logo-auto.svg). OpenCode uses the transparent logos from its [brand page](https://opencode.ai/brand). Both projects use the MIT License, see [LICENSE-pi](assets/LICENSE-pi) and [LICENSE-opencode](assets/LICENSE-opencode). The executable embeds the Windows application icon and session icons.
 

@@ -46,7 +46,7 @@ fn main() {
     }
 }
 
-/// Put the licenses of a release next to the executable, for the packages of both systems.
+/// Put the licenses of a release next to the executable, for the packages.
 fn write_licenses(mac_server: &str) {
     println!("cargo:rerun-if-changed=build");
     if std::env::var("PROFILE").as_deref() != Ok("release") {

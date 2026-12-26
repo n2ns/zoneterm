@@ -16,7 +16,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 | [docs/development.md](docs/development.md) | Build prerequisites, packages and test commands |
 | [docs/architecture.md](docs/architecture.md) | Modules, platform code and n2n-server |
 | [docs/macos.md](docs/macos.md) | macOS differences and limits, building and testing on a Mac |
-| [docs/linux.md](docs/linux.md) | Linux desktop differences and limits, building and testing |
+| [docs/linux.md](docs/linux.md) | Linux desktop differences and limits, AppImage requirements, building and testing |
 | [TODO.md](TODO.md) | All open work and known problems. Record them only here |
 | `vendor/*/N2N.md` | Local changes to vendored code |
 
@@ -54,7 +54,7 @@ Choose by task. Follow additional links only for the parts of the change that ne
 | [zoneterm-perf](.agents/skills/zoneterm-perf/SKILL.md) | Profiling, rendering cost, latency and memory |
 | [zoneterm-test](.agents/skills/zoneterm-test/SKILL.md) | Build commands, focused checks and live regression tests |
 | [zoneterm-macos-test](.agents/skills/zoneterm-macos-test/SKILL.md) | Native Mac tests and GPUI window checks from the desktop or over SSH |
-| [zoneterm-package](.agents/skills/zoneterm-package/SKILL.md) | Windows installers, macOS app bundles and local package verification |
+| [zoneterm-package](.agents/skills/zoneterm-package/SKILL.md) | Windows installers, macOS app bundles, Linux AppImages and local package verification |
 
 ## Verification
 

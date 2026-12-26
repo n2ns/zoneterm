@@ -18,7 +18,7 @@ This document describes how the code is divided, where system-specific code belo
 | --- | --- |
 | `session.rs`, `session/` | One terminal: launch, connect, input queue, protocol replies, output updates, reading position, find, SSH terminals (`remote.rs`) |
 | `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS and Linux), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login), `server.rs` (n2n-server) |
-| `platform.rs`, `platform/` | Operating system services without a window: clipboard, locale, paths, file watching on Windows and Linux, and on Windows job objects and memory |
+| `platform.rs`, `platform/` | Operating system services without a window: clipboard, locale, paths, file watching on Windows and Linux, on Linux inherited descriptors, and on Windows job objects and memory |
 | `ai/` | Client registry, one adapter per client, launch scripts, event protocol, activity, identity and recovery |
 | `foreground.sh`, `integration/` | Scripts that ZoneTerm puts into the user's shell |
 | `cli.rs`, `cli/` | Finding and installing AI clients |
