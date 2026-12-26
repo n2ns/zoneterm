@@ -13,6 +13,7 @@ mod notifications;
 mod placement;
 mod root;
 mod screen;
+mod scroll;
 mod settings;
 mod shortcuts;
 mod tabs;

@@ -5,12 +5,11 @@ use super::{
     dialog_size::DialogResize,
     folder::FolderPicker,
     handoff::Handoff,
+    preferences::page::Preferences,
+    search::entries::Search,
     ssh::{HostPicker, Prompt},
 };
-use crate::{
-    CloseTarget,
-    ui::{LaunchTarget, Menu, Preferences, Search, overlays::FullscreenPanel},
-};
+use crate::{CloseTarget, Status};
 use gpui::{Bounds, Context, Pixels, Point, Window};
 use std::collections::VecDeque;
 use zoneterm_engine::host::ssh::Question;
@@ -18,6 +17,47 @@ use zoneterm_engine::host::ssh::Question;
 pub(crate) enum ContextMenu {
     Tab(usize),
     File(super::preview::FileMenu),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Menu {
+    // The title-bar menus, which macOS shows in the menu bar instead.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    File,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    Edit,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    View,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    Help,
+    Layout,
+    Tasks(Status),
+    Inbox,
+    Terminals,
+}
+
+impl Menu {
+    pub(crate) fn in_footer(self) -> bool {
+        matches!(self, Self::Inbox | Self::Terminals)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LaunchTarget {
+    /// Keep the current workspace, even if the shell has changed directories.
+    Current(String),
+    /// Use the selected workspace root for both grouping and the shell directory.
+    Workspace(String),
+    /// Open beside or below this terminal, in its working directory.
+    Split { id: usize, down: bool },
+    /// Fill the panes missing from this arrangement.
+    Arrange(crate::panes::Arrangement),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FullscreenPanel {
+    TitleBar,
+    Sidebar,
 }
 
 /// Open menus, popups and dialogs. Several may be open at once; key handling gives

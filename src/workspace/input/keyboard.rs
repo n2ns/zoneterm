@@ -29,7 +29,7 @@ impl Workspace {
         let m = key.modifiers;
         // Leave Quit, Hide and Minimize to the application menu in every state.
         #[cfg(target_os = "macos")]
-        if crate::ui::app_menu::system_key(key) {
+        if crate::desktop::menu::system_key(key) {
             return;
         }
         let shortcut = self.settings.shortcuts.resolve(key);

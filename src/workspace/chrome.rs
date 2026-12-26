@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::panes::{Arrangement, Destination, Direction, Divider, DividerId};
-use crate::ui::{LaunchTarget, Menu, overlays::FullscreenPanel};
 use crate::{root, session::Launch};
 use gpui::Point;
 
@@ -211,7 +210,7 @@ impl Workspace {
     }
 
     /// GPUI started dragging a tab.
-    pub(crate) fn start_terminal_drag(&mut self, drag: crate::ui::TerminalDrag) {
+    pub(crate) fn start_terminal_drag(&mut self, drag: super::pointer::TerminalDrag) {
         self.pointer.drag = Some(drag);
     }
 
@@ -429,7 +428,7 @@ impl Workspace {
     pub(crate) fn open_tab_theme(&mut self, id: usize, win: &mut Window, cx: &mut Context<Self>) {
         self.activate(id, cx);
         self.open_settings(win, cx);
-        self.select_settings_section(crate::ui::preferences::Section::Appearance, win, cx);
+        self.select_settings_section(super::preferences::page::Section::Appearance, win, cx);
         self.select_theme_scope(crate::theme::Scope::Tab, cx);
     }
 
@@ -474,5 +473,33 @@ impl Workspace {
         self.focus.focus(win, cx);
         self.run_shortcut(action, win, cx);
         cx.notify();
+    }
+
+    /// Without a workspace there is no current folder.
+    pub(crate) fn status_path(&self) -> Option<gpui::SharedString> {
+        let root = self.project_root()?;
+        let tab = self.current();
+        let path = tab.map_or(self.directory(), |tab| tab.cwd.as_str());
+        // A nested SSH shell can name its own directory. Keep the full monitored path
+        // when the login shell just abbreviated its home directory in the title.
+        if let Some(tab) = tab
+            && let Some((host, dir)) = tab.title.split_once(':')
+            && let Some((user, _)) = host.split_once('@')
+            && tab.title.chars().count() < crate::session::TITLE_LIMIT
+        {
+            // VTE trims the OSC title. Compare like with like, but copy the
+            // original cwd, including whitespace in the last folder name.
+            let dir = dir.trim_start();
+            let monitored = path.trim_end();
+            let abbreviated = dir
+                .strip_prefix('~')
+                .filter(|tail| tail.is_empty() || tail.starts_with('/'))
+                .and_then(|tail| monitored.strip_suffix(tail))
+                .is_some_and(|home| home.rsplit('/').next() == Some(user));
+            if dir != monitored && !abbreviated && dir.starts_with(['~', '/']) {
+                return Some(dir.to_owned().into());
+            }
+        }
+        (!path.is_empty()).then(|| root::folder(&self.hosts().host_of(root), path).into())
     }
 }

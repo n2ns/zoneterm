@@ -88,7 +88,7 @@ fn open(t: Desktop, name: &str, cx: &mut gpui::AsyncApp) {
                 "search" => app.open_search(win, cx),
                 "launcher" => {
                     let button = gpui::Bounds::new(point(px(400.), px(60.)), Default::default());
-                    let target = ui::LaunchTarget::Current(HOME.clone());
+                    let target = crate::workspace::LaunchTarget::Current(HOME.clone());
                     app.open_launcher(target, button, win, cx);
                 }
                 "tab" => {
@@ -186,7 +186,10 @@ fn closing(t: Desktop, cx: &mut gpui::AsyncApp) {
         let entry = t
             .window
             .update(cx, |_, win, _| match name {
-                "search" => point(win.viewport_size().width / 2., px(ui::TITLE + 80.)),
+                "search" => point(
+                    win.viewport_size().width / 2.,
+                    px(crate::workspace::geometry::TITLE + 80.),
+                ),
                 _ => point(px(540.), px(220.)),
             })
             .unwrap();
@@ -210,7 +213,7 @@ fn closing(t: Desktop, cx: &mut gpui::AsyncApp) {
     for (key, find) in [("a", false), ("escape", false), (shortcut!("f"), true)] {
         t.handle
             .update(cx, |app, win, cx| {
-                app.toggle_menu(ui::Menu::File, win, cx);
+                app.toggle_menu(crate::workspace::Menu::File, win, cx);
                 assert!(app.overlays.menu.is_some());
             })
             .unwrap();

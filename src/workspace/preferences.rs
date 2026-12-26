@@ -1,8 +1,9 @@
 //! Settings changes: language, theme, fonts, directory pins and history. Each change
 //! updates the live state and saves the settings files.
 
-use crate::ui::preferences::Section;
+pub(crate) mod page;
 use gpui::{Context, SharedString, Window};
+use page::Section;
 use zoneterm_engine::host::Host;
 
 use super::Workspace;
@@ -10,8 +11,8 @@ use crate::i18n::LanguagePreference;
 use crate::root;
 use crate::settings::{self, DirectoryEdit, FontTarget};
 use crate::shortcuts::{Action, Shortcuts};
-use crate::ui::Preferences;
 use gpui::Keystroke;
+use page::Preferences;
 
 mod directories;
 mod state;
@@ -26,7 +27,7 @@ impl SettingsState {
         let settings = settings::Settings::load(cx);
         crate::i18n::set_language(settings.language);
         #[cfg(target_os = "macos")]
-        crate::ui::app_menu::install(&settings.shortcuts, cx);
+        crate::desktop::menu::install(&settings.shortcuts, cx);
         let (state, rx) = Self::new(settings);
         cx.spawn(async move |view, cx| {
             while let Ok(result) = rx.recv().await {
@@ -35,7 +36,7 @@ impl SettingsState {
                         let changed = app.settings.saved(result);
                         #[cfg(target_os = "macos")]
                         if changed.shortcuts {
-                            crate::ui::app_menu::install(&app.settings.shortcuts, cx);
+                            crate::desktop::menu::install(&app.settings.shortcuts, cx);
                         }
                         if changed.shortcuts || changed.error {
                             cx.notify();
@@ -58,7 +59,7 @@ impl Workspace {
             self.settings.language = language;
             crate::i18n::set_language(language);
             #[cfg(target_os = "macos")]
-            crate::ui::app_menu::install(&self.settings.shortcuts, cx);
+            crate::desktop::menu::install(&self.settings.shortcuts, cx);
             self.save_settings(cx);
         }
     }
@@ -325,7 +326,7 @@ impl Workspace {
             Ok(()) => {
                 editor.cancel();
                 #[cfg(target_os = "macos")]
-                crate::ui::app_menu::install(&self.settings.shortcuts, cx);
+                crate::desktop::menu::install(&self.settings.shortcuts, cx);
             }
             Err(error) => {
                 editor.confirm_reset = false;
@@ -447,7 +448,7 @@ impl Workspace {
         self.save_settings(cx);
     }
 
-    fn shortcut_editor(&mut self) -> Option<&mut crate::ui::preferences::shortcuts::Editor> {
+    fn shortcut_editor(&mut self) -> Option<&mut page::Editor> {
         self.overlays
             .preferences
             .as_mut()

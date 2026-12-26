@@ -240,7 +240,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         t.click(76., 18., cx);
         handle
             .update(cx, |app, _, _| {
-                assert!(app.overlays.menu == Some(ui::Menu::File))
+                assert!(app.overlays.menu == Some(crate::workspace::Menu::File))
             })
             .unwrap();
         t.click(140., 86., cx);
@@ -333,7 +333,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let inbox_top = |cx: &mut gpui::AsyncApp| {
         handle
             .update(cx, |app, _, _| {
-                assert!(app.overlays.menu == Some(ui::Menu::Inbox));
+                assert!(app.overlays.menu == Some(crate::workspace::Menu::Inbox));
                 let count = app.alerts.inbox.entries().count() as f32;
                 let row = f32::from(app.settings.ui_extent(50.));
                 bottom - 26. - 48. - (34. + row * count).min(400.)

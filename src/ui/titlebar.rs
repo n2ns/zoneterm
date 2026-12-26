@@ -1,32 +1,8 @@
 use super::*;
 use crate::{
-    Status,
     i18n::{Language, language},
     shortcuts::Action,
 };
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Menu {
-    // The title-bar menus, which macOS shows in the menu bar instead.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
-    File,
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
-    Edit,
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
-    View,
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
-    Help,
-    Layout,
-    Tasks(Status),
-    Inbox,
-    Terminals,
-}
-
-impl Menu {
-    pub(crate) fn in_footer(self) -> bool {
-        matches!(self, Self::Inbox | Self::Terminals)
-    }
-}
 
 // macOS shows these commands in the menu bar instead (`app_menu`).
 #[cfg(not(target_os = "macos"))]
@@ -69,7 +45,7 @@ pub(super) fn brand() -> Div {
 impl Workspace {
     // Both edge panels float above the panes so they never resize a PTY.
     pub(super) fn fullscreen_chrome(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        use overlays::FullscreenPanel::{Sidebar, TitleBar};
+        use crate::workspace::FullscreenPanel::{Sidebar, TitleBar};
         let view = cx.entity();
         let width = self.expanded_sidebar_width(f32::from(window.viewport_size().width));
         let bottom = window.viewport_size().height - px(FOOT);

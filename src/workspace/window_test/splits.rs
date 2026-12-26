@@ -16,7 +16,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
         .unwrap();
     t.gesture(left, left, cx);
     // The far end of a wide title must activate the pane and initiate a drag.
-    let title_y = ui::TITLE + ui::HEAD / 2.;
+    let title_y = crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD / 2.;
     let right_title = point(px(1000.), px(title_y));
     appearance::check_title_hover(t, right_title, cx);
     t.gesture(right_title, right_title, cx);
@@ -111,7 +111,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
     check_sidebar(184., cx);
     t.choose_layout(1, cx);
     let row_divider = |y| point(px(430.), px(y));
-    let middle = (ui::TITLE + 540. - ui::FOOT) / 2.;
+    let middle = (crate::workspace::geometry::TITLE + 540. - crate::workspace::geometry::FOOT) / 2.;
     t.gesture(row_divider(middle), row_divider(304.), cx);
     handle
         .update(cx, |app, win, _| {
@@ -121,7 +121,7 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             assert_eq!(app.tabs[0].view.bounds.bottom().round(), px(292.));
             assert_eq!(
                 app.tabs[1].view.bounds.top().round(),
-                px(304. + 1. + ui::HEAD + 12.)
+                px(304. + 1. + crate::workspace::geometry::HEAD + 12.)
             );
             assert_eq!(
                 app.tabs[0].view.bounds.left(),
@@ -136,12 +136,15 @@ pub(super) async fn exercise(t: Desktop, single: &[u8], cx: &mut gpui::AsyncApp)
             assert_eq!(app.active(), Some(1));
             assert_eq!(
                 app.tabs[0].view.bounds.top().round(),
-                px(304. + 1. + ui::HEAD + 12.)
+                px(304. + 1. + crate::workspace::geometry::HEAD + 12.)
             );
         })
         .unwrap();
     t.gesture(
-        point(px(300.), px(304. + 1. + ui::HEAD / 2.)),
+        point(
+            px(300.),
+            px(304. + 1. + crate::workspace::geometry::HEAD / 2.),
+        ),
         point(px(350.), px(190.)),
         cx,
     );

@@ -67,11 +67,17 @@ impl Press {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct TerminalDrag {
+    pub(crate) id: usize,
+    pub(crate) from_sidebar: bool,
+}
+
 /// Pointer state over terminals: pressed buttons and a tab being dragged.
 #[derive(Default)]
 pub(crate) struct PointerState {
     pub(super) pressed: Pressed,
-    pub(crate) drag: Option<crate::ui::TerminalDrag>,
+    pub(crate) drag: Option<TerminalDrag>,
 }
 
 #[derive(Default)]

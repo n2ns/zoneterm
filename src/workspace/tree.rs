@@ -1,9 +1,8 @@
 //! Switching workspaces drops the old directory tree and its pending callbacks.
-use super::{Workspace, folder::parent_path, tree_model::Tree};
-use crate::{
-    root,
-    ui::overlays::{FullscreenPanel, SidebarView},
+use super::{
+    FullscreenPanel, Workspace, folder::parent_path, sidebar::SidebarView, tree_model::Tree,
 };
+use crate::root;
 use gpui::{Context, Task, Window, prelude::*};
 use std::collections::HashMap;
 

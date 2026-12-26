@@ -1,25 +1,19 @@
 mod highlight;
 
-use super::{scrollbar::Blocks, *};
+use super::*;
 use crate::colors::contrast::{Role, readable};
+use crate::scroll::Blocks;
 use crate::settings::FontTarget;
-use crate::workspace::{preview::FilePreview, preview_content::markdown::Document};
-use gpui::{ImageCacheError, ImageSource, SharedString, StyleRefinement};
+use crate::workspace::{
+    preview::{FilePreview, MarkdownLayout},
+    preview_content::markdown::Document,
+};
+use gpui::{ImageCacheError, ImageSource, StyleRefinement};
 use gpui_base::text::{
     TextViewStyle,
     editor_host::{BlockNode, FlowPosition, RenderContext},
 };
 use std::rc::Rc;
-
-type Appearance = (Ink, SharedString, u32, SharedString, u32);
-
-pub(crate) struct Layout {
-    document: Arc<Document>,
-    highlighted: bool,
-    appearance: Appearance,
-    pub(super) blocks: Blocks,
-    context: Rc<RenderContext>,
-}
 
 fn heading_scale(level: u8) -> f32 {
     match level {
@@ -74,7 +68,7 @@ impl Workspace {
             .as_ref()
             .is_none_or(|layout| !Arc::ptr_eq(&layout.document, document))
         {
-            *cached = Some(Layout {
+            *cached = Some(MarkdownLayout {
                 document: document.clone(),
                 highlighted: document.code.get().is_some(),
                 appearance: appearance.clone(),

@@ -633,7 +633,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, cx| {
             assert!(matches!(
                 app.overlays.launcher,
-                Some((ui::LaunchTarget::Current(_), _))
+                Some((crate::workspace::LaunchTarget::Current(_), _))
             ));
             assert_eq!(app.tabs.len(), 1);
             app.choose_launch_default(None, Some(LaunchDefault::Shell), cx);
@@ -647,7 +647,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert_eq!(
                 app.overlays.launcher.as_ref().unwrap().0,
-                ui::LaunchTarget::Workspace(root.clone())
+                crate::workspace::LaunchTarget::Workspace(root.clone())
             );
             assert_eq!(app.tabs.len(), 1);
         })

@@ -80,7 +80,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.tabs.is_empty() && app.overlays.picker.is_none());
             assert_eq!(
                 app.overlays.launcher.as_ref().unwrap().0,
-                ui::LaunchTarget::Workspace(TMP.into())
+                crate::workspace::LaunchTarget::Workspace(TMP.into())
             );
         })
         .unwrap();
@@ -130,7 +130,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.tabs.is_empty() && app.overlays.picker.is_none());
             assert_eq!(
                 app.overlays.launcher.as_ref().unwrap().0,
-                ui::LaunchTarget::Workspace(TMP.into())
+                crate::workspace::LaunchTarget::Workspace(TMP.into())
             );
         })
         .unwrap();
@@ -283,7 +283,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert_eq!(
                 app.overlays.launcher.as_ref().unwrap().0,
-                ui::LaunchTarget::Workspace(TMP.into())
+                crate::workspace::LaunchTarget::Workspace(TMP.into())
             );
             assert!(app.tabs.is_empty());
         })
@@ -513,7 +513,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     // The launcher of a WSL terminal offers the other locations. No AI client starts there.
     handle
         .update(cx, |app, win, cx| {
-            let target = ui::LaunchTarget::Current(TMP.into());
+            let target = crate::workspace::LaunchTarget::Current(TMP.into());
             app.open_launcher(target, Default::default(), win, cx);
         })
         .unwrap();
@@ -527,7 +527,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.overlays.launcher.is_none());
             let shell = app.active().unwrap();
             app.close_now(shell, cx);
-            let target = ui::LaunchTarget::Current(TMP.into());
+            let target = crate::workspace::LaunchTarget::Current(TMP.into());
             app.open_launcher(target, Default::default(), win, cx);
         })
         .unwrap();
@@ -541,7 +541,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
                 if let Some(picker) = &app.overlays.hosts {
                     assert!(picker.new_terminal);
                 } else {
-                    let target = ui::LaunchTarget::Current(TMP.into());
+                    let target = crate::workspace::LaunchTarget::Current(TMP.into());
                     app.open_launcher(target, Default::default(), win, cx);
                 }
             })
@@ -564,7 +564,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
             let id = app.current().unwrap().id;
             let wsl = app.tabs.iter().find(|tab| tab.id != id).unwrap().id;
             app.activate(wsl, cx);
-            let target = ui::LaunchTarget::Current(TMP.into());
+            let target = crate::workspace::LaunchTarget::Current(TMP.into());
             app.open_launcher(target, Default::default(), win, cx);
             id
         })
@@ -603,7 +603,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, cx| {
             app.choose_launch_default(None, Some(LaunchDefault::Ask), cx);
             app.new_terminal(
-                ui::LaunchTarget::Current(folder.clone()),
+                crate::workspace::LaunchTarget::Current(folder.clone()),
                 gpui::Bounds::new(point(px(860.), px(60.)), Default::default()),
                 win,
                 cx,
@@ -635,7 +635,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     // The folder tree and the preview read Windows files.
     handle
         .update(cx, |app, win, cx| {
-            app.select_sidebar(ui::overlays::SidebarView::Explorer, win, cx);
+            app.select_sidebar(crate::workspace::sidebar::SidebarView::Explorer, win, cx);
         })
         .unwrap();
     let file = format!("{folder}/note.txt");
@@ -660,7 +660,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, cx| {
             app.close_preview(win, cx);
-            app.select_sidebar(ui::overlays::SidebarView::Workspace, win, cx);
+            app.select_sidebar(crate::workspace::sidebar::SidebarView::Workspace, win, cx);
             // A new workspace goes next to those of its host.
             assert_eq!(app.projects.ensure("/var"), wsl.len());
             let roots = wsl.iter().map(String::as_str).chain(["/var", &root]);

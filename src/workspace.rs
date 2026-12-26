@@ -9,6 +9,7 @@ mod dialog_size;
 mod drop_files;
 pub(crate) mod find;
 pub(crate) mod folder;
+pub(crate) mod geometry;
 pub(crate) mod handoff;
 pub(crate) mod hibernate;
 pub(crate) mod hosts;
@@ -17,18 +18,19 @@ pub(crate) mod input;
 mod launch;
 mod lifecycle;
 mod overlays;
-pub(crate) use overlays::ContextMenu;
+pub(crate) use overlays::{ContextMenu, FullscreenPanel, LaunchTarget, Menu};
 mod paint;
 pub(crate) mod pointer;
-mod preferences;
+pub(crate) mod preferences;
 pub(crate) mod preview;
 pub(crate) mod preview_content;
 mod project_actions;
 mod projects;
 pub(crate) mod restart;
 mod restore;
-mod search;
+pub(crate) mod search;
 mod selection;
+pub(crate) mod sidebar;
 pub(crate) mod ssh;
 mod startup;
 #[cfg(not(target_os = "macos"))]
@@ -65,7 +67,7 @@ pub(crate) struct Workspace {
     overlays: overlays::Overlays,
     /// IME composition and the rename field.
     text: input::TextInput,
-    sidebar: crate::ui::SidebarState,
+    sidebar: sidebar::SidebarState,
     pointer: pointer::PointerState,
     frame: updates::OutputFrame,
     focus: gpui::FocusHandle,
@@ -110,7 +112,7 @@ impl Workspace {
     pub fn text(&self) -> &input::TextInput {
         &self.text
     }
-    pub fn sidebar_state(&self) -> &crate::ui::SidebarState {
+    pub fn sidebar_state(&self) -> &sidebar::SidebarState {
         &self.sidebar
     }
     pub fn pointer(&self) -> &pointer::PointerState {
@@ -175,7 +177,7 @@ impl Workspace {
             terminal_focus: selection::TerminalFocus::new(window.is_window_active()),
             frame: Default::default(),
             hosts: Default::default(),
-            sidebar: crate::ui::SidebarState {
+            sidebar: sidebar::SidebarState {
                 hidden: settings.sidebar_hidden,
                 ..Default::default()
             },

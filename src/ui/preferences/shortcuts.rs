@@ -1,31 +1,6 @@
 use super::*;
 use crate::shortcuts::{Action, Shortcuts};
 
-#[derive(Default)]
-pub(crate) struct Editor {
-    pub(crate) recording: Option<Action>,
-    pub(crate) confirm_reset: bool,
-    pub(crate) scroll: gpui::ScrollHandle,
-    pub(crate) error: Option<String>,
-}
-
-impl Editor {
-    pub(crate) fn searching(&self) -> bool {
-        self.recording.is_none() && !self.confirm_reset
-    }
-
-    pub(crate) fn query_changed(&mut self) {
-        self.scroll.set_offset(Default::default());
-        self.error = None;
-    }
-
-    pub(crate) fn cancel(&mut self) {
-        self.recording = None;
-        self.confirm_reset = false;
-        self.error = None;
-    }
-}
-
 impl Workspace {
     pub(crate) fn shortcut_controls(&self, action: Action, cx: &Context<Self>) -> Div {
         let ink = self.ink();

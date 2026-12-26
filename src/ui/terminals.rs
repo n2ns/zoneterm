@@ -1,5 +1,5 @@
 use super::*;
-use sidebar::SidebarRow;
+use crate::workspace::sidebar::SidebarRow;
 
 pub(crate) const RIGHT: f32 = inbox::RIGHT + inbox::WIDTH + FOOT_GAP;
 pub(crate) const COUNT_WIDTH: f32 = 100.;

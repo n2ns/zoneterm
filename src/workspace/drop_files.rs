@@ -1,7 +1,7 @@
 //! Dropping Windows files onto a terminal.
 
 use super::*;
-use crate::ui::drop_files::{LIMIT, Preview};
+use crate::tabs::images::{LIMIT, Preview};
 use gpui::ExternalPaths;
 use zoneterm_engine::host;
 

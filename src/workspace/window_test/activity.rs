@@ -210,7 +210,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.click(decisions, 19., cx);
     handle
         .update(cx, |app, _, _| {
-            assert!(app.overlays.menu == Some(ui::Menu::Tasks(Status::Waiting)));
+            assert!(app.overlays.menu == Some(crate::workspace::Menu::Tasks(Status::Waiting)));
             assert_eq!(app.active(), Some(original));
         })
         .unwrap();

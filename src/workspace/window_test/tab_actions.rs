@@ -171,7 +171,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 assert_eq!(app.project_root(), Some(HOME.as_str()));
                 assert_eq!(
                     app.overlays.launcher.as_ref().unwrap().0,
-                    ui::LaunchTarget::Workspace(TMP.into())
+                    crate::workspace::LaunchTarget::Workspace(TMP.into())
                 );
             })
             .unwrap();

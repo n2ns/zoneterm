@@ -164,7 +164,7 @@ pub(super) fn key_target(
         && (!editing || matches!(action, Action::Next | Action::Previous | Action::Paste))
     {
         let dismiss =
-            action == Action::Terminals && overlays.menu == Some(crate::ui::Menu::Terminals);
+            action == Action::Terminals && overlays.menu == Some(crate::workspace::Menu::Terminals);
         let repeats = matches!(
             action,
             Action::PageUp
@@ -191,8 +191,12 @@ mod tests {
     use super::*;
     use crate::{
         CloseTarget,
-        ui::{Menu, Preferences, Search, preferences::shortcuts::Editor},
         workspace::{ContextMenu, find::Find, ssh::Prompt},
+        workspace::{
+            Menu,
+            preferences::page::{Editor, Preferences},
+            search::entries::Search,
+        },
     };
     use zoneterm_engine::host::ssh::{Kind, Question};
 

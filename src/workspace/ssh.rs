@@ -36,7 +36,7 @@ pub(crate) struct Prompt {
     pub text: Zeroizing<String>,
     /// Of the message, which may be longer than the window has room for.
     pub scroll: ScrollHandle,
-    pub grip: crate::ui::scrollbar::Grip,
+    pub grip: crate::scroll::Grip,
 }
 
 impl Prompt {

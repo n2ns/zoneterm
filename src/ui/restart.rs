@@ -1,5 +1,5 @@
 use super::*;
-use crate::workspace::restart::Restart;
+use crate::tabs::restart::Restart;
 
 impl Workspace {
     pub(super) fn restart_bar(

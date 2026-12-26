@@ -2,17 +2,19 @@
 //! collection the sidebar, panes and persistence share.
 
 pub(crate) mod activity;
+pub(crate) mod idle;
+pub(crate) mod images;
+pub(crate) mod restart;
 pub(crate) mod updates;
 
 use crate::session::LaunchPolicy;
 use gpui::{Bounds, Pixels};
+use images::Previews;
 use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
 use zoneterm_engine::host::Host;
 
-use crate::{
-    Agent, Session, SessionId, Status, order::tab_insert_index, screen, ui, workspace::hibernate,
-};
+use crate::{Agent, Session, SessionId, Status, order::tab_insert_index, screen};
 
 /// One terminal: its identity, the PTY session and the state reported by the session.
 pub(crate) struct Tab {
@@ -29,8 +31,8 @@ pub(crate) struct Tab {
     pub conversation_title: Option<std::sync::Arc<str>>,
     pub agent: Option<Agent>,
     pub thread: Option<SessionId>,
-    pub restart: Option<Box<crate::workspace::restart::Restart>>,
-    pub shell: Option<Box<crate::workspace::restart::ParkedShell>>,
+    pub restart: Option<Box<restart::Restart>>,
+    pub shell: Option<Box<restart::ParkedShell>>,
     /// Used only to deduplicate history requests until the CLI reports its identity.
     pending_resume: Option<(Agent, SessionId)>,
     /// The shell is the Command Prompt instead of PowerShell, on Windows itself.
@@ -42,7 +44,7 @@ pub(crate) struct Tab {
     pub session: Session,
     /// Hibernation replaces the PTY but retains the original terminal's permissions.
     pub launch_policy: LaunchPolicy,
-    pub idle: hibernate::Idle,
+    pub idle: idle::Idle,
     pub exited: bool,
     /// The connection to the SSH server was lost or never opened.
     pub disconnected: bool,
@@ -57,8 +59,8 @@ pub(crate) struct TabView {
     pub frame: Box<screen::FrameCache>,
     pub bounds: Bounds<Pixels>,
     pub wheel_remainder: f32,
-    pub previews: ui::drop_files::Previews,
-    pub grip: ui::scrollbar::Grip,
+    pub previews: Previews,
+    pub grip: crate::scroll::Grip,
 }
 
 impl Tab {

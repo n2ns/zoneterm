@@ -1,7 +1,7 @@
 //! Painting a terminal grid, which also updates the terminal size and the IME caret.
 
+use super::geometry::TITLE;
 use super::*;
-use crate::ui::TITLE;
 use gpui::{Bounds, point, px, size};
 
 impl Workspace {

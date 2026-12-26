@@ -67,7 +67,7 @@ impl Desktop {
                 for (bounds, active) in panes {
                     for edge in [bounds.left() + px(12.), bounds.right() - px(12.)] {
                         let x = (f32::from(edge) * scale) as u32;
-                        let y = (ui::TITLE + ui::TAB_TOP) * scale;
+                        let y = (crate::workspace::geometry::TITLE + ui::TAB_TOP) * scale;
                         let highlighted = appearance::focus_edge(&image, x, y);
                         assert_eq!(highlighted, active, "x={x}, y={y}");
                     }
@@ -81,7 +81,10 @@ impl Desktop {
                         .filter(|(_, _, p)| p.0[..3] == color)
                     {
                         let (x, y) = (x as f32 / scale, y as f32 / scale);
-                        tab |= (ui::TITLE..ui::TITLE + ui::HEAD).contains(&y) && x > 210.;
+                        tab |= (crate::workspace::geometry::TITLE
+                            ..crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD)
+                            .contains(&y)
+                            && x > 210.;
                         sidebar |=
                             (icon_x..icon_x + 18.).contains(&x) && (102. ..168.).contains(&y);
                     }
@@ -185,7 +188,8 @@ impl Desktop {
                         // single pane must leave the original tab's
                         // new, split, close and more buttons intact.
                         let left = image.width() - (116. * scale) as u32;
-                        let middle = ui::TITLE + ui::HEAD / 2.;
+                        let middle = crate::workspace::geometry::TITLE
+                            + crate::workspace::geometry::HEAD / 2.;
                         for y in ((middle - 9.) * scale) as u32..((middle + 9.) * scale) as u32 {
                             for x in left..image.width() {
                                 assert_eq!(
@@ -251,7 +255,7 @@ impl Desktop {
                 // drop so content padding cannot skew the bounds.
                 let image = win.render_to_image().unwrap();
                 let scale = image.width() as f32 / f32::from(win.viewport_size().width);
-                let y = (ui::TITLE + ui::TAB_TOP) * scale;
+                let y = (crate::workspace::geometry::TITLE + ui::TAB_TOP) * scale;
                 let mut line = (0..image.width()).filter(|&x| appearance::focus_edge(&image, x, y));
                 let x1 = line.next().unwrap() as f32 / scale;
                 let x2 = (line.next_back().unwrap() + 1) as f32 / scale;
@@ -328,14 +332,17 @@ impl Desktop {
                     if app.fullscreen() && app.overlays.preferences.is_none() {
                         0.
                     } else {
-                        ui::TITLE
+                        crate::workspace::geometry::TITLE
                     },
                     win.viewport_size().height,
                 )
             })
             .unwrap();
         check(workspace.top() - px(top), px(12.));
-        check(height - px(ui::FOOT) - settings.bottom(), px(12.));
+        check(
+            height - px(crate::workspace::geometry::FOOT) - settings.bottom(),
+            px(12.),
+        );
         check(height - layout.top(), px(ui::sidebar::LAYOUT_FROM_BOTTOM));
         let bounds = buttons[tool as usize];
         self.gesture(bounds.center(), bounds.center(), cx);
@@ -364,7 +371,7 @@ impl Desktop {
         let y = f32::from(self.click_tool(Tool::Layout, cx).top());
         handle
             .update(cx, |app, _, _| {
-                assert!(app.overlays.menu == Some(ui::Menu::Layout))
+                assert!(app.overlays.menu == Some(crate::workspace::Menu::Layout))
             })
             .unwrap();
         y
@@ -381,7 +388,7 @@ impl Desktop {
         self.click_count(cx);
         handle
             .update(cx, |app, _, _| {
-                assert!(app.overlays.menu == Some(ui::Menu::Terminals))
+                assert!(app.overlays.menu == Some(crate::workspace::Menu::Terminals))
             })
             .unwrap();
     }
@@ -394,7 +401,9 @@ impl Desktop {
             .update(cx, |app, _, _| {
                 assert_eq!(
                     app.overlays.launcher.as_ref().unwrap().0,
-                    ui::LaunchTarget::Workspace(app.project_root().unwrap().to_owned())
+                    crate::workspace::LaunchTarget::Workspace(
+                        app.project_root().unwrap().to_owned()
+                    )
                 );
             })
             .unwrap();

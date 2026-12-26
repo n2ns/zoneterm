@@ -5,9 +5,11 @@ use super::{
     preview_content::{self, Content, markdown::Document},
 };
 use crate::session::InputTarget;
+use crate::{scroll::Blocks, theme::Ink};
 use alacritty_terminal::term::TermMode;
 use gpui::{AppContext, Context, Pixels, Point, SharedString, Task, Window};
-use std::sync::Arc;
+use gpui_base::text::editor_host::RenderContext;
+use std::{rc::Rc, sync::Arc};
 use unicode_width::UnicodeWidthStr;
 use zoneterm_engine::host;
 
@@ -20,10 +22,22 @@ pub(crate) struct FilePreview {
     pub path: SharedString,
     pub content: Option<gpui::Entity<Content>>,
     pub widest: Option<usize>,
-    pub markdown: std::cell::RefCell<Option<crate::ui::markdown::Layout>>,
+    pub markdown: std::cell::RefCell<Option<MarkdownLayout>>,
     pub scroll: gpui::UniformListScrollHandle,
-    pub grip: crate::ui::scrollbar::Grip,
+    pub grip: crate::scroll::Grip,
     _load: Task<()>,
+}
+
+/// The ink, the text font and size, and the code font and size.
+pub(crate) type Appearance = (Ink, SharedString, u32, SharedString, u32);
+
+/// Rendered blocks and their measured heights, kept until the document or its fonts change.
+pub(crate) struct MarkdownLayout {
+    pub(crate) document: Arc<Document>,
+    pub(crate) highlighted: bool,
+    pub(crate) appearance: Appearance,
+    pub(crate) blocks: Blocks,
+    pub(crate) context: Rc<RenderContext>,
 }
 
 pub(crate) struct FileMenu {

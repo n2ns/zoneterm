@@ -1,12 +1,12 @@
 //! A vertical scrollbar beside content that is longer than its area.
 use super::*;
+use crate::scroll::{Blocks, Grip};
 use alacritty_terminal::grid::Dimensions;
 use gpui::{
-    App, DispatchPhase, ElementId, Entity, HitboxBehavior, ListState, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, RenderOnce, ScrollHandle, UniformList,
-    UniformListScrollHandle,
+    App, DispatchPhase, ElementId, Entity, HitboxBehavior, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, RenderOnce, ScrollHandle, UniformList, UniformListScrollHandle,
 };
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::{rc::Rc, sync::Arc};
 
 pub(crate) const WIDTH: f32 = 12.;
 const THUMB: f32 = 6.;
@@ -14,34 +14,10 @@ const IDLE_THUMB: f32 = 4.;
 /// Borders and rounding can leave this much to scroll although everything is in view.
 const ROUNDING: Pixels = px(4.);
 
-/// Where the mouse holds the thumb while dragging it, from the top of the thumb. Kept with the
-/// content, because the scrollbar itself is built again for each frame.
-pub(crate) type Grip = Rc<Cell<Option<Pixels>>>;
-
 pub(super) enum Scroller {
     Area(ScrollHandle),
     List(Blocks),
     Terminal(Entity<Workspace>, usize),
-}
-
-/// The blocks of a document, whose heights are known only after they were in view.
-#[derive(Clone)]
-pub(crate) struct Blocks {
-    pub(super) list: ListState,
-    /// The width that `estimate` was used for.
-    width: Rc<Cell<Pixels>>,
-    /// Stands for the height of the other blocks.
-    estimate: Pixels,
-}
-
-impl Blocks {
-    pub(super) fn new(count: usize, estimate: Pixels) -> Self {
-        Self {
-            list: ListState::new(count, gpui::ListAlignment::Top, px(250.)),
-            width: Default::default(),
-            estimate,
-        }
-    }
 }
 
 impl Scroller {

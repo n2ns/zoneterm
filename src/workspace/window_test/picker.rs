@@ -174,7 +174,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.overlays.picker.is_none());
             assert_eq!(
                 app.overlays.launcher.as_ref().unwrap().0,
-                ui::LaunchTarget::Workspace(HOME.clone())
+                crate::workspace::LaunchTarget::Workspace(HOME.clone())
             );
             assert_eq!(app.tabs.len(), 1);
         })
@@ -218,8 +218,10 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 .iter()
                 .position(|&i| {
                     let entry = &search.entries[i];
-                    matches!(entry.target, ui::search::Target::Directory)
-                        && entry.path == HOME.as_str()
+                    matches!(
+                        entry.target,
+                        crate::workspace::search::entries::Target::Directory
+                    ) && entry.path == HOME.as_str()
                 })
                 .unwrap();
         })

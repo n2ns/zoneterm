@@ -165,7 +165,8 @@ fn assert_split_themes(app: &Workspace, win: &gpui::Window) {
     let image = win.render_to_image().unwrap();
     let scale = image.width() as f32 / f32::from(win.viewport_size().width);
     // Sample below the label and tool glyphs, clear of the focus line.
-    let y = ((ui::TITLE + ui::HEAD - 4.) * scale) as u32;
+    let y = ((crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD - 4.) * scale)
+        as u32;
     for (id, theme) in [
         (5, Theme::SolarizedLight),
         (3, Theme::SolarizedDark),

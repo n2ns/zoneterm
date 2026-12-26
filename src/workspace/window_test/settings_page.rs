@@ -94,7 +94,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 for x in [categories, image.width() - margin] {
                     for y in [
                         (48. * scale) as u32,
-                        image.height() - (ui::FOOT * scale) as u32 - margin,
+                        image.height() - (crate::workspace::geometry::FOOT * scale) as u32 - margin,
                     ] {
                         assert_eq!(
                             image.get_pixel(x, y).0[..3],
@@ -620,7 +620,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, cx| {
             app.open_tab_theme(2, win, cx);
             let page = app.overlays.preferences.as_ref().unwrap();
-            assert!(page.section == ui::preferences::Section::Appearance);
+            assert!(page.section == crate::workspace::preferences::page::Section::Appearance);
             assert!(page.theme_scope == crate::theme::Scope::Tab);
             app.metrics.cell_h
         })
@@ -680,7 +680,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 win.draw(cx).clear(cx);
             })
             .unwrap();
-        let y = t.viewport(cx).1 - ui::FOOT - 44.;
+        let y = t.viewport(cx).1 - crate::workspace::geometry::FOOT - 44.;
         for enabled in [false, true] {
             click(1110., y, cx);
             handle

@@ -33,14 +33,16 @@ The application depends on the engine, and the engine and n2n-server on the shar
 | Path in `src/` | Responsibility |
 | --- | --- |
 | `workspace.rs`, `workspace/` | Window construction, GPUI event handling and coordination between projects, terminals and views. `window_test/` holds the window tests. |
-| `ui.rs`, `ui/` | View construction: title bar, sidebar, panes, menus, dialogs, settings pages |
+| `ui.rs`, `ui/` | View construction: title bar, sidebar, panes, menus, dialogs, settings pages. It keeps no state of its own. |
 | `screen.rs`, `screen/` | Capturing, caching and painting the terminal grid |
-| `desktop.rs`, `desktop/` | Services bound to the window: notifications, and placement and IME on Windows, quit handling and menu defaults on macOS, clipboard reads on Linux |
+| `desktop.rs`, `desktop/` | Services bound to the window: notifications, and placement and IME on Windows, quit handling and the menu bar on macOS, clipboard reads on Linux |
 | `settings.rs`, `settings/` | The settings model, fonts, launch defaults and merged writing |
 | `tabs.rs`, `tabs/`, `root.rs`, `history.rs`, `placement.rs`, `placement/` | Tabs, workspace roots, AI history, window placement and per-window files |
 | `shortcuts.rs`, `keys.rs` | Configurable actions and terminal key encoding |
 | `theme/`, `directory_overrides.rs`, `glyph.rs` | Themes, per-folder settings and icons |
 | `inbox.rs`, `notifications.rs` | The notification center and system notifications |
+
+These modules form layers. `ui/` reads and calls `workspace/`, `workspace/` uses `tabs/`, `screen/` and `scroll.rs`, and all of them use the engine. A lower layer does not refer to a higher one, apart from the window tests. So the state behind a view belongs to `workspace/`, for example `overlays.rs`, `sidebar.rs`, `search/entries.rs` and `preferences/page.rs`, and so do the sizes that decide the number of terminal cells, in `geometry.rs`. What belongs to one terminal is in `tabs/`, such as its dropped images, its idle time and the client that ended in it.
 
 ### Window state and actions
 
@@ -71,9 +73,9 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 | `src/tabs.rs` | Shell program names that do not count as titles |
 | `src/settings/fonts.rs` | Default fonts |
 | `src/shortcuts.rs` | Cmd instead of Ctrl on macOS, which leaves Ctrl to the shell |
-| `src/ui/titlebar.rs`, `src/ui/window_controls.rs`, `src/ui/app_menu.rs` | Menus and window buttons in the title bar on Windows and Linux, moving and resizing the window on Linux, the system menu bar on macOS |
+| `src/ui/titlebar.rs`, `src/ui/window_controls.rs`, `src/ui/app_menu.rs` | Menus and window buttons in the title bar on Windows and Linux, moving and resizing the window on Linux, what the commands of the macOS menu bar do |
 | `src/workspace/input/keyboard.rs` | Shortcut handling before the macOS application menu |
-| `src/workspace/preferences.rs` | macOS menu installation and Windows system path settings |
+| `src/workspace/preferences.rs` | When to rebuild the macOS menu bar, and Windows system path settings |
 | `src/workspace/launch.rs` | Shell availability messages for WSL and local shells |
 | `src/workspace/chrome.rs` | Full screen with edge reveal on Windows and Linux |
 | `src/workspace/sync.rs` | Shared settings between windows, compiled only on Windows and Linux, which have a file watcher (`engine/src/platform/*/watch.rs`) |

@@ -1,7 +1,10 @@
 //! Terminal and history search: opening, filtering, keys and results.
 
+pub(crate) mod entries;
+
 use super::*;
-use crate::ui::search::{Entry, Search, Target};
+use entries::{Entry, Search, Target};
+
 use crate::{SessionId, root};
 use gpui::{KeyDownEvent, Modifiers};
 

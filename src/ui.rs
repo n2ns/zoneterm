@@ -7,11 +7,10 @@ mod file_icon;
 mod find;
 pub(crate) mod inbox;
 pub(crate) mod search;
+pub(crate) mod strip;
 pub(crate) mod tab_menu;
 pub(crate) mod tasks;
 pub(crate) mod terminals;
-pub(crate) use search::Search;
-pub(crate) mod strip;
 use strip::Strip;
 pub(crate) mod home;
 mod ink;
@@ -30,29 +29,28 @@ use crate::theme::{
 pub(crate) mod launcher;
 pub(crate) mod layout;
 pub(crate) mod preferences;
-pub(crate) use preferences::Preferences;
 pub(crate) mod titlebar;
 pub(crate) mod window_controls;
-pub(crate) use titlebar::Menu;
-pub(crate) mod overlays;
-pub(crate) use overlays::{LaunchTarget, SidebarState};
-
-pub(crate) const TITLE: f32 = 38.;
 
 use gpui::{
     Bounds, ClickEvent, Context, Div, ElementInputHandler, FontWeight, MouseButton, Render, Window,
     canvas, div, point, prelude::*, px, rgb,
 };
 
+use crate::workspace::{
+    LaunchTarget, Menu,
+    geometry::{FOOT, HEAD, RAIL_WIDTH, TITLE},
+    pointer::TerminalDrag,
+    preferences::page::Preferences,
+    sidebar::SidebarView,
+};
 use crate::{Agent, Tab, Workspace, colors, root};
 use std::sync::{Arc, LazyLock};
 
 use crate::glyph::glyph;
 use gpui::{Background, Stateful, linear_color_stop, linear_gradient};
 
-pub(crate) const FOOT: f32 = 22.;
 pub(crate) const FOOT_GAP: f32 = 9.;
-pub(crate) const HEAD: f32 = 32.;
 pub(crate) const TAB_TOP: f32 = 1.;
 pub(crate) const ACCENT_INSET: f32 = 0.;
 // Compact actions share a hit box. Primary navigation has its own larger rail metrics.
@@ -206,12 +204,6 @@ impl Ink {
             .into_any_element()
     }
 }
-#[derive(Clone, Copy)]
-pub(crate) struct TerminalDrag {
-    pub(crate) id: usize,
-    pub(crate) from_sidebar: bool,
-}
-
 struct DragTab(String, Option<Agent>, Ink, gpui::Font, gpui::Pixels);
 
 impl Render for DragTab {
@@ -276,87 +268,6 @@ pub(crate) fn draggable(
 }
 
 impl Workspace {
-    pub(crate) fn rail_width(&self, width: f32, count: usize) -> f32 {
-        if self.fullscreen() {
-            0.
-        } else if self.sidebar_state().hidden {
-            self.collapsed_sidebar_width()
-        } else {
-            self.sidebar_width(width, self.sidebar_state().width, count)
-        }
-    }
-
-    /// The lines of the message above the panes have this height.
-    fn error_line(&self) -> gpui::Pixels {
-        self.settings().ui_px(20.)
-    }
-
-    /// The height of the message in `width`. One that would cover half of the window scrolls.
-    fn error_height(&self, width: f32, window: &Window) -> f32 {
-        let Some(text) = self.error().clone() else {
-            return 0.;
-        };
-        let run = gpui::TextRun {
-            len: text.len(),
-            font: crate::settings::FontTarget::Interface.font(self.settings()),
-            color: Default::default(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let size = px(self.settings().ui_size as f32);
-        let lines = window
-            .text_system()
-            .shape_text(text.into(), size, &[run], Some(px(width - 32.)), None)
-            .map_or(1, |lines| {
-                lines.iter().map(|l| 1 + l.wrap_boundaries().len()).sum()
-            });
-        let height = 16. + lines as f32 * f32::from(self.error_line());
-        height.min(f32::from(window.viewport_size().height) / 2.)
-    }
-
-    pub(crate) fn pane_area(&self, window: &Window) -> layout::Area {
-        let width = f32::from(window.viewport_size().width);
-        let sidebar = self.rail_width(width, self.panes().layout().outer_count(self.panes().len()));
-        let top = if self.fullscreen() { 0. } else { TITLE }
-            + if self.text().edit.is_some() { HEAD } else { 0. }
-            + self.error_height(width - sidebar, window);
-        layout::Area {
-            left: sidebar,
-            top,
-            width: width - sidebar,
-            height: (f32::from(window.viewport_size().height) - top - FOOT).max(0.),
-        }
-    }
-
-    /// Without a workspace there is no current folder.
-    pub(crate) fn status_path(&self) -> Option<gpui::SharedString> {
-        let root = self.project_root()?;
-        let tab = self.current();
-        let path = tab.map_or(self.directory(), |tab| tab.cwd.as_str());
-        // A nested SSH shell can name its own directory. Keep the full monitored path
-        // when the login shell just abbreviated its home directory in the title.
-        if let Some(tab) = tab
-            && let Some((host, dir)) = tab.title.split_once(':')
-            && let Some((user, _)) = host.split_once('@')
-            && tab.title.chars().count() < crate::session::TITLE_LIMIT
-        {
-            // VTE trims the OSC title. Compare like with like, but copy the
-            // original cwd, including whitespace in the last folder name.
-            let dir = dir.trim_start();
-            let monitored = path.trim_end();
-            let abbreviated = dir
-                .strip_prefix('~')
-                .filter(|tail| tail.is_empty() || tail.starts_with('/'))
-                .and_then(|tail| monitored.strip_suffix(tail))
-                .is_some_and(|home| home.rsplit('/').next() == Some(user));
-            if dir != monitored && !abbreviated && dir.starts_with(['~', '/']) {
-                return Some(dir.to_owned().into());
-            }
-        }
-        (!path.is_empty()).then(|| root::folder(&self.hosts().host_of(root), path).into())
-    }
-
     pub(crate) fn status(
         &self,
         live: bool,

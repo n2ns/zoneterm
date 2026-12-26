@@ -12,7 +12,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert_eq!(
                 app.overlays.launcher.as_ref().unwrap().0,
-                ui::LaunchTarget::Arrange(crate::panes::Arrangement::Grid)
+                crate::workspace::LaunchTarget::Arrange(crate::panes::Arrangement::Grid)
             );
         })
         .unwrap();
@@ -257,7 +257,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs.len(), count);
             assert_eq!(
                 app.overlays.launcher.as_ref().unwrap().0,
-                ui::LaunchTarget::Workspace(root.clone())
+                crate::workspace::LaunchTarget::Workspace(root.clone())
             );
         })
         .unwrap();
@@ -291,7 +291,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             let (target, anchor) = app.overlays.launcher.as_ref().unwrap();
             assert_eq!(
                 *target,
-                ui::LaunchTarget::Split {
+                crate::workspace::LaunchTarget::Split {
                     id: hidden,
                     down: true
                 }
@@ -315,7 +315,11 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             id
         })
         .unwrap();
-    t.click(655., ui::TITLE + ui::HEAD / 2., cx);
+    t.click(
+        655.,
+        crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD / 2.,
+        cx,
+    );
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.overlays.tab_menu_id(), Some(rightmost));

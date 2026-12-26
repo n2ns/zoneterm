@@ -55,7 +55,7 @@ impl Workspace {
 
     // The activity panel and decision menu share a single visible timer.
     fn sync_activity_clock(&mut self, cx: &mut Context<Self>) {
-        let decisions = self.overlays.menu == Some(crate::ui::Menu::Tasks(Status::Waiting));
+        let decisions = self.overlays.menu == Some(super::Menu::Tasks(Status::Waiting));
         if decisions
             && !crate::tabs::activity::live(&self.tabs).any(|t| t.status == Status::Waiting)
         {

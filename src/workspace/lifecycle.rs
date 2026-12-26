@@ -1,6 +1,6 @@
 //! Start and close terminals. Restoration registers sessions before installing any layout.
 use super::*;
-use crate::{root, session::Launch, ui::LaunchTarget};
+use crate::{root, session::Launch};
 
 pub(super) enum PaneTarget {
     InsertAfter(usize),

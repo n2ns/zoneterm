@@ -194,7 +194,7 @@ impl Workspace {
             .when(pinned && width > 92., |s| {
                 s.child(ink.glyph("pinned", 12., MUTED))
             })
-            .children(tab.view.previews.chips(id, width, cx))
+            .children(drop_files::chips(&tab.view.previews, id, width, cx))
     }
 
     pub(super) fn pane(

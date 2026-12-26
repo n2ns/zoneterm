@@ -1,9 +1,9 @@
 use super::*;
+use crate::workspace::sidebar::{ProjectRow, SidebarRow};
 use crate::{
     settings::FontTarget, shortcuts::Action, tabs::activity, workspace::hosts::HostContext,
 };
 
-pub(super) const RAIL_WIDTH: f32 = 48.;
 const TOOL_ICON: f32 = 22.;
 const TOOL_HEIGHT: f32 = 36.;
 const TOOL_GAP: f32 = 10.;
@@ -19,20 +19,6 @@ pub(super) fn over_layout_button(p: gpui::Point<gpui::Pixels>, height: gpui::Pix
         && (px(TOOL_INSET)..px(RAIL_WIDTH - TOOL_INSET - RAIL_BORDER)).contains(&p.x)
 }
 
-pub(super) enum SidebarRow<'a> {
-    /// The workspaces below are on this host.
-    Location(&'a HostContext),
-    Folder(ProjectRow<'a>),
-    Session(&'a Tab),
-}
-
-pub(super) struct ProjectRow<'a> {
-    pub index: usize,
-    pub root: &'a str,
-    pub tabs: &'a [Tab],
-    collapsed: bool,
-}
-
 pub(super) fn folder_name(path: &str) -> &str {
     path.trim_end_matches('/')
         .rsplit('/')
@@ -42,68 +28,6 @@ pub(super) fn folder_name(path: &str) -> &str {
 }
 
 impl Workspace {
-    // Keep render and scroll order aligned after pinning or collapsing a group.
-    pub(super) fn sidebar_rows(
-        &self,
-        include_collapsed: bool,
-    ) -> impl Iterator<Item = SidebarRow<'_>> {
-        // Workspaces of one host are next to each other. One location needs no heading.
-        let mut previous = self.project_roots().next().map(root::host);
-        let grouped = self
-            .project_roots()
-            .any(|root| Some(root::host(root)) != previous);
-        if grouped {
-            previous = None;
-        }
-        self.project_roots()
-            .enumerate()
-            .flat_map(move |(index, root)| {
-                let host = root::host(root);
-                let heading = (previous.as_ref() != Some(&host))
-                    .then(|| SidebarRow::Location(self.hosts().of(root)));
-                previous = Some(host);
-                let tabs = self.project_tabs(root);
-                let collapsed = !include_collapsed && self.sidebar_state().collapsed.contains(root);
-                let folder = ProjectRow {
-                    index,
-                    root,
-                    tabs,
-                    collapsed,
-                };
-                let visible = if collapsed { &tabs[..0] } else { tabs };
-                heading
-                    .into_iter()
-                    .chain(std::iter::once(SidebarRow::Folder(folder)))
-                    .chain(self.pinned_first(visible).map(SidebarRow::Session))
-            })
-    }
-
-    fn pinned_first<'a>(&'a self, tabs: &'a [Tab]) -> impl Iterator<Item = &'a Tab> {
-        let pinned = move |tab: &&Tab| self.tabs().is_pinned(tab.id);
-        tabs.iter()
-            .filter(pinned)
-            .chain(tabs.iter().filter(move |t| !pinned(t)))
-    }
-
-    pub(crate) fn ordered_sessions(&self) -> impl Iterator<Item = usize> {
-        let tabs = self
-            .project_root()
-            .map_or(&[][..], |root| self.project_tabs(root));
-        self.pinned_first(tabs).map(|tab| tab.id)
-    }
-
-    pub(crate) fn reveal_tab(&self, id: usize) {
-        if let Some(index) = self.sidebar_rows(false).position(|item| match item {
-            SidebarRow::Location(_) => false,
-            SidebarRow::Session(t) => t.id == id,
-            SidebarRow::Folder(folder) => {
-                folder.collapsed && folder.tabs.iter().any(|t| t.id == id)
-            }
-        }) {
-            self.scroll().scroll_to_item(index);
-        }
-    }
-
     pub(crate) fn tab_indicator(&self, tab: &Tab) -> Option<Div> {
         let ink = self.ink();
         if tab.idle.sleeping {
@@ -113,16 +37,6 @@ impl Workspace {
         } else {
             None
         }
-    }
-
-    pub(super) fn collapsed_sidebar_width(&self) -> f32 {
-        RAIL_WIDTH
-    }
-
-    fn sidebar_extra(&self) -> f32 {
-        self.settings()
-            .sidebar_size
-            .saturating_sub(FontTarget::Sidebar.defaults().1) as f32
     }
 
     pub(super) fn icon_rail(&self) -> bool {
@@ -260,32 +174,6 @@ impl Workspace {
                             .child(ink.tool_icon("close", CLOSE_GLYPH, ink.color(MUTED))),
                     ),
             )
-    }
-
-    pub(super) fn expanded_sidebar_width(&self, width: f32) -> f32 {
-        self.sidebar_width(
-            width,
-            self.sidebar_state().width,
-            self.panes().layout().outer_count(self.panes().len()),
-        )
-    }
-
-    pub(crate) fn sidebar_width(&self, width: f32, preferred: Option<f32>, columns: usize) -> f32 {
-        let default = if width < 900. {
-            184.
-        } else if width < 1080. {
-            232.
-        } else {
-            256.
-        };
-        let extra = self.sidebar_extra() * 6.;
-        // Leave room for both compact settings controls and the terminal columns.
-        let reserve = (144. * self.panes().layout().shape(columns).0 as f32).max(420.);
-        let minimum = 168.;
-        let limit = (width - reserve).max(minimum);
-        preferred
-            .unwrap_or(default + extra)
-            .clamp((minimum + extra).min(limit), limit)
     }
 
     pub(super) fn sidebar_divider(&self, sidebar: f32, cx: &Context<Self>) -> impl IntoElement {
@@ -484,7 +372,6 @@ impl Workspace {
         let ink = self.ink();
         let settings = self.overlays().preferences.is_some();
         let panel_visible = !settings && !self.icon_rail();
-        use overlays::SidebarView;
         let current = self.sidebar_state().view();
         let button = |icon: &'static str, label: &'static str, active: bool| {
             row()
@@ -696,7 +583,7 @@ impl Workspace {
     pub(super) fn sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let ink = self.ink();
         let rail = self.icon_rail();
-        let panel_width = (width - self.collapsed_sidebar_width()).max(0.);
+        let panel_width = (width - RAIL_WIDTH).max(0.);
         row()
             .flex_none()
             .w(px(width))

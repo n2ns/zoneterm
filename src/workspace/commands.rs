@@ -1,9 +1,9 @@
 //! Shortcut and menu commands.
 
 use super::*;
+use super::{LaunchTarget, Menu};
 use crate::Status;
 use crate::panes::Arrangement;
-use crate::ui::{LaunchTarget, Menu};
 use alacritty_terminal::grid::Scroll;
 
 impl Workspace {

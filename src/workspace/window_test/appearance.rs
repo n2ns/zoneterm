@@ -16,8 +16,10 @@ pub(super) fn split_preview_edges(image: &image::RgbaImage, scale: f32) -> Optio
         let p = image.get_pixel(x, y);
         p[0].abs_diff(0x78) < 5 && p[1].abs_diff(0xe1) < 5 && p[2].abs_diff(0xc1) < 5
     };
-    let top = ((ui::TITLE + ui::HEAD) * scale).round() as u32;
-    let bottom = (image.height() as f32 - (ui::FOOT + ui::TAB_TOP) * scale).round() as u32;
+    let top = ((crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD) * scale)
+        .round() as u32;
+    let bottom = (image.height() as f32 - (crate::workspace::geometry::FOOT + ui::TAB_TOP) * scale)
+        .round() as u32;
     // The cursor can match the border color. Require continuous vertical strokes
     // at both ends, clear of the rounded corners and the floating drag label.
     let inset = (8. * scale).ceil() as u32;
@@ -58,8 +60,8 @@ fn split_preview_ignores_cursor_but_reports_a_shifted_frame() {
         for left in [469., 465.] {
             let mut frame = frame.clone();
             let (x1, x2) = (pixel(left), pixel(876.));
-            let y1 = pixel(ui::TITLE + ui::HEAD);
-            let y2 = pixel(540. - ui::FOOT - ui::TAB_TOP);
+            let y1 = pixel(crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD);
+            let y2 = pixel(540. - crate::workspace::geometry::FOOT - ui::TAB_TOP);
             for y in y1..y2 {
                 frame.put_pixel(x1, y, mint);
                 frame.put_pixel(x2 - 1, y, mint);
@@ -99,7 +101,8 @@ pub(super) fn check_title_hover(t: Desktop, title: gpui::Point<Pixels>, cx: &mut
                 win.draw(cx).clear(cx);
                 let image = win.render_to_image().unwrap();
                 let scale = image.width() as f32 / right;
-                let center = ui::TITLE + ui::HEAD / 2.;
+                let center =
+                    crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD / 2.;
                 let y = ((center - 9.) * scale) as u32;
                 let glyph = |x: f32| {
                     let pixels = |v: f32| (v * scale).round() as u32;

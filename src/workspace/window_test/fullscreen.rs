@@ -100,11 +100,14 @@ pub(super) async fn round_trip(
             continue;
         }
         assert_eq!(bounds.left(), px(16.));
-        assert_eq!(bounds.top(), px(ui::HEAD + 12.));
-        assert!((full.height - bounds.bottom() - px(ui::FOOT + 12.)).abs() < px(1.));
+        assert_eq!(bounds.top(), px(crate::workspace::geometry::HEAD + 12.));
+        assert!(
+            (full.height - bounds.bottom() - px(crate::workspace::geometry::FOOT + 12.)).abs()
+                < px(1.)
+        );
         for (offset, menu) in [
-            (82., Some(ui::Menu::Terminals)),
-            (17., Some(ui::Menu::Inbox)),
+            (82., Some(crate::workspace::Menu::Terminals)),
+            (17., Some(crate::workspace::Menu::Inbox)),
             (17., None),
         ] {
             click(
@@ -163,7 +166,7 @@ pub(super) async fn round_trip(
         handle
             .update(cx, |app, _, _| {
                 let page = app.overlays.preferences.as_ref().unwrap();
-                assert!(page.section == ui::preferences::Section::Fonts);
+                assert!(page.section == crate::workspace::preferences::page::Section::Fonts);
                 assert!(!app.fullscreen_sidebar_visible());
                 assert!(app.sidebar.hidden && app.settings.sidebar_hidden);
             })

@@ -50,7 +50,7 @@ pub(super) async fn exercise(
             let rows = &app.sidebar.tree.as_ref().unwrap().model.rows;
             assert_eq!(
                 app.overlays.launcher.as_ref().unwrap().0,
-                ui::LaunchTarget::Workspace(rows[1].path.clone())
+                crate::workspace::LaunchTarget::Workspace(rows[1].path.clone())
             );
             assert!(rows[1].expanded);
             assert_eq!(app.tabs.len(), 2);
@@ -134,8 +134,9 @@ fn thumb(t: Desktop, cx: &mut AsyncApp) -> Option<(f32, f32)> {
             let scale = win.scale_factor();
             let edge = image.width() - 1;
             let x = edge - (6. * scale) as u32;
-            let top = ((ui::TITLE + ui::HEAD + 2.) * scale) as u32;
-            let bottom = image.height() - ((ui::FOOT + 2.) * scale) as u32;
+            let top = ((crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD + 2.)
+                * scale) as u32;
+            let bottom = image.height() - ((crate::workspace::geometry::FOOT + 2.) * scale) as u32;
             let mut rows =
                 (top..bottom).filter(|&y| image.get_pixel(x, y) != image.get_pixel(edge, y));
             let first = rows.next()?;
@@ -221,7 +222,10 @@ pub(super) async fn other_scrollbars(t: Desktop, cx: &mut AsyncApp) {
         term.grid().history_size() > 900
     })
     .await;
-    let (top, bottom) = (ui::TITLE + ui::HEAD, height - ui::FOOT);
+    let (top, bottom) = (
+        crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD,
+        height - crate::workspace::geometry::FOOT,
+    );
     let (start, end) = thumb(t, cx).expect("a bar beside the terminal");
     assert!(end > bottom - 6., "{start}..{end}");
     let drag = |from: f32, to: f32, cx: &mut AsyncApp| {
@@ -261,7 +265,7 @@ pub(super) async fn other_scrollbars(t: Desktop, cx: &mut AsyncApp) {
                 let grid = app.tabs.get(id).unwrap().view.bounds;
                 let area = app.pane_area(win).top;
                 // Pixels do not match the sizes at every scale.
-                let gap = f32::from(grid.top()) - (area + ui::HEAD + 12.);
+                let gap = f32::from(grid.top()) - (area + crate::workspace::geometry::HEAD + 12.);
                 assert!(gap.abs() < 1., "{gap}");
                 area
             })
@@ -286,7 +290,10 @@ pub(super) async fn other_scrollbars(t: Desktop, cx: &mut AsyncApp) {
 /// A file that is longer than the window has a scrollbar that the mouse can use.
 pub(super) async fn scrollbar(t: Desktop, cx: &mut AsyncApp) {
     let (width, height) = t.viewport(cx);
-    let (top, bottom) = (ui::TITLE + ui::HEAD, height - ui::FOOT);
+    let (top, bottom) = (
+        crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD,
+        height - crate::workspace::geometry::FOOT,
+    );
     let x = width - 6.;
     for (name, line) in [
         ("txt", "line\n"),
@@ -415,7 +422,11 @@ async fn check_line_numbers(t: Desktop, cx: &mut AsyncApp) {
         })
         .unwrap();
     for visible in [false, true] {
-        t.click(width - 59., ui::TITLE + ui::HEAD / 2., cx);
+        t.click(
+            width - 59.,
+            crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD / 2.,
+            cx,
+        );
         t.handle
             .update(cx, |app, win, _| {
                 assert_eq!(app.settings.preview_line_numbers, visible);
@@ -454,7 +465,9 @@ async fn check_code_colors(t: Desktop, cx: &mut AsyncApp) {
                 let image = win.render_to_image().unwrap();
                 let scale = image.width() as f32 / f32::from(win.viewport_size().width);
                 let left = (left * scale) as u32;
-                let top = ((ui::TITLE + ui::HEAD + 8.) * scale) as u32;
+                let top =
+                    ((crate::workspace::geometry::TITLE + crate::workspace::geometry::HEAD + 8.)
+                        * scale) as u32;
                 // Subpixel antialiasing tints the edges of plain glyphs, but not a solid run.
                 (top..image.height() / 2).any(|y| {
                     let mut run = 0;
@@ -517,7 +530,9 @@ async fn check_markdown_reflow(t: Desktop, cx: &mut AsyncApp) {
                     let image = win.render_to_image().unwrap();
                     let scale = image.width() as f32 / size;
                     let left = (app.pane_area(win).left * scale) as u32;
-                    let top = ((ui::TITLE + ui::HEAD) * scale) as u32;
+                    let top = ((crate::workspace::geometry::TITLE
+                        + crate::workspace::geometry::HEAD)
+                        * scale) as u32;
                     // Subpixel antialiasing can tint individual body glyphs.
                     // Find the continuous colored underline at the end instead.
                     (top..image.height() * 3 / 4)
@@ -646,7 +661,7 @@ pub(super) fn status_pixels(window: AnyWindowHandle, cx: &mut AsyncApp) -> Vec<u
             win.draw(cx).clear(cx);
             let image = win.render_to_image().unwrap();
             let scale = image.width() as f32 / f32::from(win.viewport_size().width);
-            let height = (ui::FOOT * scale) as u32;
+            let height = (crate::workspace::geometry::FOOT * scale) as u32;
             image::imageops::crop_imm(
                 &image,
                 0,
@@ -700,7 +715,7 @@ pub(super) fn settings_round_trip(t: Desktop, exit: impl FnOnce(&mut AsyncApp), 
         .update(cx, |app, _, _| {
             assert!(
                 app.overlays.preferences.as_ref().unwrap().section
-                    == ui::preferences::Section::Fonts
+                    == crate::workspace::preferences::page::Section::Fonts
             );
         })
         .unwrap();

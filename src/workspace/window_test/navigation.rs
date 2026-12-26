@@ -188,7 +188,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 let size = win.viewport_size();
                 let count = app.settings.ui_extent(ui::terminals::COUNT_WIDTH);
                 let x = size.width - px(ui::terminals::RIGHT + ui::FOOT_GAP + 10.) - count;
-                point(x, size.height - px(ui::FOOT / 2.))
+                point(x, size.height - px(crate::workspace::geometry::FOOT / 2.))
             })
             .unwrap();
         t.gesture(copy, copy, cx);
