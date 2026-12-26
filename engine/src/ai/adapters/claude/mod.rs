@@ -1,5 +1,7 @@
 use crate::ai::adapter::{Adapter, ResumeSpec};
+mod approvals;
 mod launch;
+mod rules;
 pub(crate) mod status;
 
 pub(crate) static ADAPTER: Adapter = Adapter {

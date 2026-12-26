@@ -1,27 +1,20 @@
 //! Signed reports to ZoneTerm on the PTY, and the foreground monitor of one launch shell.
 use crate::proc;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use n2n_protocol::reports::{osc, sign};
 use regex::bytes::Regex;
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// `body:` and the SHA-256 of `body:key`, which ZoneTerm checks against the PTY's key.
-pub fn sign(body: &str, key: &str) -> String {
-    let digest = Sha256::digest(format!("{body}:{key}").as_bytes());
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    format!("{body}:{hex}")
-}
-
 /// Print a report signed with the PTY key. Without a key, ZoneTerm would not trust it.
-pub fn report(osc: u32, body: &str, key: &str) {
+pub fn report(code: u32, body: &str, key: &str) {
     if key.is_empty() {
         return;
     }
     let mut out = std::io::stdout().lock();
-    let _ = write!(out, "\x1b]{osc};{}\x07", sign(body, key));
+    let _ = out.write_all(osc::packet(code, &sign(body, key)).as_bytes());
     let _ = out.flush();
 }
 
@@ -109,7 +102,7 @@ impl Monitor {
             i64::from(unsafe { libc::tcgetpgrp(1) })
         };
         if self.mode == "--agent" {
-            report(7504, &format!("launcher={}", self.shell), &key);
+            report(osc::LAUNCHER, &format!("launcher={}", self.shell), &key);
         }
         let mut codex = Codex {
             reported: "0:".into(),
@@ -146,14 +139,18 @@ impl Monitor {
                 } else {
                     format!("fg:{agent}:{pid}")
                 };
-                report(7506, &body, &key);
+                report(osc::MONITOR, &body, &key);
                 last = agent.clone();
             } else if let Some(path) = proc::cwd(self.shell)
                 // Report the shell directory, never a temporary directory of a subprocess.
                 && path != cwd
                 && !path.iter().any(|b| *b < 0x20 || *b == 0x7f)
             {
-                report(7506, &format!("cwd:{}", STANDARD.encode(&path)), &key);
+                report(
+                    osc::MONITOR,
+                    &format!("cwd:{}", STANDARD.encode(&path)),
+                    &key,
+                );
                 cwd = path;
             }
             last_pid = pid;
@@ -208,7 +205,7 @@ impl Codex {
         if pid != 0 && i64::from(unsafe { libc::tcgetpgrp(1) }) != pid {
             return;
         }
-        report(7503, &body, key);
+        report(osc::CODEX_THREAD, &body, key);
         self.reported = body;
     }
 }
@@ -268,15 +265,6 @@ fn codex_thread(pid: i64, dir: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn signs_like_the_perl_monitor() {
-        // printf 'fg:claude:42:key' | sha256sum
-        assert_eq!(
-            sign("fg:claude:42", "key"),
-            "fg:claude:42:8fe9b69eb11924b731c4991ebc8ac391e19b3914fc342f42da9348bd7fe602ce"
-        );
-    }
 
     #[test]
     fn client_patterns_match_like_perl() {

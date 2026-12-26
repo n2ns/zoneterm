@@ -1,6 +1,7 @@
 use std::io;
 
 use alacritty_terminal::tty;
+use n2n_protocol::reports::{Event, osc};
 
 use super::status::Source;
 use crate::Agent;
@@ -53,80 +54,109 @@ pub(crate) fn configure(
 }
 
 pub(crate) fn packet_limit(code: &[u8]) -> u16 {
-    match code {
+    if matches!(code, b"9" | b"633") {
+        return 2048;
+    }
+    match osc::number(code) {
         // Allow a base64-encoded Linux path plus the monitor signature.
-        b"7506" => 5600,
-        b"9" | b"633" | b"7501" | b"7502" | b"7503" | b"7504" | b"7505" | b"7577" => 2048,
+        Some(osc::MONITOR) => 5600,
+        Some(
+            osc::PROGRAM_STATUS
+            | osc::STATUS
+            | osc::CODEX_THREAD
+            | osc::LAUNCHER
+            | osc::TITLE
+            | osc::RESUME,
+        ) => 2048,
         _ => 0,
     }
 }
 
-pub(crate) fn decode(payload: &[u8]) -> Option<(&str, &str, &str)> {
+/// A record that needs no signature. Any program can print it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Record<'a> {
+    /// A shell command starts.
+    ShellRunning,
+    /// The shell prompt returns.
+    ShellEnd,
+    Client(Agent, Event, &'a str),
+}
+
+pub(crate) fn decode(payload: &[u8]) -> Option<Record<'_>> {
     for agent in Agent::ALL {
         if let Some(event) = agent.native_status(payload) {
-            return Some((agent.command(), event, ""));
+            return Some(Record::Client(agent, event, ""));
         }
     }
-    if let Some(body) = payload.strip_prefix(b"7505;") {
+    if let Some(body) = osc::body(payload, osc::TITLE) {
         let (agent, data) = std::str::from_utf8(body).ok()?.split_once(';')?;
-        let spec = &Agent::from_command(agent)?.adapter().status;
-        return (spec.title_events && spec.source == Source::Extension)
-            .then_some((agent, "title", data));
+        let agent = Agent::from_command(agent)?;
+        let spec = &agent.adapter().status;
+        return (spec.title_events && spec.source == Source::Extension).then_some(Record::Client(
+            agent,
+            Event::Title,
+            data,
+        ));
+    }
+    if let Some(body) = osc::body(payload, osc::STATUS) {
+        return status(std::str::from_utf8(body).ok()?);
     }
     let mut fields = std::str::from_utf8(payload).ok()?.splitn(4, ';');
     match (fields.next()?, fields.next()?) {
-        ("633", "C") if fields.next().is_none() => Some(("shell", "running", "")),
+        ("633", "C") if fields.next().is_none() => Some(Record::ShellRunning),
         ("633", "D")
             if fields.next().is_none_or(|n| n.parse::<i32>().is_ok())
                 && fields.next().is_none() =>
         {
-            Some(("shell", "end", ""))
-        }
-        ("7502", agent)
-            if Agent::from_command(agent)?.adapter().status.source == Source::Extension =>
-        {
-            let event = fields.next()?;
-            let data = fields.next()?;
-            let id = if let Some((id, key)) = data.split_once(';') {
-                use base64::{Engine as _, engine::general_purpose::STANDARD};
-                if agent != "claude"
-                    || !matches!(event, "running" | "failed" | "clear")
-                    || key.len() != 44
-                    || STANDARD.decode(key).ok()?.len() != 32
-                {
-                    return None;
-                }
-                id
-            } else {
-                data
-            };
-            let tool_result = agent == "claude"
-                && matches!(event, "post_tool" | "approval" | "subagent" | "batch")
-                && !id.is_empty();
-            let standard = matches!(
-                event,
-                "start"
-                    | "running"
-                    | "waiting"
-                    | "done"
-                    | "failed"
-                    | "idle"
-                    | "clear"
-                    | "end"
-                    | "id"
-            );
-            if !(standard || tool_result)
-                || id.len() > 128
-                || !id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-            {
-                return None;
-            }
-            Some((agent, event, data))
+            Some(Record::ShellEnd)
         }
         _ => None,
     }
+}
+
+fn status(body: &str) -> Option<Record<'_>> {
+    let mut fields = body.splitn(3, ';');
+    let agent = Agent::from_command(fields.next()?)?;
+    let spec = &agent.adapter().status;
+    if spec.source != Source::Extension {
+        return None;
+    }
+    let event = Event::parse(fields.next()?)?;
+    let data = fields.next()?;
+    let id = if let Some((id, key)) = data.split_once(';') {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        if !spec.hooks
+            || !matches!(event, Event::Running | Event::Failed | Event::Clear)
+            || key.len() != 44
+            || STANDARD.decode(key).ok()?.len() != 32
+        {
+            return None;
+        }
+        id
+    } else {
+        data
+    };
+    let valid = match event {
+        Event::Start
+        | Event::Running
+        | Event::Waiting
+        | Event::Done
+        | Event::Failed
+        | Event::Idle
+        | Event::Clear
+        | Event::End
+        | Event::Id => true,
+        Event::PostTool | Event::Approval | Event::Subagent | Event::Batch => {
+            spec.hooks && !id.is_empty()
+        }
+        Event::PreTool | Event::Title | Event::Route | Event::Compact => false,
+    };
+    (valid
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+    .then_some(Record::Client(agent, event, data))
 }
 
 #[cfg(test)]
@@ -144,9 +174,13 @@ mod tests {
         }
 
         fn private_osc(&mut self, payload: &[u8]) {
-            if let Some((a, e, id)) = decode(payload) {
-                self.0.push(format!("{a}/{e}/{id}"));
-            }
+            self.0.extend(decode(payload).map(|record| match record {
+                Record::ShellRunning => "shell/running/".into(),
+                Record::ShellEnd => "shell/end/".into(),
+                Record::Client(agent, event, data) => {
+                    format!("{}/{}/{data}", agent.command(), event.name())
+                }
+            }));
         }
     }
 

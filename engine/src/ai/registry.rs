@@ -1,5 +1,5 @@
 pub use super::adapters::Agent;
-pub(crate) use super::adapters::Owners;
+pub(crate) use super::adapters::{Owners, States};
 
 // Expand in adapters/mod.rs so the module path and the dispatch target cannot drift apart.
 macro_rules! register {
@@ -36,7 +36,7 @@ macro_rules! register {
                 }
             }
 
-            pub(crate) fn native_status(self, payload: &[u8]) -> Option<&'static str> {
+            pub(crate) fn native_status(self, payload: &[u8]) -> Option<n2n_protocol::reports::Event> {
                 match self {
                     $(Self::$variant => $module::status::native_status(payload),)+
                 }
@@ -54,13 +54,27 @@ macro_rules! register {
                 &mut self,
                 payload: &[u8],
                 token: &[u8],
-            ) -> Option<(Agent, &'static str, String)> {
+            ) -> Option<(Agent, $crate::ai::status::Owned)> {
                 $(
-                    if let Some((event, id)) = self.$module.decode(payload, token) {
-                        return Some((Agent::$variant, event, id));
+                    if let Some(owned) = self.$module.decode(payload, token) {
+                        return Some((Agent::$variant, owned));
                     }
                 )+
                 None
+            }
+        }
+
+        /// The state of each client's own rules for one PTY. Most clients have none.
+        #[derive(Default)]
+        pub(crate) struct States {
+            $($module: $module::status::State,)+
+        }
+
+        impl States {
+            pub(crate) fn of(&mut self, agent: Agent) -> &mut dyn $crate::ai::status::Rules {
+                match agent {
+                    $(Agent::$variant => &mut self.$module,)+
+                }
             }
         }
     };
@@ -100,6 +114,11 @@ mod tests {
             assert_eq!(Agent::from_command(agent.command()), Some(agent));
             assert!(!agent.label().is_empty());
         }
+        // n2n-server tests its own code for each client against this list.
+        assert_eq!(
+            Agent::ALL.map(Agent::command),
+            n2n_protocol::reports::CLIENTS
+        );
         for other in ["", "shell", "pi2", "/bin/codex", "agy --help"] {
             assert_eq!(Agent::from_command(other), None);
         }

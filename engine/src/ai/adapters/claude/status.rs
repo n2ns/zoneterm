@@ -1,5 +1,6 @@
 use crate::Status;
 use crate::ai::status::{Clear, PROMPT_DEPTH, StatusSpec, Turn, scan};
+pub(crate) use super::rules::State;
 pub(crate) use crate::ai::status::{
     NoOwner as Owner, common_footer as footer, default_display_title as display_title,
     no_native_status as native_status,
@@ -15,11 +16,12 @@ pub(crate) const STATUS: StatusSpec = StatusSpec {
     turn: Turn::IdleCompletes,
     clear: Clear::Reset,
     ids: crate::ai::status::Ids::Turn,
+    hooks: true,
 };
 
 // A Stop hook can keep Claude working. Look for the live shortcut below the
 // input, not a quoted instruction in the assistant's answer above the prompt.
-pub(crate) fn claude_continuing(grid: &Grid<Cell>) -> bool {
+pub(super) fn claude_continuing(grid: &Grid<Cell>) -> bool {
     scan(grid, grid.screen_lines(), PROMPT_DEPTH, |text, _, _| {
         if text.starts_with('❯') {
             return Some(Status::Idle);
@@ -31,7 +33,7 @@ pub(crate) fn claude_continuing(grid: &Grid<Cell>) -> bool {
 
 /// Whether an approval dialog replaced the input prompt. Its first option is always Yes. A
 /// numbered draft in the prompt has a horizontal rule directly above it.
-pub(crate) fn claude_dialog(grid: &Grid<Cell>) -> bool {
+pub(super) fn claude_dialog(grid: &Grid<Cell>) -> bool {
     let (mut option, mut yes) = (false, false);
     let rows = grid.screen_lines();
     let found = scan(grid, rows, rows, |text, _, _| {

@@ -30,7 +30,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 | Tabs and panes | `src/tabs.rs`, `engine/src/panes.rs`, `engine/src/order.rs` | Use the tab ID for identity. Display numbers are reusable. Update pane membership, split ratios and zoom through `Panes`. |
 | Window and controls | `src/workspace.rs`, `src/workspace/`, `src/ui/` | Share workspace actions across menus, shortcuts and pointer handlers. Keep view construction in `src/ui/` and the state behind it in `src/workspace/`, which must not refer to `src/ui/`. |
 | Rendering | `src/screen.rs`, `src/screen/`, `src/workspace/paint.rs` | Keep PTY dimensions, text metrics and the IME caret in sync. Preserve per-tab frame caching and coalesced updates. |
-| AI integration | `engine/src/ai/adapters/mod.rs`, `engine/src/ai/identity.rs`, `engine/src/ai/recovery.rs`, `engine/src/foreground.sh` | Register each adapter once. Bind events to the owning terminal and foreground client. Preserve the user's shell startup files and CLI configuration. |
+| AI integration | `engine/src/ai/adapters/mod.rs`, `engine/src/ai/identity.rs`, `engine/src/ai/recovery.rs`, `engine/src/foreground.sh` | Register each adapter once. Keep rules of a single client in its adapter, not in `engine/src/ai/activity.rs`. Define reports on the PTY in `protocol/src/reports.rs`. Bind events to the owning terminal and foreground client. Preserve the user's shell startup files and CLI configuration. |
 
 ## Behavior to preserve
 

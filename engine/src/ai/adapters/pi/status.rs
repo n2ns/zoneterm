@@ -1,5 +1,5 @@
 pub(crate) use crate::ai::status::{
-    NoOwner as Owner, default_display_title as display_title, no_native_status as native_status,
+    NoOwner as Owner, NoRules as State, default_display_title as display_title, no_native_status as native_status,
 };
 use crate::ai::{
     activity::Status,
@@ -16,6 +16,7 @@ pub(crate) const STATUS: StatusSpec = StatusSpec {
     turn: Turn::IdleCompletes,
     clear: Clear::Reset,
     ids: crate::ai::status::Ids::Turn,
+    hooks: false,
 };
 
 pub(crate) fn footer(grid: &Grid<Cell>) -> Option<Status> {

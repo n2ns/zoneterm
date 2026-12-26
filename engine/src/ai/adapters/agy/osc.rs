@@ -1,9 +1,11 @@
 // OSC 9;4 console progress reports are usable only for the active agy terminal.
-pub(crate) fn progress(mut fields: std::str::Split<'_, char>) -> Option<&'static str> {
+use n2n_protocol::reports::Event;
+
+pub(crate) fn progress(mut fields: std::str::Split<'_, char>) -> Option<Event> {
     let state = match fields.next()? {
-        "4" => "waiting",
-        "2" => "failed",
-        "0" => "clear",
+        "4" => Event::Waiting,
+        "2" => Event::Failed,
+        "0" => Event::Clear,
         _ => return None,
     };
     if fields

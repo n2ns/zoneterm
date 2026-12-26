@@ -1,6 +1,8 @@
 //! Codex reports must match the foreground owner of this specific terminal.
 use crate::Agent;
 use crate::ai::identity::{argument, verified};
+use crate::ai::status::Owned;
+use n2n_protocol::reports::osc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Default)]
@@ -10,12 +12,8 @@ pub(crate) struct Owner {
 }
 
 impl Owner {
-    pub(crate) fn decode(
-        &mut self,
-        payload: &[u8],
-        token: &[u8],
-    ) -> Option<(&'static str, String)> {
-        if let Some(body) = payload.strip_prefix(b"7503;") {
+    pub(crate) fn decode(&mut self, payload: &[u8], token: &[u8]) -> Option<Owned> {
+        if let Some(body) = osc::body(payload, osc::CODEX_THREAD) {
             let (pid, id) = verified(body, token, ":")?.split_once(':')?;
             let pid = pid.parse::<u32>().ok()?;
             if !id.is_empty() && (pid == 0 || !Agent::Codex.accepts_session_id(id)) {
@@ -26,17 +24,18 @@ impl Owner {
                 self.pid = pid;
                 self.reports = Reports::default();
             }
-            let event = if changed && pid != 0 {
-                "owner"
-            } else {
-                "thread"
-            };
-            return Some((event, id.to_owned()));
+            return Some(Owned {
+                replaced: changed && pid != 0,
+                id: id.to_owned(),
+            });
         }
-        let body = payload.strip_prefix(b"7577;")?;
+        let body = osc::body(payload, osc::RESUME)?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
         let (_, id) = self.reports.decode_at(body, token, self.pid, now)?;
-        Some(("thread", id.unwrap_or_default()))
+        Some(Owned {
+            replaced: false,
+            id: id.unwrap_or_default(),
+        })
     }
 }
 
@@ -123,7 +122,7 @@ fn thread_id(argv: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::identity::signature;
+    use n2n_protocol::reports::signature;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
 
     const TOKEN: &[u8] = b"dummy-token-replace-me";
@@ -147,12 +146,18 @@ mod tests {
         );
         assert_eq!(
             first.decode(packet.as_bytes(), TOKEN),
-            Some(("owner", ID.into()))
+            Some(Owned {
+                replaced: true,
+                id: ID.into()
+            })
         );
         let exit = format!("7503;0::{}", signature("0:", TOKEN));
         assert_eq!(
             first.decode(exit.as_bytes(), TOKEN),
-            Some(("thread", String::new()))
+            Some(Owned {
+                replaced: false,
+                id: String::new()
+            })
         );
         assert_eq!(first.pid, 0);
         assert!(first.decode(b"7502;codex;id;untrusted", TOKEN).is_none());

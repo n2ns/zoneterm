@@ -1,6 +1,6 @@
 use crate::ai::status::{Clear, Source, StatusSpec, Turn};
 pub(crate) use crate::ai::status::{
-    NoOwner as Owner, common_footer as footer, no_native_status as native_status,
+    NoOwner as Owner, NoRules as State, common_footer as footer, no_native_status as native_status,
 };
 
 // OSC 7501 can summarize multiple open tabs. Only the signed active route owns a turn.
@@ -10,6 +10,7 @@ pub(crate) const STATUS: StatusSpec = StatusSpec {
     turn: Turn::ExplicitDone,
     clear: Clear::Reset,
     ids: crate::ai::status::Ids::Turn,
+    hooks: false,
 };
 
 pub(crate) fn display_title<'a>(title: &'a str, _: &str) -> &'a str {
@@ -18,9 +19,10 @@ pub(crate) fn display_title<'a>(title: &'a str, _: &str) -> &'a str {
 
 #[cfg(test)]
 mod tests {
+    use n2n_protocol::reports::signature;
     use crate::ai::{
         activity::{Activity, Status},
-        identity::{Binding, signature},
+        identity::Binding,
     };
     const FIRST: &str = "ses_012345abcdefABCxyz01234567";
     const SECOND: &str = "ses_012345abcdefABCxyz01234568";

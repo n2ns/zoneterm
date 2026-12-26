@@ -1,12 +1,11 @@
-use std::fmt::Write as _;
-
 use super::{
     activity::Activity,
-    protocol::{self, Change, Effect},
+    protocol::{self, Change, Effect, Record},
     registry::Owners,
+    status::Owned,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use sha2::{Digest, Sha256};
+use n2n_protocol::reports::{Event, osc, signature};
 use subtle::ConstantTimeEq;
 
 use crate::Agent;
@@ -14,11 +13,11 @@ use crate::Agent;
 enum Monitor<'a> {
     Foreground(Option<Agent>, Option<u32>),
     Stopped,
-    Source(Agent, u32, Option<(&'a str, &'a str)>),
+    Source(Agent, u32, Option<(Event, &'a str)>),
     Cwd(String),
     Exit(u8),
     Launcher(u32),
-    Identity(Agent, &'static str, String),
+    Identity(Agent, Owned),
 }
 
 // Each PTY owns a binding. Only its own monitor can bind the foreground PID.
@@ -62,40 +61,43 @@ impl Binding {
         let mut replaced = false;
         let mut effect = Effect::None;
         let mut ended = None;
-        let changed = if let Some((name, event, data)) = protocol::decode(payload) {
-            if name == "shell" {
-                if event == "end" && activity.agent().is_some() {
-                    self.awaiting_exit = self.exit_target(activity);
-                } else if event == "running" {
+        let changed = if let Some(record) = protocol::decode(payload) {
+            match record {
+                Record::ShellRunning => {
                     self.awaiting_exit = None;
+                    false
                 }
-            }
-            if let Some(candidate) = &mut self.early
-                && candidate.agent().is_some_and(|a| a.command() == name)
-            {
-                let owner = candidate.input_owner();
-                candidate.unsigned_event(name, event, data);
-                replaced = owner != candidate.input_owner();
-                false
-            } else {
-                activity.unsigned_event(name, event, data)
+                Record::ShellEnd => {
+                    if activity.agent().is_some() {
+                        self.awaiting_exit = self.exit_target(activity);
+                    }
+                    activity.shell_end()
+                }
+                Record::Client(agent, event, data) => {
+                    if let Some(candidate) = &mut self.early
+                        && candidate.agent() == Some(agent)
+                    {
+                        let owner = candidate.input_owner();
+                        candidate.unsigned_event(agent, event, data);
+                        replaced = owner != candidate.input_owner();
+                        false
+                    } else {
+                        activity.unsigned_event(agent, event, data)
+                    }
+                }
             }
         } else if let Some(signal) = self.monitor(payload) {
             // Late tool and exit hooks cannot establish or replace an owner.
-            if let Monitor::Source(
-                Agent::Claude,
-                group,
-                Some((
-                    event @ ("end" | "pre_tool" | "approval" | "subagent" | "post_tool" | "batch"),
-                    id,
-                )),
-            ) = signal
+            if let Monitor::Source(agent, group, Some((event, id))) = signal
+                && agent.adapter().status.hooks
+                && event.follows_turn()
             {
-                if activity.claude_update(group, event, id) {
+                if activity.tool_event(agent, group, event, id) {
+                    let ended = event == Event::End;
                     return Change {
-                        switched: event == "end",
+                        switched: ended,
                         notify: true,
-                        effect: if event == "end" {
+                        effect: if ended {
                             Effect::ClearTitle
                         } else {
                             Effect::None
@@ -104,7 +106,7 @@ impl Binding {
                     };
                 }
                 if let Some(candidate) = &mut self.early {
-                    candidate.claude_update(group, event, id);
+                    candidate.tool_event(agent, group, event, id);
                 }
                 return Change::default();
             }
@@ -120,9 +122,9 @@ impl Binding {
                         ..Change::default()
                     };
                 }
-                Monitor::Identity(agent, event, id) => {
-                    replaced = event == "owner";
-                    activity.native_event(agent.command(), event, &id);
+                Monitor::Identity(agent, owned) => {
+                    replaced = owned.replaced;
+                    activity.owner_event(agent, &owned);
                 }
                 Monitor::Cwd(path) => effect = Effect::Cwd(path),
                 // The client still runs, so it has no exit target.
@@ -185,16 +187,16 @@ impl Binding {
 
     fn monitor<'a>(&mut self, payload: &'a [u8]) -> Option<Monitor<'a>> {
         let token = self.token.as_bytes();
-        if let Some(body) = payload.strip_prefix(b"7504;") {
+        if let Some(body) = osc::body(payload, osc::LAUNCHER) {
             let pid = verified(body, token, ":")?
                 .strip_prefix("launcher=")?
                 .parse::<u32>()
                 .ok()?;
             return (pid > 1).then_some(Monitor::Launcher(pid));
         }
-        let Some(body) = payload.strip_prefix(b"7506;") else {
-            let (agent, event, id) = self.owners.decode(payload, token)?;
-            return Some(Monitor::Identity(agent, event, id));
+        let Some(body) = osc::body(payload, osc::MONITOR) else {
+            let (agent, owned) = self.owners.decode(payload, token)?;
+            return Some(Monitor::Identity(agent, owned));
         };
         let (kind, value) = verified(body, token, ":")?.split_once(':')?;
         match kind {
@@ -213,7 +215,8 @@ impl Binding {
                         Some(data)
                             if agent.adapter().status.source != super::status::Source::Owner =>
                         {
-                            Some(data.split_once(':')?)
+                            let (event, id) = data.split_once(':')?;
+                            Some((Event::parse(event)?, id))
                         }
                         Some(_) => return None,
                         None => None,
@@ -235,18 +238,6 @@ impl Binding {
     }
 }
 
-pub(crate) fn signature(signed: &str, token: &[u8]) -> String {
-    let digest = Sha256::new_with_prefix(signed)
-        .chain_update(b":")
-        .chain_update(token)
-        .finalize();
-    let mut mac = String::with_capacity(64);
-    for byte in digest {
-        write!(mac, "{byte:02x}").unwrap();
-    }
-    mac
-}
-
 pub(super) fn verified<'a>(body: &'a [u8], token: &[u8], separator: &str) -> Option<&'a str> {
     let (signed, mac) = std::str::from_utf8(body).ok()?.rsplit_once(separator)?;
     (!token.is_empty() && bool::from(signature(signed, token).as_bytes().ct_eq(mac.as_bytes())))
@@ -256,4 +247,24 @@ pub(super) fn verified<'a>(body: &'a [u8], token: &[u8], separator: &str) -> Opt
 pub(super) fn argument(encoded: &str) -> Option<String> {
     let value = String::from_utf8(STANDARD.decode(encoded).ok()?).ok()?;
     (!value.chars().any(char::is_control)).then_some(value)
+}
+
+/// The extensions of Pi and OpenCode run in the client, so they sign with their own code.
+#[test]
+#[ignore = "requires Node.js"]
+fn extensions_sign_like_the_helper() {
+    use n2n_protocol::reports::{SIGNED, sign};
+    use std::process::Command;
+    for (body, key, _) in SIGNED {
+        let script = format!(
+            "{}\nprocess.stdout.write(sign(process.argv[1], process.argv[2]));",
+            include_str!("foreground.ts")
+        );
+        let output = Command::new("node")
+            .args(["--input-type=module", "--eval", &script, body, key])
+            .output()
+            .expect("node");
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), sign(body, key));
+    }
 }

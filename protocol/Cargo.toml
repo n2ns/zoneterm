@@ -6,5 +6,8 @@ license = "Apache-2.0"
 publish = false
 description = "What ZoneTerm and n2n-server share: their frames and helpers for both"
 
+[dependencies]
+sha2 = "0.11.3"
+
 [dev-dependencies]
 tempfile = "3.27.0"

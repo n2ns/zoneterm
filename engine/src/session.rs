@@ -1321,7 +1321,7 @@ mod tests {
     }
 
     fn monitor(body: &str) -> String {
-        let mac = crate::ai::identity::signature(body, KEY.as_bytes());
+        let mac = n2n_protocol::reports::signature(body, KEY.as_bytes());
         format!("7506;{body}:{mac}")
     }
 
@@ -1475,7 +1475,7 @@ mod tests {
             state.binding = Binding::new("another-pty".into());
             state.launcher = Some(42);
             state.activity.foreground(Some(Agent::Pi));
-            state.activity.native_event("pi", "running", "");
+            state.activity.report("pi", "running", "");
         }
         for title in ["n2n:fg:claude", "n2n:fg:", "n2n:cwd:/tmp", "n2n:exit:1"] {
             proxy.send_event(Event::Title(title.into()));

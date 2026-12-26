@@ -9,7 +9,7 @@ This document describes how the code is divided, where system-specific code belo
 | Application (`zoneterm`) | `src/main.rs` | The GPUI window. |
 | Engine (`zoneterm-engine`) | `engine/` | Terminals, hosts, AI integration and the pane model. It does not depend on GPUI, so it can be tested without a window. |
 | n2n-server | `server/` | The helper that runs inside WSL, on SSH hosts, on a Mac and on a Linux desktop. `engine/build.rs` builds it and embeds it compressed. |
-| Shared code (`n2n-protocol`) | `protocol/` | What the engine and n2n-server share. |
+| Shared code (`n2n-protocol`) | `protocol/` | What the engine and n2n-server share: the frames of the server and the terminal reports of the AI clients. |
 
 The application depends on the engine, and the engine and n2n-server on the shared code, never the other way round.
 
@@ -93,6 +93,10 @@ On Windows, `engine/src/platform/windows/job.rs` places each shell in a job obje
 ## Shell and AI integration
 
 `engine/src/foreground.sh` defines the client wrappers for Bash and zsh. Bash imports them as `BASH_FUNC_…` variables. zsh starts with a per-terminal `ZDOTDIR` whose `.zshenv` (`engine/src/integration/zshenv.zsh`) defines them, restores the user's `ZDOTDIR` and then reads the user's own `.zshenv`, so zsh goes on to read the user's `.zprofile`, `.zshrc` and `.zlogin`. A restore runs only a wrapper that `functions_source` places in that file. A system `/etc/zshenv` that sets `ZDOTDIR` itself runs before that file and bypasses it, so such a shell gets no wrappers. Only adapters with `LaunchSpec::zsh` have a zsh wrapper: Claude and Codex. The Pi, Antigravity and OpenCode wrappers still use Bash-only syntax.
+
+`protocol/src/reports.rs` defines the private OSC records on the PTY: their numbers, the event names, the client names and the signature. The engine and n2n-server use it. The extensions of Pi and OpenCode sign with their own copy in `engine/src/ai/foreground.ts`, which a test compares with the shared examples.
+
+`engine/src/ai/activity.rs` keeps the turn and the conversation of the foreground client by the same rules for every client. What only one client needs is an implementation of `Rules` (`engine/src/ai/status.rs`) in its adapter, with its own state. Only Claude has one, for its tool approvals, prompts and dialogs (`engine/src/ai/adapters/claude/rules.rs`).
 
 `engine/src/foreground.sh` starts the foreground monitor (`server/src/monitor.rs`), and client hooks run the event adapter (`server/src/event.rs`), both through `host::helper_path`: the installed n2n-server, in WSL and on the local system. For SSH hosts, `host::ssh_helper_path` names the build for that host. The Linux hibernation check recognizes the launcher's `zoneterm` marker and client command, including launches that return to a parked shell. Over SSH the directory, session ID and bridge script travel through the terminal after the ready signal. They read process details through `server/src/proc.rs`, which reads `/proc` on Linux and calls `proc_info` and `sysctl` on macOS.
 

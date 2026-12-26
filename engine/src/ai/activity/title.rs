@@ -1,7 +1,7 @@
 use super::{Activity, Agent};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
-pub(super) fn display_text(encoded: &str) -> Option<String> {
+pub(crate) fn display_text(encoded: &str) -> Option<String> {
     if encoded.len() > 684 {
         return None;
     }
@@ -52,17 +52,17 @@ mod tests {
         let title = format!("one;{}", STANDARD.encode("修复界面; 中文 🦀"));
         for agent in ["pi", "agy"] {
             a.foreground(Agent::from_command(agent));
-            assert!(!a.native_event(agent, "title", &title));
-            a.native_event(agent, "running", "one");
-            assert!(a.native_event(agent, "title", &title));
-            assert!(!a.native_event(agent, "title", &title));
+            assert!(!a.report(agent, "title", &title));
+            a.report(agent, "running", "one");
+            assert!(a.report(agent, "title", &title));
+            assert!(!a.report(agent, "title", &title));
             a.event(&Event::Title("π - _projects".into()));
             assert_eq!(a.current(), Status::Running);
             assert_eq!(a.conversation_title.as_deref(), Some("修复界面; 中文 🦀"));
-            a.native_event(agent, "start", "two");
+            a.report(agent, "start", "two");
             assert!(a.conversation_title.is_none());
-            assert!(!a.native_event(agent, "title", &title));
-            assert!(a.native_event(agent, "title", "two;WA=="));
+            assert!(!a.report(agent, "title", &title));
+            assert!(a.report(agent, "title", "two;WA=="));
             a.foreground(None);
             assert!(a.conversation_title.is_none());
         }
@@ -72,16 +72,16 @@ mod tests {
     fn rename_clear_and_reject_unrelated_or_malformed_titles() {
         let mut a = Activity::default();
         a.foreground(Some(Agent::Pi));
-        a.native_event("pi", "start", "one");
-        assert!(a.native_event("pi", "title", "one;WA=="));
-        assert!(!a.native_event("agy", "title", "one;"));
+        a.report("pi", "start", "one");
+        assert!(a.report("pi", "title", "one;WA=="));
+        assert!(!a.report("agy", "title", "one;"));
         for data in ["one", ";", "one;!!!", "one;WA==;", "one;/w==", "one;Gwo="] {
-            assert!(!a.native_event("pi", "title", data));
+            assert!(!a.report("pi", "title", data));
         }
         assert_eq!(a.conversation_title.as_deref(), Some("X"));
-        assert!(a.native_event("pi", "title", "one;WQ=="));
+        assert!(a.report("pi", "title", "one;WQ=="));
         assert_eq!(a.conversation_title.as_deref(), Some("Y"));
-        assert!(a.native_event("pi", "title", "one;"));
+        assert!(a.report("pi", "title", "one;"));
         assert!(a.conversation_title.is_none());
     }
 }

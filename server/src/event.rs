@@ -2,6 +2,7 @@
 //! prompt or response data.
 use crate::{monitor, proc};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use n2n_protocol::reports::{Event, osc, sign};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -43,10 +44,10 @@ fn first_line(text: &str) -> String {
     line.split(['\r', '\n']).next().unwrap_or("").to_owned()
 }
 
-/// What a handler makes of an event: the status, the preview and any extra report.
-#[derive(Debug, Default, PartialEq)]
-struct Event {
-    status: String,
+/// What a handler makes of a hook: the event, the preview and any extra record.
+#[derive(Debug, PartialEq)]
+struct Report {
+    event: Event,
     preview: String,
     correlation: String,
     extra: String,
@@ -54,7 +55,7 @@ struct Event {
 
 // Hooks run in separate processes. Only opaque, session-scoped keys enter the
 // signed report. serde_json's default maps serialize keys in sorted order.
-fn correlation(data: &serde_json::Map<String, Value>, id: &str, status: &str) -> String {
+fn correlation(data: &serde_json::Map<String, Value>, id: &str, event: Event) -> String {
     fn digest(id: &str, value: impl serde::Serialize) -> Option<String> {
         let mut hash = Sha256::new();
         hash.update(id.as_bytes());
@@ -73,51 +74,53 @@ fn correlation(data: &serde_json::Map<String, Value>, id: &str, status: &str) ->
         let input = data.get("tool_input")?.as_object()?;
         digest(id, (name, input))
     };
-    match status {
-        "running" | "clear" | "failed" => {
+    match event {
+        Event::Running | Event::Clear | Event::Failed => {
             let prompt = key("prompt_id");
             if prompt.is_empty() {
                 return String::new();
             }
             format!(";{prompt}")
         }
-        "pre_tool" => format!(
+        Event::PreTool => format!(
             ";{};{}",
             key("tool_use_id"),
             fingerprint().unwrap_or_default()
         ),
-        "approval" => format!(";{}", fingerprint().unwrap_or_default()),
-        "post_tool" => format!(";{}", key("tool_use_id")),
+        Event::Approval => format!(";{}", fingerprint().unwrap_or_default()),
+        Event::PostTool => format!(";{}", key("tool_use_id")),
         _ => String::new(),
     }
 }
 
-fn claude(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
+fn claude(data: &serde_json::Map<String, Value>, id: &str) -> Option<Report> {
     let subagent = truthy(data.get("agent_id"));
-    let status = match data.get("hook_event_name").and_then(Value::as_str)? {
+    let event = match data.get("hook_event_name").and_then(Value::as_str)? {
         // The dialog blocks the terminal. Other subagent events say nothing about this turn.
-        "PermissionRequest" if subagent && !id.is_empty() => "subagent",
+        "PermissionRequest" if subagent && !id.is_empty() => Event::Subagent,
         _ if subagent => return None,
         "SessionStart" if data.get("source").and_then(Value::as_str) == Some("compact") => {
-            "compact"
+            Event::Compact
         }
-        "SessionStart" => "start",
-        "SessionEnd" if !id.is_empty() => "end",
-        "UserPromptSubmit" => "running",
-        "PreToolUse" if !id.is_empty() => "pre_tool",
-        "PostToolUse" | "PostToolUseFailure" if !id.is_empty() => "post_tool",
-        "PostToolBatch" if !id.is_empty() => "batch",
-        "PermissionRequest" if !id.is_empty() => "approval",
-        "PermissionRequest" => "waiting",
-        "Stop" => "done",
-        "StopFailure" => "failed",
-        "Interrupt" => "clear",
+        "SessionStart" => Event::Start,
+        "SessionEnd" if !id.is_empty() => Event::End,
+        "UserPromptSubmit" => Event::Running,
+        "PreToolUse" if !id.is_empty() => Event::PreTool,
+        "PostToolUse" | "PostToolUseFailure" if !id.is_empty() => Event::PostTool,
+        "PostToolBatch" if !id.is_empty() => Event::Batch,
+        "PermissionRequest" if !id.is_empty() => Event::Approval,
+        "PermissionRequest" => Event::Waiting,
+        "Stop" => Event::Done,
+        "StopFailure" => Event::Failed,
+        "Interrupt" => Event::Clear,
         _ => return None,
     };
     // Only expose an explicit question, never arbitrary tool arguments or commands.
-    let message = match status {
-        "done" => plain(data.get("last_assistant_message")),
-        "approval" if data.get("tool_name").and_then(Value::as_str) == Some("AskUserQuestion") => {
+    let message = match event {
+        Event::Done => plain(data.get("last_assistant_message")),
+        Event::Approval
+            if data.get("tool_name").and_then(Value::as_str) == Some("AskUserQuestion") =>
+        {
             data.get("tool_input")
                 .and_then(|input| input.pointer("/questions/0/question"))
                 .and_then(Value::as_str)
@@ -131,24 +134,24 @@ fn claude(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
         .filter(|line| !line.is_empty())
         .map(|line| format!(";{}", STANDARD.encode(line)))
         .unwrap_or_default();
-    Some(Event {
-        status: status.into(),
-        correlation: correlation(data, id, status),
+    Some(Report {
+        event,
+        correlation: correlation(data, id, event),
         preview,
         extra: String::new(),
     })
 }
 
-fn agy(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
-    let status = if truthy(data.get("tool_confirmation_pending")) {
-        "waiting"
+fn agy(data: &serde_json::Map<String, Value>, id: &str) -> Option<Report> {
+    let event = if truthy(data.get("tool_confirmation_pending")) {
+        Event::Waiting
     } else {
         match data.get("agent_state").and_then(Value::as_str) {
-            Some("working" | "tool_use" | "reviewing") => "running",
-            Some("idle") => "idle",
-            Some("error") => "failed",
-            Some("authenticating") => "waiting",
-            _ => "",
+            Some("working" | "tool_use" | "reviewing") => Event::Running,
+            Some("idle") => Event::Idle,
+            Some("error") => Event::Failed,
+            Some("authenticating") => Event::Waiting,
+            _ => return None,
         }
     };
     let mut extra = String::new();
@@ -159,10 +162,10 @@ fn agy(data: &serde_json::Map<String, Value>, id: &str) -> Option<Event> {
     {
         // Emit only the title of this conversation, never the rest of the status payload.
         let title: String = title.chars().take(128).collect();
-        extra = format!("\x1b]7505;agy;{id};{}\x07", STANDARD.encode(title));
+        extra = osc::packet(osc::TITLE, &format!("agy;{id};{}", STANDARD.encode(title)));
     }
-    Some(Event {
-        status: status.into(),
+    Some(Report {
+        event,
         correlation: String::new(),
         preview: String::new(),
         extra,
@@ -279,14 +282,14 @@ pub fn run(args: &[String]) -> i32 {
         }
         _ => return 0,
     };
-    let Some(handled) = handled.filter(|e| !e.status.is_empty()) else {
+    let Some(handled) = handled else {
         return 0;
     };
     announce(client, &id, &handled);
     0
 }
 
-fn announce(client: &str, id: &str, event: &Event) {
+fn announce(client: &str, id: &str, report: &Report) {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     let tty = std::env::var("N2N_TTY").unwrap_or_default();
     let is_tty = std::fs::metadata(&tty).is_ok_and(|m| m.file_type().is_char_device());
@@ -297,21 +300,25 @@ fn announce(client: &str, id: &str, event: &Event) {
         return;
     };
     let tty_dev = out.metadata().map(|m| m.rdev() as i64).unwrap_or(-1);
-    let report = signed(client, id, event, tty_dev).unwrap_or_else(|| unsigned(client, id, event));
-    let _ = out.write_all(format!("{report}{}", event.extra).as_bytes());
+    let status =
+        signed(client, id, report, tty_dev).unwrap_or_else(|| unsigned(client, id, report));
+    let _ = out.write_all(format!("{status}{}", report.extra).as_bytes());
 }
 
-fn unsigned(client: &str, id: &str, event: &Event) -> String {
-    let prompt = match (client, event.status.as_str()) {
-        ("claude", "running" | "clear" | "failed") => event.correlation.as_str(),
+fn unsigned(client: &str, id: &str, report: &Report) -> String {
+    let prompt = match (client, report.event) {
+        ("claude", Event::Running | Event::Clear | Event::Failed) => report.correlation.as_str(),
         _ => "",
     };
-    format!("\x1b]7502;{client};{};{id}{prompt}\x07", event.status)
+    osc::packet(
+        osc::STATUS,
+        &format!("{client};{};{id}{prompt}", report.event.name()),
+    )
 }
 
 /// Hooks can run in a separate process group. Only announce a foreground group found in this
 /// hook's ancestry on the original PTY.
-fn signed(client: &str, id: &str, event: &Event, tty_dev: i64) -> Option<String> {
+fn signed(client: &str, id: &str, report: &Report, tty_dev: i64) -> Option<String> {
     let dir = std::env::var("N2N_DIR").unwrap_or_default();
     if !monitor::private_dir(&dir) || !owned(&dir) {
         return None;
@@ -336,9 +343,12 @@ fn signed(client: &str, id: &str, event: &Event, tty_dev: i64) -> Option<String>
         }
         let body = format!(
             "source:{client}:{}:{}:{id}{}{}",
-            stat.group, event.status, event.correlation, event.preview
+            stat.group,
+            report.event.name(),
+            report.correlation,
+            report.preview
         );
-        return Some(format!("\x1b]7506;{}\x07", monitor::sign(&body, key)));
+        return Some(osc::packet(osc::MONITOR, &sign(&body, key)));
     }
     None
 }
@@ -360,7 +370,7 @@ mod tests {
             "tool_input": {"questions": [{"question": "继续？\nsecond"}], "command": "private"}
         }));
         let event = claude(&prompt, "abc").unwrap();
-        assert_eq!(event.status, "approval");
+        assert_eq!(event.event, Event::Approval);
         assert_eq!(event.preview, format!(";{}", STANDARD.encode("继续？")));
         assert_eq!(claude(&prompt, "").unwrap().preview, "");
         assert_eq!(claude(&prompt, "").unwrap().correlation, "");
@@ -388,7 +398,7 @@ mod tests {
             assert_eq!(report(event, ""), "");
         }
         let start = map(json!({"hook_event_name":"SessionStart", "source":"compact"}));
-        assert_eq!(claude(&start, "session").unwrap().status, "compact");
+        assert_eq!(claude(&start, "session").unwrap().event, Event::Compact);
     }
 
     #[test]
@@ -396,11 +406,11 @@ mod tests {
         let mut data = map(
             json!({"tool_name":"Bash","tool_input":{"command":"private command","timeout":5},"tool_use_id":"private-id"}),
         );
-        let keys = correlation(&data, "abc", "pre_tool");
+        let keys = correlation(&data, "abc", Event::PreTool);
         assert!(!keys.contains("private"));
         let (id, input) = keys[1..].split_once(';').unwrap();
         assert!(!id.is_empty() && !input.is_empty());
-        assert_eq!(correlation(&data, "abc", "post_tool"), format!(";{id}"));
+        assert_eq!(correlation(&data, "abc", Event::PostTool), format!(";{id}"));
         data.remove("tool_use_id");
         data.insert(
             "tool_input".into(),
@@ -417,15 +427,15 @@ mod tests {
             format!(";{input}")
         );
         data.insert("hook_event_name".into(), json!("PostToolUseFailure"));
-        assert_eq!(claude(&data, "abc").unwrap().status, "post_tool");
+        assert_eq!(claude(&data, "abc").unwrap().event, Event::PostTool);
         data.insert("hook_event_name".into(), json!("PostToolBatch"));
-        assert_eq!(claude(&data, "abc").unwrap().status, "batch");
+        assert_eq!(claude(&data, "abc").unwrap().event, Event::Batch);
     }
 
     #[test]
     fn claude_events_and_previews() {
         let end = map(json!({"hook_event_name": "SessionEnd"}));
-        assert_eq!(claude(&end, "abc").unwrap().status, "end");
+        assert_eq!(claude(&end, "abc").unwrap().event, Event::End);
         assert!(claude(&end, "").is_none());
         let child = map(json!({"hook_event_name": "SessionEnd", "agent_id": "sub"}));
         assert!(claude(&child, "abc").is_none());
@@ -434,13 +444,16 @@ mod tests {
         }));
         let event = claude(&child, "abc").unwrap();
         assert_eq!(
-            (event.status.as_str(), event.correlation.as_str()),
-            ("subagent", "")
+            (event.event, event.correlation.as_str()),
+            (Event::Subagent, "")
         );
         assert!(claude(&child, "").is_none());
-        for (hook, status) in [("PreToolUse", "pre_tool"), ("PostToolUse", "post_tool")] {
+        for (hook, status) in [
+            ("PreToolUse", Event::PreTool),
+            ("PostToolUse", Event::PostTool),
+        ] {
             let tool = map(json!({"hook_event_name": hook}));
-            assert_eq!(claude(&tool, "abc").unwrap().status, status);
+            assert_eq!(claude(&tool, "abc").unwrap().event, status);
             assert!(claude(&tool, "").is_none());
         }
         let done = map(json!({
@@ -448,7 +461,7 @@ mod tests {
             "last_assistant_message": "第一行\nsecond"
         }));
         let event = claude(&done, "abc").unwrap();
-        assert_eq!(event.status, "done");
+        assert_eq!(event.event, Event::Done);
         assert_eq!(event.preview, format!(";{}", STANDARD.encode("第一行")));
         assert_eq!(claude(&done, "").unwrap().preview, "");
         let long =
@@ -484,8 +497,8 @@ mod tests {
         assert_eq!(
             claude(&map(json!({"hook_event_name": "PermissionRequest"})), "")
                 .unwrap()
-                .status,
-            "waiting"
+                .event,
+            Event::Waiting
         );
     }
 
@@ -496,20 +509,15 @@ mod tests {
             json!({"conversation_id": id, "agent_state": "idle", "conversation_title": "真实标题"}),
         );
         let event = agy(&data, id).unwrap();
-        assert_eq!(event.status, "idle");
+        assert_eq!(event.event, Event::Idle);
         assert_eq!(
             event.extra,
             format!("\x1b]7505;agy;{id};{}\x07", STANDARD.encode("真实标题"))
         );
         assert_eq!(agy(&data, "other").unwrap().extra, "");
         let pending = map(json!({"agent_state": "idle", "tool_confirmation_pending": true}));
-        assert_eq!(agy(&pending, "").unwrap().status, "waiting");
-        assert_eq!(
-            agy(&map(json!({"agent_state": "unknown"})), "")
-                .unwrap()
-                .status,
-            ""
-        );
+        assert_eq!(agy(&pending, "").unwrap().event, Event::Waiting);
+        assert!(agy(&map(json!({"agent_state": "unknown"})), "").is_none());
     }
 
     #[test]

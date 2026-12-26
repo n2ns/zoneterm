@@ -1,9 +1,11 @@
-mod approvals;
 mod title;
+pub(crate) use title::display_text;
 
-use super::status::{Clear, Source, Turn};
+use super::registry::States;
+use super::status::{Clear, Owned, Report, Shown, Source, Step, Turn};
 use crate::{Agent, SessionId};
 use alacritty_terminal::{event::Event, grid::Grid, term::cell::Cell};
+use n2n_protocol::reports::Event as Reported;
 use std::sync::Arc;
 
 const SPINNERS: [char; 14] = [
@@ -59,16 +61,9 @@ pub struct Activity {
     unverified: bool,
     pub conversation_title: Option<Arc<str>>,
     reply_preview: Option<(Status, Arc<str>)>,
-    approvals: approvals::Batch,
-    // The approval dialog replaced the shortcut that a working Claude shows.
-    dialog_shown: bool,
-    // A subagent asked for approval. Only the screen shows when its dialog closes.
-    subagent_asked: bool,
-    // The status that the visible subagent dialog covers.
-    covered: Option<Status>,
+    states: States,
     // Enter ended the native status, so the next footer can show text from before it.
     entered: bool,
-    claude_prompt: Option<String>,
 }
 
 impl Activity {
@@ -103,90 +98,42 @@ impl Activity {
         self.thread().filter(|_| self.signed)
     }
 
-    // A delayed interrupt must not discard another turn's pending approval.
-    fn claude_turn(&mut self, event: &str, id: &str, prompt: &str) -> bool {
-        if matches!(event, "start" | "running") {
-            self.claude_prompt = (!prompt.is_empty()).then(|| prompt.to_owned());
-            self.approvals = Default::default();
-        } else if matches!(event, "done" | "failed" | "clear")
-            && (id.is_empty() || self.session_id().is_none_or(|active| active == id))
-        {
-            if !prompt.is_empty() && self.claude_prompt.as_deref().is_some_and(|p| p != prompt) {
-                return false;
-            }
-            self.approvals = Default::default();
-        }
-        true
-    }
-
     /// Unsigned reports arrive in terminal output, where any program can print them.
     /// Like Orca's terminal status, they may report status but never set a conversation.
     /// A switch they report still ends the tracked one, which is no longer verified.
-    pub(super) fn unsigned_event(&mut self, name: &str, event: &str, id: &str) -> bool {
-        if name == "claude" && (event == "end" || self.ended_session.is_some()) {
+    pub(super) fn unsigned_event(&mut self, agent: Agent, event: Reported, data: &str) -> bool {
+        let hooks = agent.adapter().status.hooks;
+        if self.ended_session.is_some() || (hooks && event == Reported::End) {
             return false;
         }
-        let id = if name == "claude" && event != "title" {
-            let (id, prompt) = id.split_once(';').unwrap_or((id, ""));
-            if !self.claude_turn(event, id, prompt) {
-                return false;
-            }
-            id
-        } else {
-            id
-        };
-        // Unsigned hooks have no call keys. Keep an approval until the batch ends.
-        let event = if name == "claude"
-            && matches!(event, "post_tool" | "approval" | "subagent" | "batch")
-        {
-            if self.agent != Some(Agent::Claude)
-                || self.session_id().is_some_and(|active| active != id)
-            {
-                return false;
-            }
-            match event {
-                "subagent" => {
-                    self.subagent_asked = true;
-                    return true;
-                }
-                "approval" => {
-                    self.approvals.unverified = Some(id.to_owned());
-                    "waiting"
-                }
-                "batch" if self.approvals.unverified.as_deref() == Some(id) => {
-                    self.approvals.unverified = None;
-                    if self.approvals.waiting() {
-                        return false;
-                    }
-                    "running"
-                }
-                "post_tool"
-                    if self.native == Some(Status::Waiting) && !self.approvals.waiting() =>
-                {
-                    "running"
-                }
-                _ => return false,
-            }
-        } else {
-            event
-        };
-        if event == "title" {
+        if event == Reported::Title {
             // A title applies only to the conversation already tracked.
-            return self.native_event(name, event, id);
+            return self.native_event(agent, event, data);
+        }
+        let Some(report) = self.follow(agent, event, data) else {
+            return false;
+        };
+        let id = report.id;
+        let mut event = report.event;
+        if hooks && event.follows_turn() {
+            if self.agent != Some(agent) || self.session_id().is_some_and(|active| active != id) {
+                return false;
+            }
+            match self.states.of(agent).unsigned_tool(self.native, event, id) {
+                Step::Report(next) => event = next,
+                Step::Changed => return true,
+                Step::Ignore | Step::Asked(_) => return false,
+            }
         }
         let Some(tracked) = self.session_id() else {
             // Only the foreground client's reports can describe what this tab shows.
-            self.unverified |=
-                !id.is_empty() && self.agent.is_some_and(|agent| agent.command() == name);
-            return self.native_event(name, event, "");
+            self.unverified |= !id.is_empty() && self.agent == Some(agent);
+            return self.native_event(agent, event, "");
         };
         if id.is_empty() || tracked == id {
-            return self.native_event(name, event, id);
+            return self.native_event(agent, event, id);
         }
-        let Some(agent) = Agent::from_command(name).filter(|a| self.agent == Some(*a)) else {
-            return false;
-        };
-        if !switches(agent, event, id) {
+        if self.agent != Some(agent) || !switches(agent, event, id) {
             // A late report of another conversation, or a forged one.
             return false;
         }
@@ -194,106 +141,77 @@ impl Activity {
         self.signed = false;
         self.unverified = true;
         self.conversation_title = None;
-        self.native_event(name, event, "");
+        self.native_event(agent, event, "");
         true
     }
 
-    pub(super) fn claude_update(&mut self, group: u32, event: &str, id: &str) -> bool {
-        let (id, detail) = id.split_once(';').unwrap_or((id, ""));
-        if !self.owns_group(Agent::Claude, group)
-            || self.signed_id().map(SessionId::as_str) != Some(id)
-        {
+    /// Split a report and let the client's rules follow it. `None` drops the report.
+    fn follow<'a>(&mut self, agent: Agent, event: Reported, data: &'a str) -> Option<Report<'a>> {
+        let report = self.parse(agent, event, data)?;
+        self.accept(agent, &report).then_some(report)
+    }
+
+    fn parse<'a>(&mut self, agent: Agent, event: Reported, data: &'a str) -> Option<Report<'a>> {
+        let known = self.signed_id().or(self.ended_session.as_ref()).cloned();
+        let known = known.as_ref().map(SessionId::as_str);
+        self.states.of(agent).parse(event, data, known)
+    }
+
+    fn accept(&mut self, agent: Agent, report: &Report) -> bool {
+        let current = report.id.is_empty() || self.session_id().is_none_or(|id| id == report.id);
+        self.states.of(agent).turn(report, current)
+    }
+
+    /// Apply a signed event of the running turn. It cannot establish or replace an owner.
+    pub(super) fn tool_event(
+        &mut self,
+        agent: Agent,
+        group: u32,
+        event: Reported,
+        data: &str,
+    ) -> bool {
+        let (id, detail) = data.split_once(';').unwrap_or((data, ""));
+        if !self.owns_group(agent, group) || self.signed_id().map(SessionId::as_str) != Some(id) {
             return false;
         }
-        if event != "end" {
-            match event {
-                "subagent" => {
-                    self.subagent_asked = true;
-                    return true;
-                }
-                "pre_tool" => self.approvals.start(detail),
-                "approval" => {
-                    let (key, preview) = detail.split_once(';').unwrap_or((detail, ""));
-                    self.approvals.request(
-                        key,
-                        title::display_text(preview)
-                            .filter(|text| !text.is_empty())
-                            .map(Into::into),
-                    );
-                }
-                "post_tool" => {
-                    self.approvals.finish(detail);
-                    if self.native != Some(Status::Waiting) {
-                        return false;
-                    }
-                }
-                "batch" => {
-                    let waiting = self.approvals.waiting();
-                    self.approvals = Default::default();
-                    if !waiting {
-                        return false;
-                    }
-                }
-                _ => return false,
-            }
-            if self.approvals.waiting() {
-                self.native_event("claude", "waiting", id);
-                self.reply_preview = self.approvals.preview().map(|text| (Status::Waiting, text));
-                return true;
-            }
-            if event == "pre_tool" && self.native == Some(Status::Waiting) {
-                return false;
-            }
-            return self.native_event("claude", "running", id);
+        if event == Reported::End {
+            *self = Self {
+                agent: self.agent,
+                process_group: self.process_group,
+                ended_session: self.signed_id().cloned(),
+                native: Some(Status::Idle),
+                ..Self::default()
+            };
+            return true;
         }
-        *self = Self {
-            agent: self.agent,
-            process_group: self.process_group,
-            ended_session: self.signed_id().cloned(),
-            native: Some(Status::Idle),
-            ..Self::default()
-        };
-        true
+        match self.states.of(agent).tool(self.native, event, detail) {
+            Step::Ignore => false,
+            Step::Changed => true,
+            Step::Report(event) => self.native_event(agent, event, id),
+            Step::Asked(preview) => {
+                self.native_event(agent, Reported::Waiting, id);
+                self.reply_preview = preview.map(|text| (Status::Waiting, text));
+                true
+            }
+        }
     }
 
-    pub(super) fn signed_event(&mut self, agent: Agent, event: &str, id: &str) {
-        let event = if agent == Agent::Claude && event == "compact" {
-            // The binding already selected the reporting process group.
-            if self
-                .signed_id()
-                .or(self.ended_session.as_ref())
-                .map(SessionId::as_str)
-                == Some(id)
-            {
-                return;
-            }
-            "start"
-        } else {
-            event
+    pub(super) fn signed_event(&mut self, agent: Agent, event: Reported, data: &str) {
+        let Some(report) = self.parse(agent, event, data) else {
+            return;
         };
-        let (id, prompt) =
-            if agent == Agent::Claude && matches!(event, "running" | "failed" | "clear") {
-                id.split_once(';').unwrap_or((id, ""))
-            } else {
-                (id, "")
-            };
+        let (event, id) = (report.event, report.id);
         if let Some(ended) = &self.ended_session {
-            if id.is_empty() || !(event == "start" || (event == "running" && ended.as_str() != id))
+            if id.is_empty()
+                || !(event == Reported::Start
+                    || (event == Reported::Running && ended.as_str() != id))
             {
                 return;
             }
             self.ended_session = None;
         }
-        // Only signed completions and Claude questions can carry an excerpt. The
-        // text must never be interpreted as a session ID or a terminal title.
-        let (id, preview) = if event == "done" || (agent == Agent::Claude && event == "waiting") {
-            id.split_once(';')
-                .map_or((id, None), |(id, text)| (id, Some(text)))
-        } else {
-            (id, None)
-        };
         if agent.adapter().status.source == Source::Signed {
-            if event == "route" {
+            if event == Reported::Route {
                 let session_id = (!id.is_empty()).then(|| RuntimeId::new(agent, id));
                 // Navigating home or selecting another conversation invalidates old input.
                 *self = Self {
@@ -306,7 +224,7 @@ impl Activity {
                 };
                 return;
             }
-            if event == "title" {
+            if event == Reported::Title {
                 self.update_title(agent, id);
                 return;
             }
@@ -314,22 +232,22 @@ impl Activity {
                 return;
             }
             // A signed turn start confirms Enter. Keep drafts typed after that key.
-            if self.draft_enter && event == "running" {
+            if self.draft_enter && event == Reported::Running {
                 self.draft_input = false;
             }
             self.draft_enter = false;
         }
-        if agent == Agent::Claude && !self.claude_turn(event, id, prompt) {
+        if !self.accept(agent, &report) {
             return;
         }
-        self.native_event(agent.command(), event, id);
+        self.native_event(agent, event, id);
         // A late completion from a different conversation cannot change ownership.
         if self.agent == Some(agent) && self.session_id() == Some(id) {
             self.signed = self.thread().is_some();
             if self.signed
-                && let Some(encoded) = preview
+                && let Some(encoded) = report.preview
             {
-                self.reply_preview = title::display_text(encoded)
+                self.reply_preview = display_text(encoded)
                     .filter(|text| !text.is_empty())
                     .map(|text| (self.status, text.into()));
             }
@@ -358,38 +276,42 @@ impl Activity {
             && self.thread() == Some(id)
     }
 
-    // Structured events are scoped to this PTY. Only the foreground program can
-    // own a turn. A command boundary is not an AI turn completion.
-    pub fn native_event(&mut self, name: &str, event: &str, data: &str) -> bool {
-        if name == "shell" {
-            if event == "end" && self.agent.is_some() {
-                *self = Self::default();
-                return true;
-            }
-            return false;
+    /// The prompt returned after a command. Returns whether a client ran.
+    pub(super) fn shell_end(&mut self) -> bool {
+        let ran = self.agent.is_some();
+        if ran {
+            *self = Self::default();
         }
-        let Some(agent) = Agent::from_command(name) else {
-            return false;
-        };
-        let spec = &agent.adapter().status;
-        // Owner reports are independently authenticated for this PTY.
-        if spec.source == Source::Owner && event == "owner" {
+        ran
+    }
+
+    /// Owner reports are independently authenticated for this PTY.
+    pub(super) fn owner_event(&mut self, agent: Agent, owned: &Owned) -> bool {
+        if owned.replaced {
             self.foreground(Some(agent));
         }
         if self.agent != Some(agent) {
             return false;
         }
-        if event == "title" {
+        let id = owned.id.as_str();
+        if self.session_id() != Some(id) {
+            self.session_id = (!id.is_empty()).then(|| RuntimeId::new(agent, id));
+        }
+        self.signed = self.thread().is_some();
+        true
+    }
+
+    // Structured events are scoped to this PTY. Only the foreground program can
+    // own a turn. A command boundary is not an AI turn completion.
+    pub(crate) fn native_event(&mut self, agent: Agent, event: Reported, data: &str) -> bool {
+        if self.agent != Some(agent) {
+            return false;
+        }
+        let spec = &agent.adapter().status;
+        if event == Reported::Title {
             return self.update_title(agent, data);
         }
         let id = data;
-        if spec.source == Source::Owner && matches!(event, "owner" | "thread") {
-            if self.session_id() != Some(id) {
-                self.session_id = (!id.is_empty()).then(|| RuntimeId::new(agent, id));
-            }
-            self.signed = self.thread().is_some();
-            return true;
-        }
         if !id.is_empty() && self.session_id() != Some(id) {
             if (self.session_id.is_some() || self.unverified) && !switches(agent, event, id) {
                 return false;
@@ -402,44 +324,55 @@ impl Activity {
         let old = self.status;
         if matches!(
             event,
-            "start" | "running" | "waiting" | "done" | "failed" | "clear"
-        ) || (event == "idle" && old == Status::Waiting)
+            Reported::Start
+                | Reported::Running
+                | Reported::Waiting
+                | Reported::Done
+                | Reported::Failed
+                | Reported::Clear
+        ) || (event == Reported::Idle && old == Status::Waiting)
         {
             self.reply_preview = None;
         }
         let next = match event {
-            "start" => {
+            Reported::Start => {
                 self.native = None;
-                self.covered = None;
+                self.states.of(agent).reset();
                 self.submitted = false;
                 self.approval_cleared = false;
                 self.saw_busy = false;
                 self.status = Status::Idle;
                 return true;
             }
-            "running" => Status::Running,
-            "waiting" => Status::Waiting,
-            "failed" => Status::Failed,
-            "done" => Status::Done,
+            Reported::Running => Status::Running,
+            Reported::Waiting => Status::Waiting,
+            Reported::Failed => Status::Failed,
+            Reported::Done => Status::Done,
             // Dismissing an approval may return directly to the input prompt.
-            "idle" if self.native == Some(Status::Waiting) => Status::Idle,
-            "idle" if self.approval_cleared && matches!(old, Status::Running | Status::Waiting) => {
+            Reported::Idle if self.native == Some(Status::Waiting) => Status::Idle,
+            Reported::Idle
+                if self.approval_cleared && matches!(old, Status::Running | Status::Waiting) =>
+            {
                 Status::Idle
             }
-            "idle" if spec.turn == Turn::ExplicitDone && self.native == Some(Status::Running) => {
+            Reported::Idle
+                if spec.turn == Turn::ExplicitDone && self.native == Some(Status::Running) =>
+            {
                 Status::Idle
             }
-            "idle" if self.native == Some(Status::Running) && self.submitted => Status::Done,
-            "clear" if spec.source == Source::Signed => Status::Idle,
-            "clear" if spec.clear == Clear::Reset => {
+            Reported::Idle if self.native == Some(Status::Running) && self.submitted => {
+                Status::Done
+            }
+            Reported::Clear if spec.source == Source::Signed => Status::Idle,
+            Reported::Clear if spec.clear == Clear::Reset => {
                 self.native = None;
-                self.covered = None;
+                self.states.of(agent).reset();
                 self.submitted = false;
                 self.saw_busy = false;
                 self.status = Status::Idle;
                 return old != self.status;
             }
-            "clear" if self.native == Some(Status::Waiting) => {
+            Reported::Clear if self.native == Some(Status::Waiting) => {
                 // Clearing progress permits footer fallback. Only a new running
                 // event proves the turn resumed before the next idle event.
                 self.approval_cleared = self.submitted;
@@ -455,7 +388,7 @@ impl Activity {
         };
         self.approval_cleared = false;
         if self.native != Some(next) {
-            self.dialog_shown = false;
+            self.states.of(agent).status_changed();
         }
         self.native = Some(next);
         self.status = next;
@@ -466,6 +399,22 @@ impl Activity {
             _ => {}
         }
         old != next
+    }
+
+    /// Apply a report by the names that it has in the records.
+    #[cfg(test)]
+    pub(crate) fn report(&mut self, client: &str, event: &str, data: &str) -> bool {
+        match (Agent::from_command(client), event) {
+            (None, _) => client == "shell" && event == "end" && self.shell_end(),
+            (Some(agent), "owner" | "thread") => {
+                let owned = Owned {
+                    replaced: event == "owner",
+                    id: data.into(),
+                };
+                self.owner_event(agent, &owned)
+            }
+            (Some(agent), _) => self.native_event(agent, Reported::parse(event).unwrap(), data),
+        }
     }
 
     // Return titles suitable for session names, excluding process markers and AI status hints.
@@ -591,11 +540,12 @@ impl Activity {
         // A draft can arrive while the previous turn is still running, including a bracketed paste.
         self.draft_input = self.agent.is_some() && !matches!(bytes, b"\r" | b"\x03");
         if self.agent.is_none() || bytes == b"\x03" {
-            self.approvals = Default::default();
+            if let Some(agent) = self.agent {
+                self.states.of(agent).interrupt();
+            }
             self.reply_preview = None;
             self.approval_cleared = false;
             self.native = None;
-            self.covered = None;
             self.status = Status::Idle;
             self.saw_busy = false;
             self.submitted = false;
@@ -619,49 +569,21 @@ impl Activity {
         old != self.status
     }
 
+    /// Whether the client can go on although it reported that the turn is done.
     pub(crate) fn check_stop(&self) -> bool {
-        self.agent == Some(Agent::Claude) && self.native == Some(Status::Done)
+        self.native == Some(Status::Done) && self.agent.is_some_and(|a| a.adapter().status.hooks)
     }
 
     pub fn status(&mut self, grid: &Grid<Cell>) -> Status {
-        if self.agent == Some(Agent::Claude) {
-            match self.native {
-                // No hook reports the answer to a dialog, and the approved tool can run for long.
-                Some(Status::Waiting) if !super::adapters::claude_continuing(grid) => {
-                    self.dialog_shown = true;
-                    self.status = Status::Waiting;
-                }
-                Some(Status::Waiting) if self.dialog_shown => self.status = Status::Running,
-                Some(native) if native != Status::Done => self.status = native,
-                _ => {}
-            }
-        }
-        if self.subagent_asked && super::adapters::claude_dialog(grid) {
-            // The footer can report the dialog before the hook does.
-            let before = match self.status {
-                Status::Waiting if self.submitted => Status::Running,
-                Status::Waiting => Status::Idle,
-                status => status,
-            };
-            self.covered.get_or_insert(before);
-            self.status = Status::Waiting;
+        let Some(agent) = self.agent else {
             return self.status;
-        }
-        if let Some(status) = self.covered.take()
-            && self.native.is_none()
-        {
-            self.status = status;
-        }
-        if self.check_stop() {
-            // Keep the signed completion and preview pending until Claude stops.
-            self.status = if super::adapters::claude_continuing(grid) {
-                Status::Running
-            } else {
-                Status::Done
-            };
-        } else if let Some(agent) = self.agent
-            && self.native.is_none()
-        {
+        };
+        let shown = Shown {
+            native: self.native,
+            submitted: self.submitted,
+        };
+        let decided = self.states.of(agent).screen(shown, &mut self.status, grid);
+        if !decided && self.native.is_none() {
             let footer = agent.footer(grid);
             // The old prompt can remain visible after Enter until the next frame.
             if self.footer != footer {
@@ -729,10 +651,10 @@ fn title_signal(title: &str) -> (Option<Agent>, Option<Status>) {
 /// Whether a report of another conversation means the client switched to it. Only a
 /// new turn or session does. Like Orca, a client that shows its open conversation
 /// also switches when it rests on another valid conversation ID.
-fn switches(agent: Agent, event: &str, id: &str) -> bool {
-    matches!(event, "start" | "running")
+fn switches(agent: Agent, event: Reported, id: &str) -> bool {
+    matches!(event, Reported::Start | Reported::Running)
         || agent.adapter().status.ids == crate::ai::status::Ids::Current
-            && event == "idle"
+            && event == Reported::Idle
             && uuid::Uuid::try_parse(id).is_ok()
 }
 
@@ -816,16 +738,16 @@ mod tests {
     #[test]
     fn codex_thread_changes_are_isolated_from_turn_status() {
         let mut terminal = Activity::default();
-        terminal.native_event("codex", "owner", "first");
-        terminal.native_event("codex", "running", "");
-        terminal.native_event("codex", "thread", "second");
+        terminal.report("codex", "owner", "first");
+        terminal.report("codex", "running", "");
+        terminal.report("codex", "thread", "second");
         assert_eq!(terminal.session_id(), Some("second"));
         assert_eq!(terminal.current(), Status::Running);
-        terminal.native_event("codex", "thread", "");
+        terminal.report("codex", "thread", "");
         assert_eq!(terminal.session_id(), None);
         assert_eq!(terminal.current(), Status::Running);
         terminal.foreground(Some(Agent::Claude));
-        assert!(!terminal.native_event("codex", "thread", "late"));
+        assert!(!terminal.report("codex", "thread", "late"));
         assert_eq!(terminal.agent(), Some(Agent::Claude));
         assert_eq!(terminal.session_id(), None);
     }
@@ -840,19 +762,19 @@ mod tests {
         let first = pi_id(7);
         let second = pi_id(8);
         a.foreground(Some(Agent::Pi));
-        a.signed_event(Agent::Pi, "running", first.as_str());
+        a.signed_event(Agent::Pi, Reported::Running, first.as_str());
         assert_eq!(a.signed_id(), Some(&first));
-        a.signed_event(Agent::Pi, "start", "draft");
+        a.signed_event(Agent::Pi, Reported::Start, "draft");
         let owner = a.input_owner();
         assert_eq!(a.session_id(), Some("draft"));
         assert!(a.thread().is_none() && a.signed_id().is_none());
-        a.native_event("pi", "running", "other");
+        a.report("pi", "running", "other");
         assert!(owner != a.input_owner());
-        a.native_event("pi", "running", second.as_str());
-        a.signed_event(Agent::Pi, "done", first.as_str());
+        a.report("pi", "running", second.as_str());
+        a.signed_event(Agent::Pi, Reported::Done, first.as_str());
         assert_eq!(a.thread(), Some(&second));
         assert!(a.signed_id().is_none());
-        a.signed_event(Agent::Pi, "done", second.as_str());
+        a.signed_event(Agent::Pi, Reported::Done, second.as_str());
         assert_eq!(a.signed_id(), Some(&second));
     }
 
@@ -862,19 +784,19 @@ mod tests {
         let agent = Agent::OpenCode;
         let id = SessionId::parse(agent, "ses_012345abcdefABCxyz01234567").unwrap();
         a.foreground(Some(agent));
-        a.signed_event(agent, "route", id.as_str());
-        a.signed_event(agent, "done", id.as_str());
+        a.signed_event(agent, Reported::Route, id.as_str());
+        a.signed_event(agent, Reported::Done, id.as_str());
         a.input(b"@file");
         a.input(b"\r");
         assert!(!a.completed(agent, &id));
-        a.signed_event(agent, "running", id.as_str());
-        a.signed_event(agent, "done", id.as_str());
+        a.signed_event(agent, Reported::Running, id.as_str());
+        a.signed_event(agent, Reported::Done, id.as_str());
         assert!(a.completed(agent, &id));
         a.input(b"first");
         a.input(b"\r");
         a.input(b"next");
-        a.signed_event(agent, "running", id.as_str());
-        a.signed_event(agent, "done", id.as_str());
+        a.signed_event(agent, Reported::Running, id.as_str());
+        a.signed_event(agent, Reported::Done, id.as_str());
         assert!(!a.completed(agent, &id));
     }
 
@@ -884,13 +806,13 @@ mod tests {
         let id = pi_id(7);
         let thread = id.as_str();
         a.foreground(Some(Agent::Pi));
-        assert!(a.native_event("pi", "running", thread));
+        assert!(a.report("pi", "running", thread));
         a.input(b"draft");
-        assert!(a.native_event("pi", "done", thread));
+        assert!(a.report("pi", "done", thread));
         assert!(!a.completed(Agent::Pi, &id));
         a.input(b"\r");
-        a.native_event("pi", "running", thread);
-        a.native_event("pi", "done", thread);
+        a.report("pi", "running", thread);
+        a.report("pi", "done", thread);
         assert!(a.completed(Agent::Pi, &id));
         assert!(!a.completed(Agent::Pi, &pi_id(8)));
         a.input(b"\x1b[200~draft\x1b[201~");
@@ -901,44 +823,44 @@ mod tests {
     fn authoritative_turns_ignore_stale_grid_titles_and_other_sessions() {
         let mut a = Activity::default();
         a.foreground(Some(Agent::Pi));
-        assert!(a.native_event("pi", "start", "old"));
-        assert!(a.native_event("pi", "running", "new"));
-        assert!(!a.native_event("pi", "done", "old"));
-        assert!(!a.native_event("claude", "done", "new"));
+        assert!(a.report("pi", "start", "old"));
+        assert!(a.report("pi", "running", "new"));
+        assert!(!a.report("pi", "done", "old"));
+        assert!(!a.report("claude", "done", "new"));
         a.event(&Event::Title("Pi · Done".into()));
         assert_eq!(a.status(&screen(&["error: old output"])), Status::Running);
-        assert!(a.native_event("pi", "done", "new"));
+        assert!(a.report("pi", "done", "new"));
         a.event(&Event::Bell);
         assert_eq!(a.status(&screen(&["⠙ Working"])), Status::Done);
         assert!(a.input(b"x"));
         assert_eq!(a.current(), Status::Idle);
-        a.native_event("pi", "running", "new");
-        assert!(a.native_event("pi", "clear", "new"));
+        a.report("pi", "running", "new");
+        assert!(a.report("pi", "clear", "new"));
         assert_eq!(a.current(), Status::Idle);
-        assert!(a.native_event("shell", "end", ""));
+        assert!(a.report("shell", "end", ""));
         assert!(a.session_id.is_none() && a.agent().is_none());
-        assert!(!a.native_event("pi", "done", "new"));
+        assert!(!a.report("pi", "done", "new"));
     }
 
     #[test]
     fn startup_confirmation_is_not_a_submission() {
         let mut a = Activity::default();
         a.foreground(Some(Agent::Codex));
-        a.native_event("codex", "waiting", "");
+        a.report("codex", "waiting", "");
         a.input(b"\r");
         assert!(!a.submitted);
-        a.native_event("codex", "clear", "");
-        a.native_event("codex", "idle", "");
+        a.report("codex", "clear", "");
+        a.report("codex", "idle", "");
         assert_eq!(a.current(), Status::Idle);
 
         a.input(b"\r");
-        a.native_event("codex", "running", "");
-        a.native_event("codex", "waiting", "");
+        a.report("codex", "running", "");
+        a.report("codex", "waiting", "");
         a.input(b"\r");
-        a.native_event("codex", "clear", "");
+        a.report("codex", "clear", "");
         assert_eq!(a.current(), Status::Running);
-        a.native_event("codex", "running", "");
-        a.native_event("codex", "done", "");
+        a.report("codex", "running", "");
+        a.report("codex", "done", "");
         assert_eq!(a.current(), Status::Done);
     }
 
@@ -949,14 +871,14 @@ mod tests {
         for draft in [false, true] {
             let mut a = Activity::default();
             a.foreground(Some(Agent::Pi));
-            a.native_event("pi", "running", thread);
+            a.report("pi", "running", thread);
             if draft {
                 a.input(b"next turn");
             }
-            a.native_event("pi", "waiting", thread);
+            a.report("pi", "waiting", thread);
             a.input(b"\r");
-            a.native_event("pi", "running", thread);
-            a.native_event("pi", "done", thread);
+            a.report("pi", "running", thread);
+            a.report("pi", "done", thread);
             assert_eq!(a.completed(Agent::Pi, &id), !draft);
         }
     }
@@ -965,13 +887,13 @@ mod tests {
         let mut a = Activity::default();
         a.foreground(Agent::from_command(agent));
         a.input(b"\r");
-        a.native_event(agent, "running", "");
+        a.report(agent, "running", "");
         if draft {
             a.input(b"next turn");
         }
-        a.native_event(agent, "waiting", "");
+        a.report(agent, "waiting", "");
         a.input(b"\r");
-        a.native_event(agent, "clear", "");
+        a.report(agent, "clear", "");
         assert_eq!(a.current(), Status::Running);
         a
     }
@@ -981,12 +903,12 @@ mod tests {
         for agent in ["codex", "agy"] {
             let mut a = after_approval_clear(agent, false);
             assert_eq!(a.status(&screen(&["API Error: 403"])), Status::Failed);
-            assert!(!a.native_event(agent, "idle", ""));
+            assert!(!a.report(agent, "idle", ""));
             assert_eq!(a.current(), Status::Failed);
             a.input(b"\r");
-            assert!(!a.native_event(agent, "idle", ""));
+            assert!(!a.report(agent, "idle", ""));
             assert_eq!(a.current(), Status::Failed);
-            a.native_event(agent, "running", "");
+            a.report(agent, "running", "");
             assert_eq!(a.current(), Status::Running);
         }
     }
@@ -997,11 +919,11 @@ mod tests {
             for resume in [false, true] {
                 let mut a = after_approval_clear(agent, true);
                 if resume {
-                    a.native_event(agent, "running", "");
-                    a.native_event(agent, "done", "");
+                    a.report(agent, "running", "");
+                    a.report(agent, "done", "");
                     assert_eq!(a.current(), Status::Done, "{agent}");
                 } else {
-                    a.native_event(agent, "idle", "");
+                    a.report(agent, "idle", "");
                     assert_eq!(a.current(), Status::Idle, "{agent}");
                 }
                 assert!(!a.submitted && a.draft_input);
@@ -1015,18 +937,18 @@ mod tests {
         let id = uuid::Uuid::from_u128(5).to_string();
         let other = uuid::Uuid::from_u128(6).to_string();
         a.foreground(Some(Agent::Claude));
-        a.signed_event(Agent::Claude, "start", &id);
-        a.signed_event(Agent::Claude, "waiting", &format!("{id};5Lit5paH"));
+        a.signed_event(Agent::Claude, Reported::Start, &id);
+        a.signed_event(Agent::Claude, Reported::Waiting, &format!("{id};5Lit5paH"));
         assert_eq!(a.current(), Status::Waiting);
         assert_eq!(a.reply_preview().as_deref(), Some("中文"));
-        a.signed_event(Agent::Claude, "waiting", &format!("{other};WA=="));
+        a.signed_event(Agent::Claude, Reported::Waiting, &format!("{other};WA=="));
         assert_eq!(a.reply_preview().as_deref(), Some("中文"));
-        a.signed_event(Agent::Claude, "waiting", &id);
+        a.signed_event(Agent::Claude, Reported::Waiting, &id);
         assert!(a.reply_preview().is_none());
-        a.signed_event(Agent::Claude, "waiting", &format!("{id};WA=="));
-        a.signed_event(Agent::Claude, "done", &id);
+        a.signed_event(Agent::Claude, Reported::Waiting, &format!("{id};WA=="));
+        a.signed_event(Agent::Claude, Reported::Done, &id);
         assert!(a.reply_preview().is_none());
-        a.signed_event(Agent::Claude, "done", &format!("{id};WA=="));
+        a.signed_event(Agent::Claude, Reported::Done, &format!("{id};WA=="));
         a.input(b"\r");
         a.event(&Event::Title("Claude Code · Waiting for input".into()));
         assert_eq!(a.current(), Status::Waiting);
@@ -1038,7 +960,7 @@ mod tests {
         let prompt = screen(&["❯ ", "? for shortcuts"]);
         let mut a = Activity::default();
         a.foreground(Some(Agent::Claude));
-        a.native_event("claude", "start", &uuid::Uuid::from_u128(5).to_string());
+        a.report("claude", "start", &uuid::Uuid::from_u128(5).to_string());
         assert_eq!(a.status(&prompt), Status::Idle);
         a.input(b"\r");
         for _ in 0..100 {
@@ -1047,9 +969,9 @@ mod tests {
         assert_eq!(a.status(&prompt), Status::Idle);
         let id = uuid::Uuid::from_u128(5).to_string();
         a.input(b"\r");
-        a.native_event("claude", "running", &id);
+        a.report("claude", "running", &id);
         assert_eq!(a.status(&prompt), Status::Running);
-        a.native_event("claude", "done", &id);
+        a.report("claude", "done", &id);
         assert_eq!(a.status(&prompt), Status::Done);
         a.input(b"\r");
         assert_eq!(a.status(&prompt), Status::Done);
@@ -1063,13 +985,13 @@ mod tests {
             let name = agent.command();
             let mut a = Activity::default();
             a.foreground(Some(agent));
-            a.native_event(name, "idle", &id);
+            a.report(name, "idle", &id);
             a.status(&prompt);
             a.input(b"\r");
-            a.native_event(name, "idle", &id);
+            a.report(name, "idle", &id);
             assert_eq!(a.status(&prompt), Status::Idle, "{agent:?}");
-            a.native_event(name, "running", &id);
-            a.native_event(name, "done", &id);
+            a.report(name, "running", &id);
+            a.report(name, "done", &id);
             a.input(b"\r");
             assert_eq!(a.status(&prompt), Status::Done, "{agent:?}");
         }
@@ -1083,8 +1005,8 @@ mod tests {
             let busy = screen(&["• Working (esc to interrupt)", "› Ask anything"]);
             let mut a = Activity::default();
             a.foreground(Some(Agent::Codex));
-            a.native_event("codex", "running", &id);
-            a.native_event("codex", "idle", &id);
+            a.report("codex", "running", &id);
+            a.report("codex", "idle", &id);
             assert_eq!(a.status(&prompt), Status::Idle);
             a.input(b"\r");
             assert_eq!(a.status(&prompt), Status::Idle, "{line}");
@@ -1116,11 +1038,21 @@ mod tests {
         let mut a = Activity::default();
         a.foreground(Some(Agent::Claude));
         a.bind_foreground(Some(Agent::Claude), Some(42));
-        a.signed_event(Agent::Claude, "running", &id);
+        a.signed_event(Agent::Claude, Reported::Running, &id);
         a.status(&busy);
         for call in ["a", "b"] {
-            a.claude_update(42, "pre_tool", &format!("{id};{call};{call}"));
-            a.claude_update(42, "approval", &format!("{id};{call}"));
+            a.tool_event(
+                Agent::Claude,
+                42,
+                Reported::PreTool,
+                &format!("{id};{call};{call}"),
+            );
+            a.tool_event(
+                Agent::Claude,
+                42,
+                Reported::Approval,
+                &format!("{id};{call}"),
+            );
         }
         // The hook can report before Claude draws the dialog.
         assert_eq!(a.status(&busy), Status::Waiting);
@@ -1129,13 +1061,13 @@ mod tests {
         // The next queued dialog waits again.
         assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
         assert_eq!(a.status(&busy), Status::Running);
-        a.claude_update(42, "post_tool", &format!("{id};a"));
-        a.claude_update(42, "post_tool", &format!("{id};b"));
+        a.tool_event(Agent::Claude, 42, Reported::PostTool, &format!("{id};a"));
+        a.tool_event(Agent::Claude, 42, Reported::PostTool, &format!("{id};b"));
         assert_eq!(
             (a.status(&busy), a.native),
             (Status::Running, Some(Status::Running))
         );
-        a.claude_update(42, "approval", &format!("{id};c"));
+        a.tool_event(Agent::Claude, 42, Reported::Approval, &format!("{id};c"));
         assert_eq!(a.status(&busy), Status::Waiting);
     }
 
@@ -1149,18 +1081,18 @@ mod tests {
             "? for shortcuts",
         ]);
         for signed in [true, false] {
-            for event in ["running", "done"] {
+            for event in [Reported::Running, Reported::Done] {
                 let mut a = Activity::default();
                 a.foreground(Some(Agent::Claude));
                 a.bind_foreground(Some(Agent::Claude), Some(42));
-                a.signed_event(Agent::Claude, "running", &id);
+                a.signed_event(Agent::Claude, Reported::Running, &id);
                 a.signed_event(Agent::Claude, event, &id);
                 let before = a.status(&idle);
                 assert_eq!(a.status(&screen(&APPROVAL)), before);
                 if signed {
-                    a.claude_update(42, "subagent", &id);
+                    a.tool_event(Agent::Claude, 42, Reported::Subagent, &id);
                 } else {
-                    a.unsigned_event("claude", "subagent", &id);
+                    a.unsigned_event(Agent::Claude, Reported::Subagent, &id);
                 }
                 assert_eq!(a.status(&idle), before);
                 assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
@@ -1177,12 +1109,12 @@ mod tests {
         let mut a = Activity::default();
         a.foreground(Some(Agent::Claude));
         a.bind_foreground(Some(Agent::Claude), Some(42));
-        a.signed_event(Agent::Claude, "running", &id);
-        a.signed_event(Agent::Claude, "done", &id);
+        a.signed_event(Agent::Claude, Reported::Running, &id);
+        a.signed_event(Agent::Claude, Reported::Done, &id);
         assert_eq!(a.status(&idle), Status::Done);
         // Two agents ask at once. Claude can redraw between or during their dialogs.
-        a.claude_update(42, "subagent", &id);
-        a.claude_update(42, "subagent", &id);
+        a.tool_event(Agent::Claude, 42, Reported::Subagent, &id);
+        a.tool_event(Agent::Claude, 42, Reported::Subagent, &id);
         for _ in 0..4 {
             assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
             assert_eq!(a.status(&idle), Status::Done);
@@ -1194,7 +1126,7 @@ mod tests {
         a.input(b"/usage");
         a.input(b"\r");
         let before = a.status(&idle);
-        a.claude_update(42, "subagent", &id);
+        a.tool_event(Agent::Claude, 42, Reported::Subagent, &id);
         assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
         a.input(b"1");
         assert_eq!(a.status(&idle), before);
@@ -1202,18 +1134,18 @@ mod tests {
         let mut a = Activity::default();
         a.foreground(Some(Agent::Claude));
         a.bind_foreground(Some(Agent::Claude), Some(42));
-        a.signed_event(Agent::Claude, "running", &id);
-        a.signed_event(Agent::Claude, "done", &id);
+        a.signed_event(Agent::Claude, Reported::Running, &id);
+        a.signed_event(Agent::Claude, Reported::Done, &id);
         a.input(b"/usage");
         a.input(b"\r");
         a.status(&idle);
         assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
-        a.claude_update(42, "subagent", &id);
+        a.tool_event(Agent::Claude, 42, Reported::Subagent, &id);
         assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
         a.input(b"1");
         assert_eq!(a.status(&idle), Status::Idle);
         // Interrupting the turn under the dialog must not bring it back.
-        a.signed_event(Agent::Claude, "running", &id);
+        a.signed_event(Agent::Claude, Reported::Running, &id);
         assert_eq!(a.status(&screen(&APPROVAL)), Status::Waiting);
         a.input(b"\x03");
         assert_eq!(a.status(&idle), Status::Idle);
@@ -1244,8 +1176,8 @@ mod tests {
         let id = uuid::Uuid::from_u128(5).to_string();
         let mut a = Activity::default();
         a.foreground(Some(Agent::Claude));
-        a.signed_event(Agent::Claude, "running", &id);
-        a.signed_event(Agent::Claude, "done", &format!("{id};WA=="));
+        a.signed_event(Agent::Claude, Reported::Running, &id);
+        a.signed_event(Agent::Claude, Reported::Done, &format!("{id};WA=="));
         let busy = screen(&[
             "✻ Thinking…",
             "❯ ",
@@ -1254,15 +1186,15 @@ mod tests {
         assert_eq!(a.status(&busy), Status::Running);
         assert!(a.reply_preview().is_none());
         assert!(!a.completed(Agent::Claude, a.thread().unwrap()));
-        a.signed_event(Agent::Claude, "done", &format!("{id};WQ=="));
+        a.signed_event(Agent::Claude, Reported::Done, &format!("{id};WQ=="));
         assert_eq!(a.status(&busy), Status::Running);
         let idle = screen(&["esc to interrupt", "❯ ", "? for shortcuts"]);
         assert_eq!(a.status(&idle), Status::Done);
         assert_eq!(a.reply_preview().as_deref(), Some("Y"));
         assert!(a.completed(Agent::Claude, a.thread().unwrap()));
-        a.signed_event(Agent::Claude, "waiting", &id);
+        a.signed_event(Agent::Claude, Reported::Waiting, &id);
         assert_eq!(a.status(&busy), Status::Waiting);
-        a.signed_event(Agent::Claude, "failed", &id);
+        a.signed_event(Agent::Claude, Reported::Failed, &id);
         assert_eq!(a.status(&busy), Status::Failed);
     }
 
@@ -1273,16 +1205,16 @@ mod tests {
         let busy = screen(&["✻ Thinking… (esc to interrupt)", "❯ "]);
         let mut a = Activity::default();
         a.foreground(Some(Agent::Claude));
-        a.native_event("claude", "start", &id);
+        a.report("claude", "start", &id);
         a.input(b"\r");
-        a.native_event("claude", "running", &id);
-        a.native_event("claude", "done", &id);
+        a.report("claude", "running", &id);
+        a.report("claude", "done", &id);
         assert_eq!(a.status(&prompt), Status::Done);
         // The next submit hook times out; only the screen shows the turn.
         a.input(b"\r");
         assert_eq!(a.status(&prompt), Status::Done);
         assert_eq!(a.status(&busy), Status::Running);
-        a.native_event("claude", "done", &id);
+        a.report("claude", "done", &id);
         assert_eq!(a.status(&prompt), Status::Done);
     }
 
@@ -1316,8 +1248,8 @@ mod tests {
         assert_eq!((a.current(), a.session_id()), (Status::Running, None));
 
         let id = uuid::Uuid::from_u128(1).to_string();
-        a.signed_event(Agent::Claude, "start", &id);
-        a.signed_event(Agent::Claude, "waiting", &id);
+        a.signed_event(Agent::Claude, Reported::Start, &id);
+        a.signed_event(Agent::Claude, Reported::Waiting, &id);
         binding.dispatch(&mut a, b"7502;claude;post_tool;other");
         assert_eq!(a.current(), Status::Waiting);
         binding.dispatch(&mut a, format!("7502;claude;post_tool;{id}").as_bytes());
@@ -1327,7 +1259,8 @@ mod tests {
 
     #[test]
     fn unsigned_reports_never_change_the_conversation() {
-        use crate::ai::identity::{Binding, signature};
+        use crate::ai::identity::Binding;
+        use n2n_protocol::reports::signature;
         let x = uuid::Uuid::from_u128(1).to_string();
         let y = uuid::Uuid::from_u128(2).to_string();
         let mut a = Activity::default();
@@ -1375,16 +1308,16 @@ mod tests {
         let y = uuid::Uuid::from_u128(2).to_string();
         let mut a = Activity::default();
         a.foreground(Some(Agent::Antigravity));
-        a.native_event("agy", "running", &x);
+        a.report("agy", "running", &x);
         for (event, id) in [
             ("waiting", y.as_str()),
             ("failed", y.as_str()),
             ("idle", "not-a-uuid"),
         ] {
-            a.native_event("agy", event, id);
+            a.report("agy", event, id);
             assert_eq!(a.session_id(), Some(x.as_str()), "{event} {id}");
         }
-        a.native_event("agy", "idle", &y);
+        a.report("agy", "idle", &y);
         assert_eq!(a.session_id(), Some(y.as_str()));
     }
 
@@ -1395,22 +1328,22 @@ mod tests {
         let mut a = Activity::default();
         a.foreground(Some(Agent::Antigravity));
         a.input(b"\r");
-        a.native_event("agy", "running", &x);
-        a.native_event("agy", "idle", &x);
+        a.report("agy", "running", &x);
+        a.report("agy", "idle", &x);
         a.conversation_title = Some("old".into());
         assert_eq!(a.session_id(), Some(x.as_str()));
         // /resume reported no conversation, then the resumed one, both idle.
-        a.native_event("agy", "idle", "");
+        a.report("agy", "idle", "");
         assert_eq!(a.session_id(), Some(x.as_str()));
-        a.native_event("agy", "idle", &y);
+        a.report("agy", "idle", &y);
         assert_eq!(a.session_id(), Some(y.as_str()));
         assert!(a.conversation_title.is_none());
         assert_eq!(a.current(), Status::Done);
         // Claude still keeps its ID until a new session or turn.
         let mut c = Activity::default();
         c.foreground(Some(Agent::Claude));
-        c.native_event("claude", "start", &x);
-        c.native_event("claude", "done", &y);
+        c.report("claude", "start", &x);
+        c.report("claude", "done", &y);
         assert_eq!(c.session_id(), Some(x.as_str()));
     }
 
@@ -1418,25 +1351,25 @@ mod tests {
     fn waiting_progress_clear_is_not_completion() {
         let mut a = Activity::default();
         a.foreground(Some(Agent::Antigravity));
-        a.native_event("agy", "waiting", "");
-        assert!(a.native_event("agy", "idle", ""));
+        a.report("agy", "waiting", "");
+        assert!(a.report("agy", "idle", ""));
         assert_eq!(a.current(), Status::Idle);
         a.input(b"\r");
-        a.native_event("agy", "running", "one");
-        assert!(!a.native_event("agy", "clear", ""));
+        a.report("agy", "running", "one");
+        assert!(!a.report("agy", "clear", ""));
         assert_eq!(a.current(), Status::Running);
-        assert!(a.native_event("agy", "waiting", "one"));
+        assert!(a.report("agy", "waiting", "one"));
         assert_eq!(a.current(), Status::Waiting);
-        assert!(a.native_event("agy", "clear", ""));
+        assert!(a.report("agy", "clear", ""));
         assert_eq!(a.current(), Status::Running);
-        a.native_event("agy", "running", "one");
-        assert!(a.native_event("agy", "idle", "one"));
+        a.report("agy", "running", "one");
+        assert!(a.report("agy", "idle", "one"));
         assert_eq!(a.current(), Status::Done);
-        assert!(!a.native_event("agy", "idle", "one"));
+        assert!(!a.report("agy", "idle", "one"));
         a.foreground(Some(Agent::Codex));
         assert!(a.session_id.is_none());
-        a.native_event("codex", "running", "");
-        a.native_event("codex", "failed", "");
+        a.report("codex", "running", "");
+        a.report("codex", "failed", "");
         assert_eq!(a.current(), Status::Failed);
     }
 
@@ -1450,18 +1383,18 @@ mod tests {
             let mut a = Activity::default();
             a.foreground(Agent::from_command(agent));
             a.input(b"\r");
-            a.native_event(agent, "running", "one");
-            a.native_event(agent, "waiting", "one");
+            a.report(agent, "running", "one");
+            a.report(agent, "waiting", "one");
             a.input(b"\x1b");
             for event in events {
-                a.native_event(agent, event, "one");
+                a.report(agent, event, "one");
             }
             assert_eq!(a.current(), Status::Idle, "{agent}");
             assert!(!a.submitted);
             a.input(b"\r");
-            a.native_event(agent, "running", "one");
-            a.native_event(agent, "done", "one");
-            a.native_event(agent, "idle", "one");
+            a.report(agent, "running", "one");
+            a.report(agent, "done", "one");
+            a.report(agent, "idle", "one");
             assert_eq!(a.current(), Status::Done);
         }
     }
@@ -1470,12 +1403,12 @@ mod tests {
     fn pi_permission_prompt_and_old_errors_do_not_mask_a_new_draft() {
         let mut a = Activity::default();
         a.foreground(Some(Agent::Pi));
-        a.native_event("pi", "running", "one");
-        a.native_event("pi", "waiting", "one");
+        a.report("pi", "running", "one");
+        a.report("pi", "waiting", "one");
         assert_eq!(a.status(&screen(&["⠋ Working"])), Status::Waiting);
-        a.native_event("pi", "running", "one");
+        a.report("pi", "running", "one");
         assert_eq!(a.current(), Status::Running);
-        a.native_event("pi", "failed", "one");
+        a.report("pi", "failed", "one");
         assert_eq!(a.current(), Status::Failed);
         assert!(a.input(b"z"));
         assert_eq!(
@@ -1483,8 +1416,8 @@ mod tests {
             Status::Idle
         );
         a.input(b"\r");
-        a.native_event("pi", "running", "one");
-        a.native_event("pi", "failed", "one");
+        a.report("pi", "running", "one");
+        a.report("pi", "failed", "one");
         assert_eq!(a.current(), Status::Failed);
     }
 

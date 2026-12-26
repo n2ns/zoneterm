@@ -2,3 +2,4 @@
 //! for Windows too, so keep this portable and its dependencies few.
 pub mod frames;
 pub mod ignored;
+pub mod reports;

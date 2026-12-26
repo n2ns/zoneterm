@@ -20,4 +20,5 @@ serde = "1.0.230"
 sha2 = "0.11.3"
 
 [dev-dependencies]
+n2n-protocol = { path = "../protocol" }
 tempfile = "3.27.0"

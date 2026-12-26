@@ -1,6 +1,7 @@
 pub(crate) use super::identity::Owner;
-pub(crate) use crate::ai::status::common_footer as footer;
+pub(crate) use crate::ai::status::{NoRules as State, common_footer as footer};
 use crate::ai::status::{Clear, StatusSpec, Turn};
+use n2n_protocol::reports::{Event, osc};
 
 // Codex can report running during startup. Only done confirms a successful turn.
 pub(crate) const STATUS: StatusSpec = StatusSpec {
@@ -9,10 +10,11 @@ pub(crate) const STATUS: StatusSpec = StatusSpec {
     turn: Turn::ExplicitDone,
     clear: Clear::DismissApproval,
     ids: crate::ai::status::Ids::Turn,
+    hooks: false,
 };
 
-pub(crate) fn native_status(payload: &[u8]) -> Option<&'static str> {
-    super::osc::decode(payload.strip_prefix(b"7501;")?)
+pub(crate) fn native_status(payload: &[u8]) -> Option<Event> {
+    super::osc::decode(osc::body(payload, osc::PROGRAM_STATUS)?)
 }
 
 pub(crate) fn display_title<'a>(title: &'a str, directory: &str) -> &'a str {

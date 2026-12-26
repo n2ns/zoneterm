@@ -36,15 +36,20 @@ pub fn saved(
     {
         return false;
     }
-    let verify = match client {
+    check(client).is_some_and(|check| check(home, id, cwd, hibernate).unwrap_or(false))
+}
+
+type Check = fn(&Path, &str, &str, bool) -> Checked;
+
+fn check(client: &str) -> Option<Check> {
+    Some(match client {
         "claude" => claude,
         "codex" => codex,
         "pi" => pi,
         "agy" => agy,
         "opencode" => opencode,
-        _ => return false,
-    };
-    verify(home, id, cwd, hibernate).unwrap_or(false)
+        _ => return None,
+    })
 }
 
 type Checked = Result<bool, Box<dyn std::error::Error>>;
@@ -397,6 +402,14 @@ mod tests {
 
     const STORES: &str = "N2N_TEST_STORE N2N_TEST_OTHER_STORE";
     const CWD: &str = "/demo/a-b";
+
+    #[test]
+    fn every_client_has_a_resume_check() {
+        for client in n2n_protocol::reports::CLIENTS {
+            assert!(check(client).is_some(), "{client}");
+        }
+        assert!(check("").is_none() && check("shell").is_none());
+    }
 
     struct Home {
         root: PathBuf,
