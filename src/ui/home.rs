@@ -1,6 +1,7 @@
 //! What the window shows without a terminal: the locations to open one in and recent folders.
 use super::*;
 use crate::workspace::hosts::HostContext;
+use zoneterm_engine::host::Host;
 
 const CARD_WIDTH: f32 = 208.;
 const CARD_GAP: f32 = 12.;
@@ -36,7 +37,7 @@ impl Workspace {
             .into_iter()
             .find(|(cards, recent)| *cards + gap + settings.ui_extent(*recent) <= width);
         let has_recent = self
-            .host()
+            .hosts()
             .locations()
             .any(|host| !host.recent.is_empty() || !host.pinned.is_empty());
         let beside = has_recent && cards.is_some();
@@ -48,7 +49,7 @@ impl Workspace {
             None => {
                 let three = (one * 3. + px(2. * CARD_GAP)).ceil();
                 let columns =
-                    if !has_recent && self.host().locations().count() >= 2 && width >= three {
+                    if !has_recent && self.hosts().locations().count() >= 2 && width >= three {
                         three
                     } else if width >= two {
                         two
@@ -69,7 +70,7 @@ impl Workspace {
             .flex_wrap()
             .gap(px(CARD_GAP))
             .children(
-                self.host()
+                self.hosts()
                     .locations()
                     .enumerate()
                     .map(|(i, host)| self.location_card(i, host, cx)),
@@ -252,7 +253,7 @@ impl Workspace {
             Some(true) => tr!("已连接", "Connected"),
             Some(false) if host.connecting => tr!("正在连接…", "Connecting…"),
             Some(false) => tr!("未连接", "Not connected"),
-            None if host.kind() == "WSL" => tr!("默认", "Default"),
+            None if matches!(host.id, Host::Wsl(_)) => tr!("默认", "Default"),
             None => "",
         };
         let detail = [host.kind(), state]
@@ -260,9 +261,9 @@ impl Workspace {
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join(" · ");
-        let name = host.name.clone();
-        let menu = root::join(&host.name, &host.directory);
-        let saved = (host.kind() == "SSH").then(|| host.name.clone());
+        let name = host.id.clone();
+        let menu = root::join(&host.id, &host.directory);
+        let saved = host.id.is_ssh().then(|| host.id.clone());
         let action = |id, primary| {
             row()
                 .id((id, index))

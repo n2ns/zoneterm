@@ -205,8 +205,8 @@ impl Workspace {
                             .unwrap_or_else(|| task_name(tab)),
                     )
                 } else {
-                    let host = self.host().name_of(&tab.directory);
-                    (task_name(tab), root::folder(host, &tab.cwd))
+                    let host = self.hosts().host_of(&tab.directory);
+                    (task_name(tab), root::folder(&host, &tab.cwd))
                 };
                 self.task_line(tab.agent, status, name, detail)
                     .when(status == Status::Waiting, |s| {

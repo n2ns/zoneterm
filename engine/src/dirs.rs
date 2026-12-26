@@ -1,6 +1,5 @@
-use crate::host::{self, Query, ssh};
+use crate::host::{self, Host, Query};
 use std::cmp::Ordering;
-use std::time::Duration;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -11,7 +10,7 @@ pub struct Entry {
 }
 
 #[cfg(test)]
-pub fn list(host: &str, path: &str) -> Result<Vec<String>, String> {
+pub fn list(host: &Host, path: &str) -> Result<Vec<String>, String> {
     Query::default().list(host, path).map(names)
 }
 
@@ -20,45 +19,24 @@ fn names(entries: Vec<Entry>) -> Vec<String> {
     entries.into_iter().map(|entry| entry.name).collect()
 }
 
-pub fn entries(host: &str, path: &str) -> Result<Vec<Entry>, String> {
+pub fn entries(host: &Host, path: &str) -> Result<Vec<Entry>, String> {
     Query::default().entries(host, path)
 }
 
 impl Query {
     /// The folders in `path`.
-    pub fn list(&self, host: &str, path: &str) -> Result<Vec<Entry>, String> {
+    pub fn list(&self, host: &Host, path: &str) -> Result<Vec<Entry>, String> {
         read_level(self, host, path, false)
     }
 
-    pub fn entries(&self, host: &str, path: &str) -> Result<Vec<Entry>, String> {
+    pub fn entries(&self, host: &Host, path: &str) -> Result<Vec<Entry>, String> {
         read_level(self, host, path, true)
     }
 }
 
-/// The records that `host::list_directory` describes, or `None` when the folder cannot be read.
-fn records(
-    query: &Query,
-    host: &str,
-    directory: &str,
-    include_files: bool,
-) -> std::io::Result<Option<Vec<u8>>> {
-    if ssh::alias(host).is_some() {
-        let files = if include_files { "1" } else { "" };
-        let args = ["list-directory", directory, files];
-        return host::run_helper(query, host, &args, Duration::from_secs(30));
-    }
-    #[cfg(windows)]
-    if host == host::windows::NAME {
-        return host::windows::list_directory(directory, include_files).map(Some);
-    }
-    let mut command = host::command(host, "/").ok_or(std::io::ErrorKind::InvalidInput)?;
-    let output = query.run(host::list_directory(&mut command, directory, include_files))?;
-    Ok(output.status.success().then_some(output.stdout))
-}
-
 fn read_level(
     query: &Query,
-    host: &str,
+    host: &Host,
     path: &str,
     include_files: bool,
 ) -> Result<Vec<Entry>, String> {
@@ -72,10 +50,10 @@ fn read_level(
     }
 
     let directory = format!("{}/", path.trim_end_matches('/'));
-    let wsl = cfg!(windows) && ssh::alias(host).is_none() && host != host::windows::NAME;
+    let wsl = matches!(host, Host::Wsl(_)) && cfg!(windows);
     // Keep the picker query directory-only.
-    let records =
-        records(query, host, &directory, include_files).map_err(|error| match error.kind() {
+    let records = host::directory_records(query, host, &directory, include_files).map_err(
+        |error| match error.kind() {
             std::io::ErrorKind::InvalidInput if wsl => {
                 tr!("WSL 发行版名称无效", "Invalid WSL distribution name").to_owned()
             }
@@ -96,7 +74,8 @@ fn read_level(
                 "无法读取目录 · {error}",
                 "Could not read the folder · {error}"
             ),
-        })?;
+        },
+    )?;
     let records = records.ok_or(tr!(
         "无法读取目录，请检查目录是否存在及访问权限",
         "Could not read this folder. Check the path and permissions."
@@ -248,9 +227,9 @@ mod tests {
             "-exec",
             "",
         ] {
-            assert!(list("Ubuntu_26", path).is_err());
+            assert!(list(&crate::host::test_host(), path).is_err());
         }
-        assert!(list("--shutdown", "/").is_err());
+        assert!(list(&Host::Wsl("--shutdown".into()), "/").is_err());
     }
 
     #[test]
@@ -263,9 +242,9 @@ mod tests {
         std::os::unix::fs::symlink(dir.join("sub dir"), dir.join("link")).unwrap();
         std::os::unix::fs::symlink(dir.join("missing"), dir.join("broken")).unwrap();
         let path = dir.to_str().unwrap();
-        let listed = entries(crate::host::TEST_HOST, path);
-        let folders = list(crate::host::TEST_HOST, path);
-        let file = list(crate::host::TEST_HOST, &format!("{path}/it's 图.txt"));
+        let listed = entries(&crate::host::test_host(), path);
+        let folders = list(&crate::host::test_host(), path);
+        let file = list(&crate::host::test_host(), &format!("{path}/it's 图.txt"));
         let entry = |name: &str, is_dir| Entry {
             name: name.into(),
             is_dir,
@@ -288,28 +267,28 @@ mod tests {
     #[cfg(windows)]
     #[ignore = "requires WSL Ubuntu_26"]
     fn lists_wsl_root() {
-        let dirs = list("Ubuntu_26", "/").unwrap();
+        let dirs = list(&crate::host::test_host(), "/").unwrap();
         assert!(dirs.iter().any(|name| name == "home"));
         assert!(dirs.iter().any(|name| name == "bin"));
         assert!(dirs.iter().all(|name| !name.contains('/')));
-        let root = entries("Ubuntu_26", "/").unwrap();
+        let root = entries(&crate::host::test_host(), "/").unwrap();
         assert!(root.iter().any(|e| e.name == "bin" && e.is_dir));
-        let etc = entries("Ubuntu_26", "/etc").unwrap();
+        let etc = entries(&crate::host::test_host(), "/etc").unwrap();
         assert!(etc.iter().any(|e| e.name == "passwd" && !e.is_dir));
         assert!(
-            !list("Ubuntu_26", "/etc")
+            !list(&crate::host::test_host(), "/etc")
                 .unwrap()
                 .iter()
                 .any(|name| name == "passwd")
         );
-        assert!(list("Ubuntu_26", "/etc/passwd").is_err());
+        assert!(list(&crate::host::test_host(), "/etc/passwd").is_err());
     }
 
     #[test]
     #[cfg(windows)]
     #[ignore = "requires the Ubuntu_26 WSL distribution with Git"]
     fn wsl_marks_what_git_ignores() {
-        let host = crate::host::TEST_HOST;
+        let host = &crate::host::test_host();
         let run = |script: &str| {
             let mut command = crate::host::command(host, "/").unwrap();
             let output = command.args(["/bin/sh", "-c", script]).output().unwrap();
@@ -341,7 +320,7 @@ mod tests {
     #[cfg(windows)]
     #[ignore = "requires the Ubuntu_26 WSL distribution"]
     fn an_unreadable_entry_does_not_hide_the_others() {
-        let host = crate::host::TEST_HOST;
+        let host = &crate::host::test_host();
         let list = |path: &str| {
             entries(host, path).map(|found| {
                 found

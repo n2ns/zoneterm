@@ -93,7 +93,7 @@ impl Workspace {
                 s.child(
                     self.directory_launch_button(
                         index,
-                        &root::join(&self.host().name, &node.path),
+                        &root::join(&self.host().id, &node.path),
                         TOOL_SIZE,
                         cx,
                     )
@@ -125,7 +125,7 @@ impl Workspace {
                     .font_weight(FontWeight::MEDIUM)
                     // The list of drives has no name of its own.
                     .child(if root.path == "/" {
-                        root::folder(&self.host().name, "/")
+                        root::folder(&self.host().id, "/")
                     } else {
                         sidebar::folder_name(&root.path).to_owned()
                     }),
@@ -138,11 +138,11 @@ impl Workspace {
             })
             // The list of drives is not a folder.
             .when(
-                root.path != "/" || self.host().name != zoneterm_engine::host::windows::NAME,
+                root.path != "/" || self.host().id != zoneterm_engine::host::Host::Windows,
                 |s| {
                     s.child(self.directory_launch_button(
                         0,
-                        &root::join(&self.host().name, &root.path),
+                        &root::join(&self.host().id, &root.path),
                         TOOL_SIZE,
                         cx,
                     ))

@@ -2,6 +2,7 @@ use crate::{Agent, Session, SessionId, Status, Tab, Workspace, session::Launch};
 use gpui::{AppContext, Context};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
+use zoneterm_engine::host::Host;
 use zoneterm_engine::{ai::recovery::check_session, host::Query};
 
 const DELAY: Duration = Duration::from_secs(30 * 60);
@@ -94,7 +95,7 @@ pub(crate) struct Candidate {
 }
 
 impl Candidate {
-    pub(crate) fn check(&self, host: &str, query: &Query) -> bool {
+    pub(crate) fn check(&self, host: &Host, query: &Query) -> bool {
         check_session(
             host,
             &self.cwd,
@@ -190,7 +191,7 @@ impl Workspace {
                         if let Some(candidate) = app.candidate(&app.tabs[index]) {
                             let (owner, query) = Query::cancellable();
                             app.tabs[index].idle.checking = Some(owner);
-                            let host = app.host.name_of(&app.tabs[index].directory);
+                            let host = app.hosts.host_of(&app.tabs[index].directory);
                             work.push((host.to_owned(), candidate, query));
                         }
                     }
@@ -235,9 +236,9 @@ impl Workspace {
         if !tab.idle.sleeping {
             return;
         }
-        let host = self.host.of(&tab.directory);
+        let host = self.hosts.of(&tab.directory);
         if !host.ready() {
-            let host = host.name.clone();
+            let host = host.id.clone();
             self.connect_host(&host, cx);
         } else if let Some((agent, thread)) = tab.pending_resume() {
             self.verify_resume(index, agent, thread, cx);
@@ -272,7 +273,7 @@ impl Workspace {
                 .restrict_approval(agent, self.settings.auto_allow(agent));
         }
         match Session::launch_in_tab(
-            self.host.name_of(&tab.directory),
+            &self.hosts.host_of(&tab.directory),
             &tab.cwd,
             size,
             launch.clone(),

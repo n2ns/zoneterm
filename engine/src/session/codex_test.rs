@@ -82,7 +82,7 @@ fn same_directory_codex_sessions_are_independent() {
     let directory = super::claude_test::trusted_directory();
     let launch = |agent| {
         Session::launch(
-            crate::host::TEST_HOST,
+            &crate::host::test_host(),
             &directory,
             size,
             agent,
@@ -127,7 +127,7 @@ fn same_directory_codex_sessions_are_independent() {
 #[test]
 #[ignore = "requires real interactive Codex in a trusted workspace and sends one short prompt"]
 fn codex_reports_status_and_the_session_restores_by_id() {
-    status_and_restore(crate::host::TEST_HOST);
+    status_and_restore(&crate::host::test_host());
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn codex_reports_status_and_restores_over_ssh() {
     status_and_restore(&linux.server.host());
 }
 
-fn status_and_restore(host: &str) {
+fn status_and_restore(host: &crate::host::Host) {
     let size = WindowSize {
         num_cols: 130,
         num_lines: 36,

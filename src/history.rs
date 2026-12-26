@@ -9,6 +9,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+use zoneterm_engine::host::Host;
 
 pub(crate) const FILE: &str = "ai-history.json";
 type FileData = BTreeMap<String, Vec<Conversation>>;
@@ -50,7 +51,7 @@ impl Conversation {
 
 #[derive(Default)]
 pub(crate) struct History {
-    host: String,
+    host: Host,
     entries: Vec<Conversation>,
     local: Arc<Mutex<LocalEdits>>,
     sender: WriterSlot,
@@ -74,9 +75,9 @@ impl LocalEdits {
 }
 
 impl History {
-    pub fn load(host: &str) -> Self {
+    pub fn load(host: &Host) -> Self {
         Self {
-            host: host.into(),
+            host: host.clone(),
             entries: Self::read_shared(host).unwrap_or_default(),
             local: Default::default(),
             sender: Default::default(),
@@ -84,15 +85,15 @@ impl History {
         }
     }
 
-    pub(crate) fn read_shared(host: &str) -> Option<Vec<Conversation>> {
+    pub(crate) fn read_shared(host: &Host) -> Option<Vec<Conversation>> {
         let mut file = settings::read_shared::<Snapshot>(FILE)?;
         Some(Self::for_host(&mut file, host))
     }
 
-    fn for_host(file: &mut Snapshot, host: &str) -> Vec<Conversation> {
+    fn for_host(file: &mut Snapshot, host: &Host) -> Vec<Conversation> {
         let mut seen = HashSet::new();
         // Decode IDs independently on read. Writes still require a fully decodable file.
-        file.remove(host)
+        file.remove(&*host.name())
             .unwrap_or_default()
             .into_iter()
             .filter_map(|row| {
@@ -236,9 +237,9 @@ fn retire_if_idle(rx: &Receiver<()>, slot: &WriterSlot) -> Option<()> {
 
 /// Merge `pending` into this distribution's saved list. A file that can't be read is
 /// left alone.
-fn save(host: &str, pending: &[Conversation]) -> std::io::Result<()> {
+fn save(host: &Host, pending: &[Conversation]) -> std::io::Result<()> {
     settings::update(FILE, |file: &mut FileData| {
-        let entries = file.entry(host.into()).or_default();
+        let entries = file.entry(host.name().into_owned()).or_default();
         for item in pending.iter().rev() {
             update(entries, item, true);
         }
@@ -361,7 +362,7 @@ mod tests {
         row["auto_approve"] = true.into();
         let mut file: Snapshot =
             serde_json::from_value(serde_json::json!({ "One": [row] })).unwrap();
-        history.entries = History::for_host(&mut file, "One");
+        history.entries = History::for_host(&mut file, &Host::Wsl("One".into()));
         assert!(approves(&history));
         // A setting that is off stays off.
         let mut off = LaunchPolicy::default();
@@ -430,9 +431,15 @@ mod tests {
         // A snapshot must not become a lossy replacement for the original file.
         assert!(serde_json::from_value::<FileData>(raw.clone()).is_err());
         let mut file: Snapshot = serde_json::from_value(raw).unwrap();
-        assert_eq!(History::for_host(&mut file, "One"), [current, other_agent]);
-        assert_eq!(History::for_host(&mut file, "Two"), [conversation()]);
-        assert!(History::for_host(&mut file, "Three").is_empty());
+        assert_eq!(
+            History::for_host(&mut file, &Host::Wsl("One".into())),
+            [current, other_agent]
+        );
+        assert_eq!(
+            History::for_host(&mut file, &Host::Wsl("Two".into())),
+            [conversation()]
+        );
+        assert!(History::for_host(&mut file, &Host::Wsl("Three".into())).is_empty());
     }
 
     #[test]

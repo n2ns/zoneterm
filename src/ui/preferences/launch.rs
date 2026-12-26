@@ -31,7 +31,7 @@ impl Workspace {
 
     fn launch_choices(&self, root: Option<&str>, cx: &Context<Self>) -> Div {
         let ink = self.ink();
-        let host = &self.host().name;
+        let host = &self.host().id;
         let (id, title, selected) = match root {
             None => (
                 "launch-global",

@@ -72,7 +72,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let [_, cards, _] = start_page(t, cx);
     let card = cards.origin + point(px(if cfg!(windows) { 304. } else { 54. }), px(95.));
     handle
-        .update(cx, |app, _, _| app.host.agents.clear())
+        .update(cx, |app, _, _| app.hosts.current_mut().agents.clear())
         .unwrap();
     t.gesture(card, card, cx);
     handle
@@ -90,7 +90,10 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     live::until(handle, cx, "the folders", |app| {
         assert!(app.tabs.is_empty() && app.overlays.launcher.is_none());
         let picker = app.overlays.picker.as_ref().unwrap();
-        assert_eq!((&picker.host, picker.path.as_str()), (&app.host.name, TMP));
+        assert_eq!(
+            (&picker.host, picker.path.as_str()),
+            (&app.hosts.current().id, TMP)
+        );
         app.picker_ready()
     })
     .await;
@@ -100,7 +103,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             let (window, picker) = (win.viewport_size(), app.dialog_size(win));
             let x = (window.width - picker.width) / 2. + px(40.);
             let y = (window.height - picker.height) / 2. + px(209.);
-            (point(x, y), app.host.recent[1].clone())
+            (point(x, y), app.hosts.current().recent[1].clone())
         })
         .unwrap();
     let path = |cx: &mut gpui::AsyncApp| {
@@ -142,7 +145,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // results arrive while the menu is open.
     handle
         .update(cx, |app, _, cx| {
-            app.host.agents = vec![Agent::Claude, Agent::Pi];
+            app.hosts.current_mut().agents = vec![Agent::Claude, Agent::Pi];
             cx.notify();
         })
         .unwrap();
@@ -343,7 +346,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Unpinning the second entry after pinning it to the
     // top should restore the original recency order.
     let second = handle
-        .update(cx, |app, _, _| app.host.recent[1].clone())
+        .update(cx, |app, _, _| app.hosts.current().recent[1].clone())
         .unwrap();
     let pin_x = f32::from(recent.right()) - 17.;
     // The second click of a double click is not for the row that moved under the mouse.
@@ -351,15 +354,18 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         click(t, point(px(x), px(rows + 34.)), 2, cx);
         handle
             .update(cx, |app, _, _| {
-                assert!(app.host.pinned.is_empty() && app.tabs.is_empty());
-                assert_eq!(app.host.recent[1], second);
+                assert!(app.hosts.current().pinned.is_empty() && app.tabs.is_empty());
+                assert_eq!(app.hosts.current().recent[1], second);
             })
             .unwrap();
     }
     t.click(pin_x, rows + 34., cx);
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.host.pinned.as_slice(), std::slice::from_ref(&second));
+            assert_eq!(
+                app.hosts.current().pinned.as_slice(),
+                std::slice::from_ref(&second)
+            );
             assert!(app.tabs.is_empty());
         })
         .unwrap();
@@ -367,22 +373,23 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.click(pin_x, rows, cx);
     handle
         .update(cx, |app, _, _| {
-            assert!(app.host.pinned.is_empty() && app.tabs.is_empty());
-            assert_eq!(app.host.recent[1], second);
+            assert!(app.hosts.current().pinned.is_empty() && app.tabs.is_empty());
+            assert_eq!(app.hosts.current().recent[1], second);
         })
         .unwrap();
     // The cross of a row drops a folder, even a pinned one.
-    let names = ["ssh:n2n-one.invalid", "ssh:n2n-two.invalid"];
+    let names = ["n2n-one.invalid", "n2n-two.invalid"]
+        .map(|alias| zoneterm_engine::host::Host::Ssh(alias.into()));
     handle
         .update(cx, |app, _, cx| {
-            let own = app.host.own().name.clone();
-            for name in names {
-                app.host.ensure(name);
-                app.host.named_mut(name).unwrap().pinned = vec!["/pinned".into()];
-                app.host.named_mut(name).unwrap().recent = vec!["/work".into(), "/pinned".into()];
+            let own = app.hosts.own().id.clone();
+            for name in &names {
+                app.hosts.ensure(name);
+                app.hosts.get_mut(name).unwrap().pinned = vec!["/pinned".into()];
+                app.hosts.get_mut(name).unwrap().recent = vec!["/work".into(), "/pinned".into()];
             }
-            app.projects.ensure(&crate::root::join(names[0], "/work"));
-            assert_eq!(app.host.own().name, own);
+            app.projects.ensure(&crate::root::join(&names[0], "/work"));
+            assert_eq!(app.hosts.own().id, own);
             cx.notify();
         })
         .unwrap();
@@ -403,7 +410,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     click(t, row, 1, cx);
     handle
         .update(cx, |app, _, _| {
-            let host = app.host.named(names[0]).unwrap();
+            let host = app.hosts.get(&names[0]).unwrap();
             assert!(host.pinned.is_empty());
             assert_eq!(host.recent, ["/work"]);
             assert!(app.tabs.is_empty());
@@ -414,11 +421,11 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let left_hosts = |cx: &mut gpui::AsyncApp| {
         handle
             .update(cx, |app, _, _| {
-                let left = |name: &&str| app.host.named(name).is_some();
+                let left = |name: &&zoneterm_engine::host::Host| app.hosts.get(name).is_some();
                 let roots = app
                     .project_roots()
                     .filter(|r| crate::root::host(r).is_some());
-                (names.iter().copied().filter(left).count(), roots.count())
+                (names.iter().filter(left).count(), roots.count())
             })
             .unwrap()
     };
@@ -437,13 +444,13 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Another window can have pinned the folder, so both files are edited.
     handle
         .update(cx, |app, _, cx| {
-            app.host.ensure(names[0]);
-            app.host.named_mut(names[0]).unwrap().recent = vec!["/work".into()];
-            app.forget_dir(names[0], "/work", cx);
-            assert_eq!(app.host.named(names[0]).unwrap().directory_pending, 2);
+            app.hosts.ensure(&names[0]);
+            app.hosts.get_mut(&names[0]).unwrap().recent = vec!["/work".into()];
+            app.forget_dir(&names[0], "/work", cx);
+            assert_eq!(app.hosts.get(&names[0]).unwrap().directory_pending, 2);
             // The host can return before its folders are saved.
-            app.forget_host(names[0], cx);
-            app.host.ensure(names[0]);
+            app.forget_host(&names[0], cx);
+            app.hosts.ensure(&names[0]);
         })
         .unwrap();
     for _ in 0..10 {
@@ -453,8 +460,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     }
     handle
         .update(cx, |app, _, cx| {
-            assert_eq!(app.host.named(names[0]).unwrap().directory_pending, 0);
-            app.forget_host(names[0], cx);
+            assert_eq!(app.hosts.get(&names[0]).unwrap().directory_pending, 0);
+            app.forget_host(&names[0], cx);
         })
         .unwrap();
     handle
@@ -474,13 +481,13 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, cx| {
             let root = app.project_root().unwrap().to_owned();
-            let other = crate::root::join(names[0], "/work");
-            app.host.ensure(names[0]);
+            let other = crate::root::join(&names[0], "/work");
+            app.hosts.ensure(&names[0]);
             app.projects.ensure(&other);
             app.switch_project(&other, cx);
-            assert_eq!(app.host.name, names[0]);
-            assert_eq!(app.host.own().directory, second);
-            app.forget_host(names[0], cx);
+            assert_eq!(app.hosts.current().id, names[0]);
+            assert_eq!(app.hosts.own().directory, second);
+            app.forget_host(&names[0], cx);
             app.switch_project(&root, cx);
         })
         .unwrap();
@@ -490,18 +497,18 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
 #[cfg(windows)]
 pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     use crate::settings::LaunchDefault;
-    use zoneterm_engine::host::windows::{NAME, from_native};
+    use zoneterm_engine::host::{Host, windows::from_native};
     let handle = t.handle;
     let temporary = tempfile::tempdir().unwrap();
     let native = std::fs::canonicalize(temporary.path()).unwrap();
     std::fs::create_dir(native.join("next")).unwrap();
     std::fs::write(native.join("note.txt"), "hello from Windows").unwrap();
     let folder = from_native(native.to_str().unwrap()).unwrap();
-    let root = crate::root::join(NAME, &folder);
+    let root = crate::root::join(&Host::Windows, &folder);
     let wsl = handle
         .update(cx, |app, _, cx| {
             app.choose_launch_default(None, Some(LaunchDefault::Agent(Agent::Codex)), cx);
-            app.host.named_mut(NAME).unwrap().directory = folder.clone();
+            app.hosts.get_mut(&Host::Windows).unwrap().directory = folder.clone();
             app.project_roots().map(str::to_owned).collect::<Vec<_>>()
         })
         .unwrap();
@@ -546,7 +553,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     let choosing = |app: &Workspace| {
         assert!(app.overlays.launcher.is_none());
         let picker = app.overlays.picker.as_ref().unwrap();
-        assert_eq!((picker.host.as_str(), &picker.path), (NAME, &folder));
+        assert_eq!((&picker.host, &picker.path), (&Host::Windows, &folder));
         app.picker_ready()
     };
     live::until(handle, cx, "the folders of Windows", choosing).await;
@@ -590,7 +597,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     let next = format!("{folder}/next");
     live::until(handle, cx, "the folder of PowerShell", |app| {
-        app.current().unwrap().cwd == next && app.host.directory == next
+        app.current().unwrap().cwd == next && app.hosts.current().directory == next
     })
     .await;
     // Always asking offers the Command Prompt.
@@ -665,7 +672,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     let shells = |app: &Workspace| -> Vec<bool> {
-        let tabs = app.project_tabs(&crate::root::join(NAME, &folder));
+        let tabs = app.project_tabs(&crate::root::join(&Host::Windows, &folder));
         tabs.iter().map(|tab| tab.cmd).collect()
     };
     handle
@@ -690,13 +697,19 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
             let typed = folder.to_lowercase();
             assert_ne!(typed, folder);
             let count = app.project_roots().count();
-            app.open_recent(crate::root::join(NAME, &typed), win, cx);
+            app.open_recent(crate::root::join(&Host::Windows, &typed), win, cx);
             assert!(app.overlays.launcher.is_none());
-            app.launch_in_project(crate::root::join(NAME, &typed), typed, None, None, cx);
+            app.launch_in_project(
+                crate::root::join(&Host::Windows, &typed),
+                typed,
+                None,
+                None,
+                cx,
+            );
             assert_eq!(app.project_roots().count(), count);
             assert_eq!(app.project_tabs(&root).len(), 3);
             // A pinned folder is not listed again as a recent one.
-            let host = app.host.named_mut(NAME).unwrap();
+            let host = app.hosts.get_mut(&Host::Windows).unwrap();
             let pinned = std::mem::replace(&mut host.pinned, vec![folder.to_uppercase()]);
             assert!(!host.unpinned().any(|dir| dir.eq_ignore_ascii_case(&folder)));
             host.pinned = pinned;

@@ -35,7 +35,7 @@ impl Workspace {
         let shortcut = self.settings.shortcuts.resolve(key);
         let composing = !self.text.marked.is_empty();
         if let Some(priority) =
-            routing::priority(&self.overlays, shortcut, self.host.own().loaded, composing)
+            routing::priority(&self.overlays, shortcut, self.hosts.own().loaded, composing)
         {
             match priority {
                 Priority::Fullscreen if !event.is_held => self.toggle_fullscreen(window, cx),

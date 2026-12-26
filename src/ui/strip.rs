@@ -1,5 +1,6 @@
 use super::*;
 use gpui::{ElementId, Entity, StyleRefinement, WeakEntity};
+use zoneterm_engine::host::Host;
 
 #[derive(PartialEq)]
 pub(super) enum Strip {
@@ -33,7 +34,7 @@ pub(super) enum Strip {
         count: usize,
         menu: Option<Menu>,
         unread: bool,
-        host: String,
+        host: Host,
         path: Option<gpui::SharedString>,
     },
 }

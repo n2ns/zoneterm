@@ -30,7 +30,7 @@ impl Workspace {
 
     fn mute_button(&self, id: usize, root: &str, cx: &Context<Self>) -> Stateful<Div> {
         let key = (
-            self.host().name_of(root).to_owned(),
+            self.hosts().host_of(root).name().into_owned(),
             crate::root::path(root).to_owned(),
         );
         let muted = self.settings().muted_dirs.contains(&key);

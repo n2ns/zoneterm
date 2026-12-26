@@ -238,6 +238,7 @@ fn apply_edits(current: &mut Value, previous: &Value, next: &Value) {
 mod tests {
     use super::*;
     use crate::{Agent, shortcuts::Action};
+    use zoneterm_engine::host::Host;
 
     fn with_settings(test: impl FnOnce(&Path)) {
         let dir = tempfile::tempdir().unwrap();
@@ -339,27 +340,46 @@ mod tests {
             let start = Settings::default();
             let mut a = start.clone();
             let mut b = start.clone();
-            a.directory_themes
-                .set("Ubuntu", "/one", Some(Some(Theme::DarkPlus)));
+            a.directory_themes.set(
+                &Host::from_name("Ubuntu"),
+                "/one",
+                Some(Some(Theme::DarkPlus)),
+            );
             let codex = LaunchDefault::Agent(Agent::Codex);
-            a.set_launch_default("Ubuntu", Some("/one"), Some(codex));
+            a.set_launch_default(&Host::from_name("Ubuntu"), Some("/one"), Some(codex));
             a.save_to(path, &start).unwrap();
-            b.directory_themes.set("Ubuntu", "/two", Some(None));
-            b.set_launch_default("Ubuntu", None, Some(LaunchDefault::Shell));
-            b.set_launch_default("Ubuntu", Some("/two"), Some(LaunchDefault::Ask));
+            b.directory_themes
+                .set(&Host::from_name("Ubuntu"), "/two", Some(None));
+            b.set_launch_default(&Host::from_name("Ubuntu"), None, Some(LaunchDefault::Shell));
+            b.set_launch_default(
+                &Host::from_name("Ubuntu"),
+                Some("/two"),
+                Some(LaunchDefault::Ask),
+            );
             b.save_to(path, &start).unwrap();
             let both = Settings::load_from(path);
-            assert_eq!(both.launch_default("Ubuntu", Some("/one")), codex);
             assert_eq!(
-                both.launch_default("Ubuntu", Some("/two")),
+                both.launch_default(&Host::from_name("Ubuntu"), Some("/one")),
+                codex
+            );
+            assert_eq!(
+                both.launch_default(&Host::from_name("Ubuntu"), Some("/two")),
                 LaunchDefault::Ask
             );
-            assert_eq!(both.launch_default("Ubuntu", None), LaunchDefault::Shell);
             assert_eq!(
-                both.directory_themes.resolve(both.theme, "Ubuntu", "/one"),
+                both.launch_default(&Host::from_name("Ubuntu"), None),
+                LaunchDefault::Shell
+            );
+            assert_eq!(
+                both.directory_themes
+                    .resolve(both.theme, &Host::from_name("Ubuntu"), "/one"),
                 Theme::DarkPlus
             );
-            assert_eq!(both.directory_themes.get("Ubuntu", "/two"), Some(None));
+            assert_eq!(
+                both.directory_themes
+                    .get(&Host::from_name("Ubuntu"), "/two"),
+                Some(None)
+            );
 
             // Window A removes the only entry it knows about. Window B's override survives.
             start.save_to(path, &a).unwrap();
@@ -369,17 +389,29 @@ mod tests {
 
             // A stale window adding a third theme cannot resurrect the two deleted entries.
             let mut later = both.clone();
-            later
-                .directory_themes
-                .set("Ubuntu", "/three", Some(Some(Theme::KimbieDark)));
+            later.directory_themes.set(
+                &Host::from_name("Ubuntu"),
+                "/three",
+                Some(Some(Theme::KimbieDark)),
+            );
             later.save_to(path, &both).unwrap();
             let saved = Settings::load_from(path);
-            assert_eq!(saved.directory_themes.get("Ubuntu", "/one"), None);
-            assert_eq!(saved.directory_themes.get("Ubuntu", "/two"), None);
             assert_eq!(
                 saved
                     .directory_themes
-                    .resolve(saved.theme, "Ubuntu", "/three"),
+                    .get(&Host::from_name("Ubuntu"), "/one"),
+                None
+            );
+            assert_eq!(
+                saved
+                    .directory_themes
+                    .get(&Host::from_name("Ubuntu"), "/two"),
+                None
+            );
+            assert_eq!(
+                saved
+                    .directory_themes
+                    .resolve(saved.theme, &Host::from_name("Ubuntu"), "/three"),
                 Theme::KimbieDark
             );
         });

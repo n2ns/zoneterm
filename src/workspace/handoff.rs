@@ -86,11 +86,12 @@ impl Workspace {
             return;
         };
         let Some(&agent) = self
-            .host
+            .hosts
+            .current()
             .agents
             .iter()
             .find(|&&a| Some(a) != tab.agent)
-            .or_else(|| self.host.agents.first())
+            .or_else(|| self.hosts.current().agents.first())
         else {
             self.error = Some(tr!("未检测到可启动的 AI 客户端", "No AI clients available.").into());
             return;
@@ -122,7 +123,9 @@ impl Workspace {
             return;
         }
         if matches!(step, HandoffStep::Create) && draft.target.is_none() {
-            if self.tabs.active != Some(draft.source) || !self.host.agents.contains(&draft.agent) {
+            if self.tabs.active != Some(draft.source)
+                || !self.hosts.current().agents.contains(&draft.agent)
+            {
                 return;
             }
             let mut draft = self.overlays.handoff.take().unwrap();

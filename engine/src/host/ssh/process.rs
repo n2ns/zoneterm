@@ -1,5 +1,5 @@
 //! Commands without a terminal on an SSH server. n2n-server runs through them.
-use super::{READY, RUNTIME, Startup, checked_alias, sh, start};
+use super::{READY, RUNTIME, Startup, check_alias, sh, start};
 use crate::host::{Query, server::wait};
 use bytes::{Buf, Bytes};
 use russh::{ChannelMsg, ChannelWriteHalf, client};
@@ -18,15 +18,16 @@ pub(in crate::host) struct Process {
 }
 
 impl Process {
-    /// Run `script` with `/bin/sh` over the open connection to `host`. This never logs in, so
+    /// Run `script` with `/bin/sh` over the open connection to `alias`. This never logs in, so
     /// work in the background cannot ask the user anything after a connection is lost.
     pub fn spawn(
         query: &Query,
         deadline: Instant,
-        host: &str,
+        alias: &str,
         script: &str,
     ) -> io::Result<(Self, Stdin, Stdout)> {
-        let alias = checked_alias(host).map_err(io::Error::other)?.to_owned();
+        check_alias(alias).map_err(io::Error::other)?;
+        let alias = alias.to_owned();
         let script = format!("printf '\\033]7506;ready\\007'\n{script}");
         let (sender, started) = std::sync::mpsc::channel();
         RUNTIME.spawn(async move {

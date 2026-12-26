@@ -1,5 +1,6 @@
 use crate::{Agent, Status, Tab};
 use std::collections::{BTreeSet, VecDeque};
+use zoneterm_engine::host::Host;
 
 const LIMIT: usize = 100;
 
@@ -25,7 +26,7 @@ impl Inbox {
         &mut self,
         tab: &Tab,
         background: bool,
-        host: &str,
+        host: &Host,
         muted: &BTreeSet<(String, String)>,
     ) -> bool {
         let Some(agent) = tab.agent else {
@@ -77,8 +78,8 @@ impl Inbox {
     }
 }
 
-fn is_muted(muted: &BTreeSet<(String, String)>, host: &str, dir: &str) -> bool {
-    !muted.is_empty() && muted.contains(&(host.to_owned(), dir.to_owned()))
+fn is_muted(muted: &BTreeSet<(String, String)>, host: &Host, dir: &str) -> bool {
+    !muted.is_empty() && muted.contains(&(host.name().into_owned(), dir.to_owned()))
 }
 
 #[cfg(test)]
@@ -114,9 +115,9 @@ mod tests {
     #[test]
     fn mute_is_scoped_to_one_distro_and_directory() {
         let muted = BTreeSet::from([("Ubuntu".into(), "/tmp".into())]);
-        assert!(is_muted(&muted, "Ubuntu", "/tmp"));
-        assert!(!is_muted(&muted, "Debian", "/tmp"));
-        assert!(!is_muted(&muted, "Ubuntu", "/tmp/other"));
+        assert!(is_muted(&muted, &Host::Wsl("Ubuntu".into()), "/tmp"));
+        assert!(!is_muted(&muted, &Host::Wsl("Debian".into()), "/tmp"));
+        assert!(!is_muted(&muted, &Host::Wsl("Ubuntu".into()), "/tmp/other"));
     }
 
     #[test]

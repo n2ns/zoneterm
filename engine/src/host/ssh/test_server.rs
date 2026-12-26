@@ -139,8 +139,12 @@ impl Server {
         server
     }
 
-    pub fn host(&self) -> String {
-        super::host_name(&self.alias)
+    pub fn alias(&self) -> String {
+        self.alias.clone()
+    }
+
+    pub fn host(&self) -> crate::host::Host {
+        crate::host::Host::Ssh(self.alias.clone())
     }
 
     pub fn known_hosts(&self) -> PathBuf {
@@ -203,7 +207,7 @@ fn run_in_wsl(
 ) -> std::sync::mpsc::Sender<Vec<u8>> {
     use std::io::{Read, Write};
     use std::process::Stdio;
-    let mut process = crate::host::command(crate::host::TEST_HOST, "~").unwrap();
+    let mut process = crate::host::command(&crate::host::test_host(), "~").unwrap();
     // Bash reads .bashrc for a command of an SSH server.
     process.args(["/usr/bin/env", "-u", "SHLVL"]);
     if !home.is_empty() {

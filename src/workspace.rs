@@ -43,6 +43,7 @@ pub(crate) mod window_test;
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::term::TermMode;
 use gpui::{AppContext, Context, KeyDownEvent, Modifiers, Size, Window, px, size};
+use zoneterm_engine::host::Host;
 
 use crate::{Agent, Pixels, Session, Tab, screen::Metrics, settings, shortcuts::Action};
 
@@ -53,7 +54,7 @@ pub(crate) struct Workspace {
     tabs: crate::tabs::Tabs,
     projects: projects::Projects,
     /// The window's own host and the SSH hosts it has used.
-    host: Hosts,
+    hosts: Hosts,
     settings: preferences::SettingsState,
     pub(crate) storage: std::rc::Rc<settings::Storage>,
     appearance: gpui::WindowAppearance,
@@ -84,8 +85,13 @@ impl Workspace {
         self.projects.panes()
     }
     /// The hosts, which stand for the one of the current workspace.
-    pub fn host(&self) -> &Hosts {
-        &self.host
+    pub fn hosts(&self) -> &Hosts {
+        &self.hosts
+    }
+
+    /// The host of the current workspace.
+    pub fn host(&self) -> &HostContext {
+        self.hosts.current()
     }
     pub fn settings(&self) -> &crate::settings::Settings {
         &self.settings
@@ -149,7 +155,7 @@ pub(super) fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
 
 impl Workspace {
     pub(super) fn new(
-        host: Option<String>,
+        host: Option<Host>,
         directory: Option<String>,
         storage: std::rc::Rc<settings::Storage>,
         window: &mut Window,
@@ -169,7 +175,7 @@ impl Workspace {
             alerts: crate::notifications::Alerts::attach(window, cx),
             terminal_focus: selection::TerminalFocus::new(window.is_window_active()),
             frame: Default::default(),
-            host: Default::default(),
+            hosts: Default::default(),
             sidebar: crate::ui::SidebarState {
                 hidden: settings.sidebar_hidden,
                 ..Default::default()

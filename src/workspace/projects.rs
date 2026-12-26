@@ -7,6 +7,7 @@ use crate::{
     tabs::Tabs,
     workspace::Hosts,
 };
+use zoneterm_engine::host::Host;
 
 #[derive(Default)]
 pub(super) struct Projects {
@@ -28,9 +29,9 @@ pub(super) struct Project {
 impl Projects {
     pub(super) fn index(&self, root: &str) -> Option<usize> {
         let (host, path) = (root::host(root), root::path(root));
+        let on = host.clone().unwrap_or_default();
         self.items.iter().position(|p| {
-            root::host(&p.root) == host
-                && root::same_folder(host.unwrap_or_default(), root::path(&p.root), path)
+            root::host(&p.root) == host && root::same_folder(&on, root::path(&p.root), path)
         })
     }
 
@@ -134,7 +135,7 @@ impl Projects {
     ) -> impl Iterator<Item = (&'a str, &'a Panes, Option<usize>, &'a str)> {
         self.items.iter().enumerate().map(move |(i, project)| {
             let (panes, active, cwd) = if self.current == Some(i) {
-                (&self.panes, tabs.active, &hosts.directory)
+                (&self.panes, tabs.active, &hosts.current().directory)
             } else {
                 (&project.panes, project.active, &project.cwd)
             };
@@ -155,10 +156,15 @@ impl Projects {
         panes.sort_pins(&tabs.pinned);
     }
 
-    pub(super) fn set_start_directory(&mut self, hosts: &mut Hosts, host: &str, directory: String) {
-        if let Some(index) = self.current.filter(|_| hosts.name == host) {
+    pub(super) fn set_start_directory(
+        &mut self,
+        hosts: &mut Hosts,
+        host: &Host,
+        directory: String,
+    ) {
+        if let Some(index) = self.current.filter(|_| hosts.current().id == *host) {
             self.items[index].cwd = directory;
-        } else if let Some(host) = hosts.named_mut(host) {
+        } else if let Some(host) = hosts.get_mut(host) {
             host.directory = directory;
         }
     }
@@ -167,7 +173,7 @@ impl Projects {
         let project = &mut self.items[index];
         std::mem::swap(&mut project.panes, &mut self.panes);
         std::mem::swap(&mut project.active, &mut tabs.active);
-        std::mem::swap(&mut project.cwd, &mut hosts.directory);
+        std::mem::swap(&mut project.cwd, &mut hosts.current_mut().directory);
     }
 
     /// Switch layout, selection and host together, before any UI callback can observe them.
@@ -195,7 +201,7 @@ impl Projects {
                 .map(|t| (t.id, t.number));
             pane_insert_index(members, peers, tab.number)
         });
-        hosts.directory.clone_from(&tab.cwd);
+        hosts.current_mut().directory.clone_from(&tab.cwd);
         tabs.active = Some(tab.id);
     }
 
@@ -250,7 +256,7 @@ impl Projects {
         let after = match self.current {
             Some(current) if current == index => {
                 self.current = None;
-                hosts.directory = closed.cwd;
+                hosts.current_mut().directory = closed.cwd;
                 self.panes = Panes::default();
                 tabs.active = None;
                 if let Some(last) = self.items.len().checked_sub(1) {
@@ -302,7 +308,7 @@ impl Projects {
         if active {
             tabs.active = None;
             if next.is_none() {
-                hosts.directory = tab.cwd;
+                hosts.current_mut().directory = tab.cwd;
             }
         }
         Some(ClosedTab {

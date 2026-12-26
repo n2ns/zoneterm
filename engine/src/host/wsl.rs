@@ -1,11 +1,8 @@
-use super::{Shell, query, windows};
+use super::{Host, Shell, query};
 use std::io;
 use std::process::Command;
 
-/// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
-/// a folder or a link to one, and `f` and the name for anything else when `include_files`. An
-/// empty record follows, then `./` and the name for each entry that Git ignores, and `.` if it
-/// ignores the folder itself.
+/// Append a command that writes the records that `directory_records` describes.
 pub(crate) fn list_directory<'a>(
     command: &'a mut Command,
     directory: &str,
@@ -63,14 +60,13 @@ pub fn command(distro: &str, directory: &str) -> Option<std::process::Command> {
 
 /// The distribution `wsl.exe` uses when none is named, or Windows itself when none is
 /// installed. `None` when WSL does not answer.
-pub fn default_host() -> Option<String> {
+pub fn default_host() -> Option<Host> {
     if !installed() {
-        return Some(windows::NAME.into());
+        return Some(Host::Windows);
     }
     let mut cmd = hidden("wsl.exe");
-    parse_default(&query(
-        cmd.env("WSL_UTF8", "1").args(["--list", "--verbose"]),
-    )?)
+    let list = query(cmd.env("WSL_UTF8", "1").args(["--list", "--verbose"]))?;
+    parse_default(&list).map(Host::Wsl)
 }
 
 /// Whether WSL has a distribution. Without WSL, `wsl.exe` offers to install it and waits.
@@ -170,7 +166,8 @@ mod tests {
     #[test]
     #[ignore = "requires WSL"]
     fn reads_default_distribution_from_wsl() {
-        let name = super::default_host().expect("WSL lists a default distribution");
+        let host = super::default_host().expect("WSL lists a default distribution");
+        let name = host.name();
         assert!(!name.is_empty() && !name.contains(char::is_whitespace));
     }
 

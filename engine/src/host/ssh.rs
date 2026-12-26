@@ -21,7 +21,7 @@ pub use config::hosts;
 pub(super) use process::Process;
 pub use question::{Kind, Question, questions};
 
-const PREFIX: &str = "ssh:";
+pub(super) const PREFIX: &str = "ssh:";
 /// How long an established connection may take to answer a request.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a short command may run.
@@ -53,16 +53,6 @@ struct Remote {
 /// The lock of a server is held while logging in, so its questions come one at a time.
 static REMOTES: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<Remote>>>>> =
     LazyLock::new(Mutex::default);
-
-/// The host name for an entry of the user's SSH configuration.
-pub fn host_name(alias: &str) -> String {
-    format!("{PREFIX}{alias}")
-}
-
-/// The configuration entry that `host` names, or `None` when it is not an SSH host.
-pub fn alias(host: &str) -> Option<&str> {
-    host.strip_prefix(PREFIX)
-}
 
 /// Whether `alias` can be passed to `ssh` as a destination.
 fn valid_alias(alias: &str) -> bool {
@@ -142,9 +132,9 @@ async fn reply<T>(request: impl Future<Output = T>) -> Result<T, String> {
         .map_err(|_| tr!("SSH 服务器没有响应", "The SSH server does not respond.").to_owned())
 }
 
-/// Log in to `host` unless a connection to it is still open.
-pub fn connect(host: &str) -> Result<(), String> {
-    let alias = checked_alias(host)?;
+/// Log in to `alias` unless a connection to it is still open.
+pub fn connect(alias: &str) -> Result<(), String> {
+    check_alias(alias)?;
     RUNTIME.block_on(async {
         let remote = remote(alias);
         let mut remote = remote.lock().await;
@@ -156,11 +146,11 @@ pub fn connect(host: &str) -> Result<(), String> {
     })
 }
 
-/// Whether a connection to `host` is open, without waiting for a login or the server.
-pub fn connected(host: &str) -> bool {
-    let Ok(alias) = checked_alias(host) else {
+/// Whether a connection to `alias` is open, without waiting for a login or the server.
+pub fn connected(alias: &str) -> bool {
+    if !valid_alias(alias) {
         return false;
-    };
+    }
     match remote(alias).try_lock() {
         Ok(remote) => {
             let mut connections = remote.connections.iter();
@@ -171,9 +161,9 @@ pub fn connected(host: &str) -> bool {
     }
 }
 
-fn checked_alias(host: &str) -> Result<&str, String> {
-    alias(host)
-        .filter(|alias| valid_alias(alias))
+fn check_alias(alias: &str) -> Result<(), String> {
+    valid_alias(alias)
+        .then_some(())
         .ok_or_else(|| tr!("SSH 主机名称无效", "Invalid SSH host name").to_owned())
 }
 
@@ -359,8 +349,8 @@ fn lines(script: &str) -> Vec<u8> {
 
 /// The absolute path to start in: `remembered` if that directory still exists, else the
 /// user's home.
-pub(super) fn start_directory(host: &str, remembered: Option<&str>) -> Option<String> {
-    let alias = checked_alias(host).ok()?;
+pub(super) fn start_directory(alias: &str, remembered: Option<&str>) -> Option<String> {
+    check_alias(alias).ok()?;
     let script = format!("{}; pwd", remembered.map_or("cd".into(), enter));
     let output = RUNTIME.block_on(async {
         let mut channel = start(alias, None, sh(&script), true).await.ok()?;
@@ -442,13 +432,13 @@ fn terminal(directory: &str, script: &str, agent: Option<crate::Agent>) -> (Stri
 
 /// Run `script` in a terminal that starts in `directory`.
 pub(crate) fn open(
-    host: &str,
+    alias: &str,
     directory: &str,
     script: &str,
     size: WindowSize,
     agent: Option<crate::Agent>,
 ) -> Result<(Input, Reader), String> {
-    let alias = checked_alias(host)?;
+    check_alias(alias)?;
     let (command, script) = terminal(directory, script, agent);
     let channel = RUNTIME.block_on(start(alias, Some(size), command, true))?;
     let (data, input) = mpsc::unbounded_channel();

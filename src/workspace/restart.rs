@@ -214,7 +214,7 @@ impl Workspace {
         self.activate(id, cx);
         self.close_find(cx);
         self.focus.focus(window, cx);
-        if !self.host.agents.contains(&agent) {
+        if !self.hosts.current().agents.contains(&agent) {
             self.error = Some(self.missing_client(agent));
             return;
         }
@@ -227,7 +227,7 @@ impl Workspace {
         let offer = self.tabs.get_mut(id).unwrap().restart.as_mut().unwrap();
         offer.visible = true;
         offer.checking = Some(token);
-        let host = self.host.name.clone();
+        let host = self.hosts.current().id.clone();
         let check = cx.background_spawn(async move {
             let valid = check_session(&host, &cwd, agent, &thread, &query, None).unwrap_or(false);
             (cwd, thread, valid)
@@ -292,7 +292,7 @@ impl Workspace {
         let cwd = offer.cwd.clone();
         let overlay = !tab.exited;
         let (session, rx) = match Session::launch_in_tab(
-            self.host.name_of(&tab.directory),
+            &self.hosts.host_of(&tab.directory),
             &cwd,
             size,
             Some(launch.clone()),
@@ -301,7 +301,7 @@ impl Workspace {
         ) {
             Ok(result) => result,
             Err(e) => {
-                self.error = Some(self.host.of(&tab.directory).start_error(e));
+                self.error = Some(self.hosts.of(&tab.directory).start_error(e));
                 return;
             }
         };
@@ -338,7 +338,8 @@ impl Workspace {
             self.text.cancel_composition();
             self.pointer.pressed.clear();
             self.terminal_focus.reported = None;
-            self.host
+            self.hosts
+                .current_mut()
                 .directory
                 .clone_from(&self.tabs.get(id).unwrap().cwd);
         }

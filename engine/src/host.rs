@@ -6,29 +6,39 @@ use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Weak, mpsc};
 use std::time::{Duration, Instant};
 
+mod files;
 #[cfg(not(windows))]
 mod local;
+mod name;
 mod server;
 #[cfg(all(test, windows))]
-pub(crate) fn remember_mac(host: &str) {
-    server::tests::remember_mac(host);
+pub(crate) fn remember_mac(alias: &str) {
+    server::tests::remember_mac(alias);
 }
 pub mod ssh;
 pub mod windows;
 #[cfg(windows)]
 mod wsl;
 
+pub use files::{dropped_files, file_reference};
 #[cfg(not(windows))]
-pub use local::{LOCAL, default_host, shell};
+pub(crate) use local::check_command_size;
 #[cfg(not(windows))]
-pub(crate) use local::{check_command_size, list_directory, time_limit};
+pub use local::default_host;
+#[cfg(not(windows))]
+use local::{list_directory, time_limit};
+pub use name::{Host, LOCAL};
 pub use server::check_session;
+#[cfg(all(test, windows))]
+pub(crate) use server::run_helper;
 pub use server::start_helper;
-pub(crate) use server::{helper_path, run_helper, ssh_helper_path};
+pub(crate) use server::{helper_path, ssh_helper_path};
 #[cfg(windows)]
-pub(crate) use wsl::{check_command_size, list_directory, time_limit};
+pub(crate) use wsl::check_command_size;
 #[cfg(windows)]
-pub use wsl::{default_host, shell};
+pub use wsl::default_host;
+#[cfg(windows)]
+use wsl::{list_directory, time_limit};
 
 /// One regular file read from the host, at most the given number of bytes.
 pub enum FileRead {
@@ -40,10 +50,14 @@ pub enum FileRead {
 }
 
 /// The host that tests run their shells on.
-#[cfg(all(test, windows))]
-pub(crate) const TEST_HOST: &str = "Ubuntu_26";
-#[cfg(all(test, not(windows)))]
-pub(crate) const TEST_HOST: &str = LOCAL;
+#[cfg(test)]
+pub(crate) fn test_host() -> Host {
+    if cfg!(windows) {
+        Host::Wsl("Ubuntu_26".into())
+    } else {
+        Host::Local
+    }
+}
 
 /// How to start an interactive shell. Append the command to run to `args`.
 pub struct Shell {
@@ -57,36 +71,103 @@ pub struct Shell {
 /// A background command on the host. `None` when the host cannot run one. Over SSH there is no
 /// local process to run one, so `run_helper` takes its place. Windows has none of the tools
 /// that these commands use.
-pub fn command(host: &str, directory: &str) -> Option<Command> {
-    if ssh::alias(host).is_some() || host == windows::NAME {
-        return None;
+pub fn command(host: &Host, directory: &str) -> Option<Command> {
+    match host {
+        #[cfg(windows)]
+        Host::Wsl(distro) => wsl::command(distro, directory),
+        #[cfg(not(windows))]
+        Host::Local => local::command(directory),
+        _ => None,
     }
-    #[cfg(windows)]
-    return wsl::command(host, directory);
-    #[cfg(not(windows))]
-    return local::command(host, directory);
+}
+
+/// The shell of a WSL distribution, or of this Mac or Linux system. The other hosts start theirs
+/// in their own ways.
+pub(crate) fn shell(host: &Host, directory: &str) -> io::Result<Shell> {
+    match host {
+        #[cfg(windows)]
+        Host::Wsl(distro) => Ok(wsl::shell(distro, directory)),
+        #[cfg(not(windows))]
+        Host::Local => Ok(local::shell(directory)),
+        _ => Err(io::ErrorKind::InvalidInput.into()),
+    }
+}
+
+/// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
+/// a folder or a link to one, and `f` and the name for anything else when `include_files`. An
+/// empty record follows, then `./` and the name for each entry that Git ignores, and `.` if it
+/// ignores the folder itself. `None` when the folder cannot be read.
+pub(crate) fn directory_records(
+    query: &Query,
+    host: &Host,
+    directory: &str,
+    include_files: bool,
+) -> io::Result<Option<Vec<u8>>> {
+    match host {
+        Host::Ssh(_) => {
+            let files = if include_files { "1" } else { "" };
+            let args = ["list-directory", directory, files];
+            server::run_helper(query, host, &args, Duration::from_secs(30))
+        }
+        #[cfg(windows)]
+        Host::Windows => windows::list_directory(directory, include_files).map(Some),
+        _ => {
+            let mut command = command(host, "/").ok_or(io::ErrorKind::InvalidInput)?;
+            let output = query.run(list_directory(&mut command, directory, include_files))?;
+            Ok(output.status.success().then_some(output.stdout))
+        }
+    }
+}
+
+/// How long a command may run on the host.
+pub(crate) struct Limit<'a> {
+    /// The seconds until the host stops it.
+    pub seconds: &'a str,
+    /// The seconds after that until the host kills it.
+    pub grace: &'a str,
+    /// How long to wait for its output.
+    pub wait: Duration,
+}
+
+/// The output of `args` in the user's home, or `None` when they fail. With `detached`, a vendor
+/// script must not find a terminal to ask in.
+pub(crate) fn run_limited(
+    host: &Host,
+    limit: &Limit,
+    detached: bool,
+    args: &[&str],
+) -> Option<Vec<u8>> {
+    let query = Query::default();
+    if host.is_ssh() {
+        let args = [&["time-limit", limit.seconds], args].concat();
+        return server::run_helper(&query, host, &args, limit.wait).ok()?;
+    }
+    let mut command = command(host, "~")?;
+    if cfg!(windows) && detached {
+        command.args(["/usr/bin/setsid", "--wait"]);
+    }
+    time_limit(&mut command, &["-k", limit.grace, limit.seconds]).args(args);
+    let output = query.run_for(&mut command, limit.wait).ok()?;
+    output.status.success().then_some(output.stdout)
 }
 
 /// Read the regular file at `path` if it has at most `limit` bytes.
-pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRead {
-    if host == windows::NAME {
-        return windows::read_file(path, limit);
+pub fn read_file(query: &Query, host: &Host, path: &str, limit: usize) -> FileRead {
+    match host {
+        Host::Windows => windows::read_file(path, limit),
+        #[cfg(not(windows))]
+        Host::Local => local::read_file(path, limit),
+        _ => server::read_file(query, host, path, limit),
     }
-    #[cfg(not(windows))]
-    if ssh::alias(host).is_none() {
-        return local::read_file(path, limit);
-    }
-    server::read_file(query, host, path, limit)
 }
 
 /// The absolute path to start in: `remembered` if that directory still exists,
 /// else the user's home. `None` when the host cannot run a shell.
-pub fn start_directory(host: &str, remembered: Option<&str>) -> Option<String> {
-    if ssh::alias(host).is_some() {
-        return ssh::start_directory(host, remembered);
-    }
-    if host == windows::NAME {
-        return windows::start_directory(remembered);
+pub fn start_directory(host: &Host, remembered: Option<&str>) -> Option<String> {
+    match host {
+        Host::Ssh(alias) => return ssh::start_directory(alias, remembered),
+        Host::Windows => return windows::start_directory(remembered),
+        _ => {}
     }
     let output = query(
         command(host, "~")?

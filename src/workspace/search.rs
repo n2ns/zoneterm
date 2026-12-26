@@ -12,11 +12,11 @@ impl Workspace {
                 .tabs
                 .iter()
                 .map(Entry::session)
-                .chain(self.host.iter().flat_map(|host| {
+                .chain(self.hosts.iter().flat_map(|host| {
                     host.pinned
                         .iter()
                         .chain(host.unpinned())
-                        .map(|path| Entry::directory(&root::join(&host.name, path)))
+                        .map(|path| Entry::directory(&root::join(&host.id, path)))
                 }))
                 .collect(),
             ..Default::default()
@@ -46,8 +46,8 @@ impl Workspace {
         let Some(tab) = self.tabs.get(id) else {
             return;
         };
-        let host = self.host.name_of(&tab.directory).to_owned();
-        let host = self.host.named_mut(&host);
+        let host = self.hosts.host_of(&tab.directory).to_owned();
+        let host = self.hosts.get_mut(&host);
         if host.is_some_and(|host| host.history.record(tab)) {
             self.refresh_shared_search(false, true);
         }
@@ -55,8 +55,9 @@ impl Workspace {
 
     fn history_search(&self) -> Search {
         Search::history(
-            self.host.history.entries(),
-            self.project_root().map_or(&self.host.directory, root::path),
+            self.hosts.current().history.entries(),
+            self.project_root()
+                .map_or(&self.hosts.current().directory, root::path),
         )
     }
 
@@ -160,12 +161,13 @@ impl Workspace {
                     .into(),
                 )
             }
-            _ if !self.host.agents.contains(&agent) => {
+            _ if !self.hosts.current().agents.contains(&agent) => {
                 self.error = Some(self.missing_client(agent))
             }
             _ => {
                 let root = self
-                    .host
+                    .hosts
+                    .current()
                     .history
                     .entries()
                     .iter()
@@ -174,14 +176,21 @@ impl Workspace {
                     })
                     .map_or(directory.as_str(), |entry| entry.project_root())
                     .to_owned();
-                self.resume_ai(root::join(&self.host.name, &root), directory, agent, id, cx);
+                self.resume_ai(
+                    root::join(&self.hosts.current().id, &root),
+                    directory,
+                    agent,
+                    id,
+                    cx,
+                );
             }
         }
     }
 
     /// Whether `tab` holds this session of the current host.
     pub(super) fn is_open(&self, tab: &Tab, agent: Agent, id: &SessionId) -> bool {
-        self.host.name_of(&tab.directory) == self.host.name && tab.matches_history(agent, id)
+        self.hosts.host_of(&tab.directory) == self.hosts.current().id
+            && tab.matches_history(agent, id)
     }
     pub(crate) fn search_input(&mut self, text: &str, cx: &mut Context<Self>) {
         if let Some(search) = &mut self.overlays.search {

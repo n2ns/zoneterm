@@ -54,7 +54,7 @@ Each window has one `Workspace`. Views read its state and call the same actions 
 
 ## Hosts and workspace roots
 
-Code outside `host/` names the place where a shell runs `host`. Its value is the WSL distribution name, `windows:local`, `ssh:<alias>` or `macOS` or `Linux` for the local system. The value keys recent and pinned directories, AI history and saved layouts, so it must stay stable. `src/root.rs` combines a host and a folder into a workspace root. `src/workspace/hosts.rs` keeps the state of each host in a window.
+`Host` in `engine/src/host/name.rs` is the place where a shell runs. Everything outside `host/` holds this enum. Only what is saved and the command line use its name: the WSL distribution name, `windows:local`, `ssh:<alias>`, or `macOS` or `Linux` for the local system. The name keys recent and pinned directories, AI history and saved layouts, so it must stay stable. `engine/src/host.rs` chooses how to reach a host, for commands, folder listings, file reads and dropped files. `src/root.rs` combines a host and a folder into a workspace root. `src/workspace/hosts.rs` keeps the state of each host in a window. `Hosts::current` is the host of the current workspace.
 
 - **WSL.** `engine/src/host/wsl.rs` is the only file that starts `wsl.exe`. It finds the default distribution, builds interactive and background commands, lists folders with GNU `find` and Git, and limits the command line length.
 - **Windows.** `engine/src/host/windows.rs` starts PowerShell or the Command Prompt, whose prompts report the folder with OSC 9;9, and lists and reads Windows folders directly. Paths are kept as `/D:/folder`. No n2n-server runs there.
@@ -68,7 +68,6 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 | File | What is specific |
 | --- | --- |
 | `engine/src/session.rs`, `src/main.rs` | Process ownership, environment of local shells, window creation and quitting |
-| `src/ui/drop_files/paths.rs` | `wslpath` and WSL share paths on Windows, unchanged paths on macOS and Linux |
 | `src/tabs.rs` | Shell program names that do not count as titles |
 | `src/settings/fonts.rs` | Default fonts |
 | `src/shortcuts.rs` | Cmd instead of Ctrl on macOS, which leaves Ctrl to the shell |

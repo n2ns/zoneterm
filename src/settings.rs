@@ -3,6 +3,7 @@ mod launch;
 mod storage;
 use crate::theme::{DirectoryThemes, TerminalDefault, Theme};
 pub(crate) use storage::Storage;
+use zoneterm_engine::host::Host;
 mod writer;
 use crate::{Agent, i18n::LanguagePreference, root};
 pub(crate) use fonts::FontTarget;
@@ -338,7 +339,7 @@ pub(crate) enum DirectoryEdit {
 }
 
 impl DirectoryEdit {
-    pub fn apply(self, host: &str, dirs: &mut Vec<String>, path: &str) {
+    pub fn apply(self, host: &Host, dirs: &mut Vec<String>, path: &str) {
         let known = dirs.iter().find(|dir| root::same_folder(host, dir, path));
         let path = &known.map_or(path, |dir| dir).to_owned();
         match self {
@@ -355,7 +356,7 @@ impl DirectoryEdit {
         }
     }
 
-    pub fn save(self, host: String, path: String, initial: Vec<String>) -> io::Result<Vec<String>> {
+    pub fn save(self, host: Host, path: String, initial: Vec<String>) -> io::Result<Vec<String>> {
         let file = match self {
             Self::Visit | Self::Forget => RECENT,
             Self::Pin(_) => PINNED,
@@ -366,11 +367,11 @@ impl DirectoryEdit {
     fn edit(
         self,
         history: &mut History,
-        host: String,
+        host: Host,
         path: &str,
         initial: Vec<String>,
     ) -> Vec<String> {
-        let dirs = history.entry(host.clone()).or_insert(initial);
+        let dirs = history.entry(host.name().into_owned()).or_insert(initial);
         self.apply(&host, dirs, path);
         dirs.clone()
     }
@@ -378,28 +379,28 @@ impl DirectoryEdit {
 
 #[test]
 fn queued_directory_edits_merge_with_other_windows_by_intent() {
+    let ubuntu = Host::Wsl("Ubuntu".into());
     let mut dirs = vec!["/other".into()];
     for _ in 0..2 {
-        DirectoryEdit::Pin(true).apply("Ubuntu", &mut dirs, "/local");
+        DirectoryEdit::Pin(true).apply(&ubuntu, &mut dirs, "/local");
     }
     assert_eq!(dirs, ["/local", "/other"]);
-    DirectoryEdit::Visit.apply("Ubuntu", &mut dirs, "/other");
+    DirectoryEdit::Visit.apply(&ubuntu, &mut dirs, "/other");
     assert_eq!(dirs, ["/other", "/local"]);
-    DirectoryEdit::Pin(false).apply("Ubuntu", &mut dirs, "/local");
+    DirectoryEdit::Pin(false).apply(&ubuntu, &mut dirs, "/local");
     assert_eq!(dirs, ["/other"]);
-    DirectoryEdit::Forget.apply("Ubuntu", &mut dirs, "/other");
+    DirectoryEdit::Forget.apply(&ubuntu, &mut dirs, "/other");
     assert!(dirs.is_empty());
     // Windows ignores case, so the folder keeps the name it has in the list.
-    use zoneterm_engine::host::windows::NAME;
     let mut dirs = vec!["/D:/x".into(), "/D:/_Dev/\u{c4}b".into()];
-    DirectoryEdit::Visit.apply(NAME, &mut dirs, "/D:/_dev/\u{e4}B");
+    DirectoryEdit::Visit.apply(&Host::Windows, &mut dirs, "/D:/_dev/\u{e4}B");
     assert_eq!(dirs, ["/D:/_Dev/\u{c4}b", "/D:/x"]);
-    DirectoryEdit::Forget.apply(NAME, &mut dirs, "/D:/X");
+    DirectoryEdit::Forget.apply(&Host::Windows, &mut dirs, "/D:/X");
     assert_eq!(dirs, ["/D:/_Dev/\u{c4}b"]);
 }
 
 /// Drop the recent and pinned folders of `host`.
-pub(crate) fn forget_host(host: &str) -> io::Result<()> {
+pub(crate) fn forget_host(host: &Host) -> io::Result<()> {
     for file in [RECENT, PINNED] {
         update(file, |history| {
             forget_folders(history, host);
@@ -409,9 +410,9 @@ pub(crate) fn forget_host(host: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn forget_folders(history: &mut History, host: &str) {
+fn forget_folders(history: &mut History, host: &Host) {
     // Without an entry, another window would save its own list again.
-    history.entry(host.to_owned()).or_default().clear();
+    history.entry(host.name().into_owned()).or_default().clear();
 }
 
 #[test]
@@ -420,7 +421,7 @@ fn a_removed_host_does_not_return_with_the_folders_of_another_window() {
     let path = dir.path().join(RECENT);
     write_file(&path, br#"{"ssh:dev":["/a","/b"],"Ubuntu":["/keep"]}"#).unwrap();
     update_file(&path, |history| {
-        forget_folders(history, "ssh:dev");
+        forget_folders(history, &Host::Ssh("dev".into()));
         Ok(())
     })
     .unwrap();
@@ -429,34 +430,37 @@ fn a_removed_host_does_not_return_with_the_folders_of_another_window() {
     assert!(saved["ssh:dev"].is_empty());
     // Another window still shows the old folders and opens one of them.
     let dirs = update_file(&path, |history: &mut History| {
-        Ok(DirectoryEdit::Visit.edit(history, "ssh:dev".into(), "/b", vec!["/a".into()]))
+        Ok(DirectoryEdit::Visit.edit(history, Host::Ssh("dev".into()), "/b", vec!["/a".into()]))
     });
     assert_eq!(dirs.unwrap(), ["/b"]);
 }
 
-/// The names of the hosts that have recent or pinned folders.
-pub(crate) fn hosts_with_folders() -> std::collections::BTreeSet<String> {
+/// The hosts that have recent or pinned folders, sorted by name.
+pub(crate) fn hosts_with_folders() -> Vec<Host> {
     [RECENT, PINNED]
         .into_iter()
         .filter_map(read_shared::<History>)
         .flatten()
         .filter(|(_, dirs)| !dirs.is_empty())
         .map(|(host, _)| host)
+        .collect::<std::collections::BTreeSet<_>>()
+        .iter()
+        .map(|name| Host::from_name(name))
         .collect()
 }
 
-pub(crate) fn recent_dirs(host: &str) -> Vec<String> {
+pub(crate) fn recent_dirs(host: &Host) -> Vec<String> {
     shared_dirs(RECENT, host).unwrap_or_default()
 }
 
-pub(crate) fn pinned_dirs(host: &str) -> Vec<String> {
+pub(crate) fn pinned_dirs(host: &Host) -> Vec<String> {
     shared_dirs(PINNED, host).unwrap_or_default()
 }
 
-pub(crate) fn shared_dirs(file: &str, host: &str) -> Option<Vec<String>> {
+pub(crate) fn shared_dirs(file: &str, host: &Host) -> Option<Vec<String>> {
     Some(
         read_shared::<History>(file)?
-            .remove(host)
+            .remove(&*host.name())
             .unwrap_or_default(),
     )
 }

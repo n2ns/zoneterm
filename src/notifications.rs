@@ -1,6 +1,7 @@
 use crate::desktop::notifications as native;
 use crate::{Status, Workspace};
 use gpui::{Context, Window};
+use zoneterm_engine::host::Host;
 
 /// AI status alerts: the notification center's list and system notifications.
 pub(crate) struct Alerts {
@@ -21,7 +22,7 @@ impl Alerts {
         &mut self,
         tab: &crate::Tab,
         background: bool,
-        host: &str,
+        host: &Host,
         settings: &crate::settings::Settings,
     ) {
         if self
@@ -52,14 +53,14 @@ fn system_notifications_are_opt_in_and_preserve_the_inbox() {
     tab.agent = Some(crate::Agent::Pi);
     for status in [Status::Waiting, Status::Done, Status::Failed] {
         tab.status = status;
-        alerts.status_changed(&tab, true, "Ubuntu", &settings);
+        alerts.status_changed(&tab, true, &Host::Wsl("Ubuntu".into()), &settings);
     }
     assert!(alerts.notifications.sent.is_empty());
     assert_eq!(alerts.inbox.unread(), 3);
 
     settings.system_notifications = true;
     tab.status = Status::Done;
-    alerts.status_changed(&tab, true, "Ubuntu", &settings);
+    alerts.status_changed(&tab, true, &Host::Wsl("Ubuntu".into()), &settings);
     assert_eq!(alerts.notifications.sent, [(1, Status::Done)]);
     assert_eq!(alerts.inbox.unread(), 4);
 }

@@ -1,7 +1,7 @@
 use gpui::{Context, ScrollStrategy, Task, UniformListScrollHandle, Window, prelude::*};
 
 use crate::{Workspace, dirs::Entry, root, settings::Settings};
-use zoneterm_engine::host::{ssh, windows};
+use zoneterm_engine::host::Host;
 
 pub(super) fn parent_path(path: &str) -> &str {
     path.trim_end_matches('/')
@@ -12,7 +12,7 @@ pub(super) fn parent_path(path: &str) -> &str {
 }
 
 pub(crate) struct FolderPicker {
-    pub(crate) host: String,
+    pub(crate) host: Host,
     /// Waits for the login to the host. An error means that it failed.
     pub(crate) connecting: bool,
     /// The list of hosts is open.
@@ -31,7 +31,7 @@ pub(crate) struct FolderPicker {
 }
 
 impl FolderPicker {
-    fn loading(host: String, path: String, load: Task<()>) -> Self {
+    fn loading(host: Host, path: String, load: Task<()>) -> Self {
         Self {
             host,
             connecting: false,
@@ -74,9 +74,9 @@ impl FolderPicker {
 
 impl Workspace {
     pub(crate) fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The window's own host has no name if it could not start.
-        let host = Some(&self.host.name).filter(|name| !name.is_empty());
-        let first = || self.host.locations().next().map(|host| &host.name);
+        // The window's own host is unknown if it could not start.
+        let host = Some(&self.hosts.current().id).filter(|host| !host.is_unknown());
+        let first = || self.hosts.locations().next().map(|host| &host.id);
         let Some(host) = host.or_else(first).cloned() else {
             return self.choose_host(window, cx);
         };
@@ -98,7 +98,7 @@ impl Workspace {
     }
 
     /// Choose a folder on `host` and start a terminal in it, whatever it has already.
-    pub(crate) fn pick_terminal_folder(&mut self, host: String, cx: &mut Context<Self>) {
+    pub(crate) fn pick_terminal_folder(&mut self, host: Host, cx: &mut Context<Self>) {
         self.pick_folder(host, cx);
         if let Some(picker) = &mut self.overlays.picker {
             picker.new_terminal = true;
@@ -106,14 +106,14 @@ impl Workspace {
     }
 
     /// Choose a folder on `host`, after logging in to it if it is an SSH host.
-    pub(crate) fn pick_folder(&mut self, host: String, cx: &mut Context<Self>) {
+    pub(crate) fn pick_folder(&mut self, host: Host, cx: &mut Context<Self>) {
         self.overlays.launcher = None;
         self.overlays.search = None;
         self.overlays.resize = None;
         self.overlays.clicked = false;
         self.choose_picker_host(false, cx);
-        let ready = |host: &str| self.host.named(host).is_some_and(|host| host.ready());
-        if ssh::alias(&host).is_none() || ready(&host) {
+        let ready = |host: &Host| self.hosts.get(host).is_some_and(|host| host.ready());
+        if !host.is_ssh() || ready(&host) {
             return self.browse_host(host, cx);
         }
         let new_terminal = self
@@ -146,8 +146,8 @@ impl Workspace {
     }
 
     /// Browse `host` from where its terminals start.
-    pub(super) fn browse_host(&mut self, host: String, cx: &mut Context<Self>) {
-        let start = self.host.named(&host).map_or("", |host| &host.directory);
+    pub(super) fn browse_host(&mut self, host: Host, cx: &mut Context<Self>) {
+        let start = self.hosts.get(&host).map_or("", |host| &host.directory);
         let path = if start.starts_with('/') && !start.starts_with("//") {
             start.to_owned()
         } else {
@@ -169,14 +169,14 @@ impl Workspace {
     pub(crate) fn picker_ready(&self) -> bool {
         self.overlays.picker.as_ref().is_some_and(|picker| {
             let known = || {
-                let host = self.host.named(&picker.host);
-                ssh::alias(&picker.host).is_some()
+                let host = self.hosts.get(&picker.host);
+                picker.host.is_ssh()
                     && host.is_some_and(|host| {
                         host.directory == picker.path || host.recent.contains(&picker.path)
                     })
             };
             // The list of drives is not a folder.
-            let drives = picker.host == windows::NAME && picker.path == "/";
+            let drives = picker.host == Host::Windows && picker.path == "/";
             !picker.loading
                 && !picker.connecting
                 && (picker.error.is_none() || known())
@@ -184,7 +184,7 @@ impl Workspace {
         })
     }
 
-    fn list_folder(&mut self, host: String, path: String, cx: &mut Context<Self>) {
+    fn list_folder(&mut self, host: Host, path: String, cx: &mut Context<Self>) {
         let name = host.clone();
         let directory = path.clone();
         let (owner, query) = zoneterm_engine::host::Query::cancellable();

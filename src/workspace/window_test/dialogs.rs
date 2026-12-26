@@ -45,7 +45,7 @@ fn large(t: Desktop, name: &str, cx: &mut gpui::AsyncApp) {
             app.overlays.hosts = None;
             app.overlays.handoff = None;
             match name {
-                "folder" => app.browse_host(app.host.own().name.clone(), cx),
+                "folder" => app.browse_host(app.hosts.own().id.clone(), cx),
                 "hosts" => {
                     let host = vec!["short.invalid".to_owned(), "192.0.2.1".into()];
                     app.overlays.hosts = Some(HostPicker::of(vec![host; 30]));
@@ -96,7 +96,7 @@ fn open(t: Desktop, name: &str, cx: &mut gpui::AsyncApp) {
                     app.show_tab_menu(id, point(px(500.), px(200.)), win, cx);
                 }
                 _ => {
-                    app.browse_host(app.host.own().name.clone(), cx);
+                    app.browse_host(app.hosts.own().id.clone(), cx);
                     app.choose_picker_host(true, cx);
                 }
             }

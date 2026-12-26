@@ -6,6 +6,7 @@ pub(crate) mod syntax;
 use crate::ui::drop_files::{preview_format, render_image};
 use gpui::RenderImage;
 use std::{io::Cursor, ops::Range, sync::Arc};
+use zoneterm_engine::host::Host;
 use zoneterm_engine::host::{self, Query};
 
 pub(crate) struct Line {
@@ -43,7 +44,7 @@ const MAX_LINES: usize = 50_000;
 const MAX_LINE_BYTES: usize = 8192;
 const MAX_EDGE: u32 = 4096;
 
-pub(crate) fn load(query: &Query, host: &str, path: &str) -> Content {
+pub(crate) fn load(query: &Query, host: &Host, path: &str) -> Content {
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\0') {
         return Content::Unavailable;
     }
@@ -130,7 +131,13 @@ mod tests {
                 .success()
         );
         let (_owner, query) = Query::cancellable();
-        let read = |path: &std::path::Path| load(&query, host::LOCAL, path.to_str().unwrap());
+        let read = |path: &std::path::Path| {
+            load(
+                &query,
+                &Host::from_name(host::LOCAL),
+                path.to_str().unwrap(),
+            )
+        };
         assert!(matches!(read(&file), Content::Text(lines) if lines == ["hello"]));
         assert!(matches!(read(directory), Content::Unsupported));
         assert!(matches!(read(&fifo), Content::Unsupported));

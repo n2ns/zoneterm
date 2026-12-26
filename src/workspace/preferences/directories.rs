@@ -2,9 +2,10 @@
 use super::super::HostContext;
 use crate::settings::{DirectoryEdit, Storage};
 use std::io;
+use zoneterm_engine::host::Host;
 
 pub(super) struct DirectoryWrite {
-    host: String,
+    host: Host,
     path: String,
     previous: Vec<String>,
     edit: DirectoryEdit,
@@ -12,7 +13,7 @@ pub(super) struct DirectoryWrite {
 }
 
 pub(super) struct SavedFolders {
-    pub host: String,
+    pub host: Host,
     edit: DirectoryEdit,
     revision: u64,
     result: io::Result<Vec<String>>,
@@ -31,7 +32,7 @@ impl HostContext {
         edit: DirectoryEdit,
         path: &str,
     ) -> Option<DirectoryWrite> {
-        let host = self.name.clone();
+        let host = self.id.clone();
         let dirs = self.directories(edit);
         let previous = dirs.clone();
         edit.apply(&host, dirs, path);

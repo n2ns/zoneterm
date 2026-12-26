@@ -2,7 +2,7 @@
 use super::Workspace;
 use crate::{Agent, cli};
 use gpui::{AppContext, Context};
-use zoneterm_engine::host::windows;
+use zoneterm_engine::host::Host;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CliState {
@@ -73,30 +73,32 @@ impl Workspace {
     }
 
     pub(crate) fn recheck_cli(&mut self, agent: Agent, cx: &mut Context<Self>) {
-        let slot = &mut self.host.clients.installs[agent as usize];
+        let slot = &mut self.hosts.current_mut().clients.installs[agent as usize];
         if *slot == Some(CliState::NotFound) {
             *slot = None;
         }
-        let host = self.host.name.clone();
+        let host = self.hosts.current().id.clone();
         self.refresh_clients(&host, cx);
     }
 
     pub(crate) fn cli_state(&self, agent: Agent) -> CliState {
-        if self.host.name == windows::NAME {
+        if self.hosts.current().id == Host::Windows {
             return CliState::Unsupported;
         }
-        self.host
+        self.hosts
+            .current()
             .clients
-            .state(agent, self.host.agents.contains(&agent))
+            .state(agent, self.hosts.current().agents.contains(&agent))
     }
 
     /// Whether the automatic approval switch of `agent` has an effect on this host.
     pub(crate) fn can_auto_approve(&self, agent: Agent) -> bool {
-        self.cli_state(agent) == CliState::Installed && self.host.clients.wrapped.contains(&agent)
+        self.cli_state(agent) == CliState::Installed
+            && self.hosts.current().clients.wrapped.contains(&agent)
     }
 
-    pub(crate) fn refresh_clients(&mut self, host: &str, cx: &mut Context<Self>) {
-        let Some(context) = self.host.named_mut(host).filter(|host| host.loaded) else {
+    pub(crate) fn refresh_clients(&mut self, host: &Host, cx: &mut Context<Self>) {
+        let Some(context) = self.hosts.get_mut(host).filter(|host| host.loaded) else {
             return;
         };
         let clients = &mut context.clients;
@@ -109,7 +111,7 @@ impl Workspace {
         cx.spawn(async move |view, cx| {
             let found = probe.await;
             let _ = view.update(cx, |app, cx| {
-                let Some(context) = app.host.named_mut(&host) else {
+                let Some(context) = app.hosts.get_mut(&host) else {
                     return;
                 };
                 let clients = &mut context.clients;
@@ -141,8 +143,8 @@ impl Workspace {
     }
 
     /// Detect the clients again if that failed.
-    pub(super) fn retry_clients(&mut self, host: &str, cx: &mut Context<Self>) {
-        let retry = self.host.named(host).is_some_and(|context| {
+    pub(super) fn retry_clients(&mut self, host: &Host, cx: &mut Context<Self>) {
+        let retry = self.hosts.get(host).is_some_and(|context| {
             let clients = &context.clients;
             clients.unavailable() && !clients.checking
         });
@@ -155,9 +157,9 @@ impl Workspace {
         if !matches!(self.cli_state(agent), CliState::Missing | CliState::Failed) {
             return;
         }
-        self.host.clients.installs[agent as usize] = Some(CliState::Installing);
+        self.hosts.current_mut().clients.installs[agent as usize] = Some(CliState::Installing);
         cx.notify();
-        let host = self.host.name.clone();
+        let host = self.hosts.current().id.clone();
         let name = host.clone();
         let job = cx.background_spawn(async move {
             // Window tests exercise the click and recheck without changing installed software.
@@ -166,7 +168,7 @@ impl Workspace {
         cx.spawn(async move |view, cx| {
             let success = job.await;
             let _ = view.update(cx, |app, cx| {
-                let Some(context) = app.host.named_mut(&host) else {
+                let Some(context) = app.hosts.get_mut(&host) else {
                     return;
                 };
                 context.clients.installs[agent as usize] = Some(if success {

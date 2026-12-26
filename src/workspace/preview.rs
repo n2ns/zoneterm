@@ -4,12 +4,12 @@ use super::{
     ContextMenu, Workspace, paste_bytes,
     preview_content::{self, Content, markdown::Document},
 };
-use crate::{session::InputTarget, ui::drop_files::paths};
+use crate::session::InputTarget;
 use alacritty_terminal::term::TermMode;
 use gpui::{AppContext, Context, Pixels, Point, SharedString, Task, Window};
 use std::sync::Arc;
 use unicode_width::UnicodeWidthStr;
-use zoneterm_engine::host::windows;
+use zoneterm_engine::host;
 
 fn widest_line<'a>(lines: impl Iterator<Item = &'a str>) -> Option<usize> {
     let widths = lines.map(UnicodeWidthStr::width).enumerate();
@@ -49,7 +49,7 @@ impl Workspace {
         self.overlays.menu = None;
         self.pointer.pressed.clear();
         self.focus.focus(win, cx);
-        let host = self.host.name.clone();
+        let host = self.hosts.current().id.clone();
         let source = path.clone();
         let (owner, query) = zoneterm_engine::host::Query::cancellable();
         let read = cx.background_spawn(async move {
@@ -120,11 +120,8 @@ impl Workspace {
         let destination = self.tabs.active.and_then(|id| {
             let tab = self.tabs.live(id)?;
             let target = tab.session.input_target(tab.agent, tab.thread.clone())?;
-            let text = if self.host.name == windows::NAME {
-                paths::windows_reference(&path, tab.cmd)
-            } else {
-                paths::reference(&path, tab.agent.is_some())?
-            };
+            let host = &self.hosts.current().id;
+            let text = host::file_reference(host, &path, tab.agent.is_some(), tab.cmd)?;
             Some((id, target, text))
         });
         self.text.cancel_composition();

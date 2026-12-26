@@ -48,7 +48,7 @@ fn refuse_unreadable_layouts_without_rewriting_and_allow_stale_paths_to_recover(
         settings::update_file(&file, |layouts| {
             Snapshot::replace(
                 layouts,
-                "Ubuntu".into(),
+                Host::from_name("Ubuntu"),
                 Snapshot::decode(sample()).unwrap(),
             )
         })
@@ -266,7 +266,7 @@ fn zero_projects_keeps_only_window_preferences() {
     snapshot.current = None;
     snapshot.tree_selected = true;
     let mut layouts = Layouts::new();
-    Snapshot::replace(&mut layouts, "Ubuntu".into(), snapshot).unwrap();
+    Snapshot::replace(&mut layouts, Host::from_name("Ubuntu"), snapshot).unwrap();
     let restored = Snapshot::decode(layouts.remove("Ubuntu").unwrap())
         .unwrap()
         .prepare(1)

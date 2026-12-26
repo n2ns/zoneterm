@@ -354,7 +354,7 @@ impl Workspace {
                 return Some(dir.to_owned().into());
             }
         }
-        (!path.is_empty()).then(|| root::folder(self.host().name_of(root), path).into())
+        (!path.is_empty()).then(|| root::folder(&self.hosts().host_of(root), path).into())
     }
 
     pub(crate) fn status(
@@ -539,7 +539,7 @@ impl Render for Workspace {
             .on_key_down(cx.listener(Self::key_down));
         #[cfg(target_os = "linux")]
         let root = root.children(window_controls::resize_borders(window));
-        if !self.host().own().loaded {
+        if !self.hosts().own().loaded {
             return root
                 .child(
                     row()
@@ -558,7 +558,7 @@ impl Render for Workspace {
             count: self.tabs().len(),
             menu: self.overlays().menu.filter(|m| m.in_footer()),
             unread: self.alerts().inbox.unread() > 0,
-            host: self.host().name.clone(),
+            host: self.host().id.clone(),
             path: self.status_path(),
         }
         .cached(

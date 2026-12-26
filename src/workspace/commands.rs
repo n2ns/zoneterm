@@ -49,7 +49,7 @@ impl Workspace {
                     |tab| tab.view.bounds.top_right(),
                 );
                 self.new_terminal(
-                    LaunchTarget::Current(self.host.directory.clone()),
+                    LaunchTarget::Current(self.hosts.current().directory.clone()),
                     gpui::Bounds::new(anchor, Default::default()),
                     win,
                     cx,

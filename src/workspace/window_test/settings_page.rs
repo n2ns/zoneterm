@@ -201,13 +201,16 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let permissions_end = permission_y(Agent::ALL.len());
     fit_viewport(window, settings_width, permissions_end + 156., cx).await;
     live::until(handle, cx, "settings CLI detection", |app| {
-        !app.host.clients.checking && app.host.clients.probed()
+        !app.hosts.current().clients.checking && app.hosts.current().clients.probed()
     })
     .await;
     // Hide one discovery result. The test build never downloads software.
     handle
         .update(cx, |app, _, cx| {
-            app.host.agents.retain(|a| *a != Agent::Codex);
+            app.hosts
+                .current_mut()
+                .agents
+                .retain(|a| *a != Agent::Codex);
             assert_eq!(app.cli_state(Agent::Codex), CliState::Missing);
             cx.notify();
         })
@@ -251,14 +254,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         // The switch has no effect without a wrapper in the login shell, so it stays as it is.
         let wrapped = handle
             .update(cx, |app, _, _| {
-                std::mem::take(&mut app.host.clients.wrapped)
+                std::mem::take(&mut app.hosts.current_mut().clients.wrapped)
             })
             .unwrap();
         click(1110., permission_y(index), cx);
         handle
             .update(cx, |app, _, _| {
                 assert!(!app.can_auto_approve(agent) && app.settings.auto_allow(agent));
-                app.host.clients.wrapped = Agent::ALL.to_vec();
+                app.hosts.current_mut().clients.wrapped = Agent::ALL.to_vec();
             })
             .unwrap();
         for enabled in [false, true] {
@@ -272,7 +275,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
                 .unwrap();
         }
         handle
-            .update(cx, |app, _, _| app.host.clients.wrapped = wrapped)
+            .update(cx, |app, _, _| {
+                app.hosts.current_mut().clients.wrapped = wrapped
+            })
             .unwrap();
     }
     fit_viewport(window, settings_width, 740., cx).await;

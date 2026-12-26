@@ -20,6 +20,7 @@ mod theme;
 mod ui;
 mod workspace;
 use workspace::Workspace;
+use zoneterm_engine::host::Host;
 
 use gpui::Pixels;
 use gpui::{App, QuitMode, TitlebarOptions, WindowOptions, prelude::*};
@@ -111,7 +112,7 @@ fn main() {
                 }
                 cx.activate(true);
                 let mut args = std::env::args().skip(1);
-                let host = args.next();
+                let host = args.next().map(|name| Host::from_name(&name));
                 let directory = args.next();
                 cx.new(|cx| Workspace::new(host, directory, storage, window, cx))
             })

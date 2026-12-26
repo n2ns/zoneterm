@@ -307,7 +307,7 @@ async fn refused_restart(t: Desktop, id: usize, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, win, cx| {
             assert!(app.error.is_none(), "{:?}", app.error);
-            app.host.agents = vec![Agent::Claude];
+            app.hosts.current_mut().agents = vec![Agent::Claude];
             let session = &app.tabs.get(id).unwrap().session;
             session.input(b" /bin/bash -c 'exec -a claude /bin/sleep 300'\r".to_vec());
             // Updates cannot reach the window during this call.

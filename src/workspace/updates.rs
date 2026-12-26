@@ -155,7 +155,7 @@ impl Workspace {
                     "{name} · Could not open the terminal · {message}"
                 )
             } else {
-                let error = self.host.of(&tab.directory).start_error(message);
+                let error = self.hosts.of(&tab.directory).start_error(message);
                 format!("{name} · {error}")
             });
         }
@@ -180,15 +180,15 @@ impl Workspace {
                 && self.overlays.preferences.is_none()
                 && self.overlays.preview.is_none()
                 && self.projects.panes().visible().contains(&id));
-        if changes.reported_cwd && active == Some(id) && self.host.directory != tab.cwd {
-            self.host.directory.clone_from(&tab.cwd);
+        if changes.reported_cwd && active == Some(id) && self.hosts.current().directory != tab.cwd {
+            self.hosts.current_mut().directory.clone_from(&tab.cwd);
             redraw = true;
         }
         if changes.status_changed {
             self.alerts.status_changed(
                 tab,
                 focused != Some(id),
-                self.host.name_of(&tab.directory),
+                &self.hosts.host_of(&tab.directory),
                 &self.settings,
             );
         }

@@ -4,7 +4,7 @@ use super::{FileRead, Shell};
 use std::path::PathBuf;
 
 /// The name of this host in saved settings and workspace roots. No WSL distribution can have it.
-pub const NAME: &str = "windows:local";
+pub(super) const NAME: &str = "windows:local";
 
 /// `path` as Windows writes it. The list of drives has no path there.
 pub fn native(path: &str) -> String {
@@ -289,7 +289,9 @@ mod tests {
         std::fs::write(temporary.path().join(".gitignore"), "目录*\n*.txt\n").unwrap();
         git(&["add", "--force", "a.txt"]);
         let ignored = |path: &str| -> Vec<_> {
-            let entries = crate::dirs::entries(NAME, path).unwrap().into_iter();
+            let entries = crate::dirs::entries(&crate::host::Host::Windows, path)
+                .unwrap()
+                .into_iter();
             entries.filter(|e| e.ignored).map(|e| e.name).collect()
         };
         assert_eq!(ignored(&root), ["目录 1"]);

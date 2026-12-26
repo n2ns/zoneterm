@@ -144,7 +144,10 @@ fn ssh_host_key_prompt(t: Desktop, cx: &mut gpui::AsyncApp) {
 /// for each login on its own and offers to try again.
 pub(super) async fn ssh_hosts(t: Desktop, cx: &mut gpui::AsyncApp) {
     use crate::workspace::ssh::HostPicker;
-    use zoneterm_engine::host::ssh::{Kind, Question, host_name};
+    use zoneterm_engine::host::{
+        Host,
+        ssh::{Kind, Question},
+    };
     // Names below .invalid never resolve.
     let names = ["n2n-one.invalid", "n2n-two.invalid"];
     let failed = |app: &Workspace| {
@@ -205,7 +208,7 @@ pub(super) async fn ssh_hosts(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert!(app.overlays.hosts.is_none());
             let picker = app.overlays.picker.as_ref().unwrap();
-            assert_eq!(picker.host, host_name(names[1]));
+            assert_eq!(picker.host, Host::Ssh(names[1].into()));
             assert!(picker.new_terminal);
         })
         .unwrap();
@@ -284,7 +287,7 @@ pub(super) async fn ssh_hosts(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.handle
         .update(cx, |app, _, _| {
             let picker = app.overlays.picker.as_ref().unwrap();
-            assert_eq!(picker.host, app.host.own().name);
+            assert_eq!(picker.host, app.hosts.own().id);
             assert!(!picker.choosing_host && !picker.connecting);
         })
         .unwrap();
@@ -315,7 +318,7 @@ pub(super) async fn ssh_hosts(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.click(left + 45., top + 69., cx);
     t.handle
         .update(cx, |app, _, cx| {
-            app.browse_host(app.host.own().name.clone(), cx);
+            app.browse_host(app.hosts.own().id.clone(), cx);
             assert!(choosing(app));
         })
         .unwrap();
@@ -328,19 +331,19 @@ pub(super) async fn ssh_hosts(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     // A restored terminal logs in only when it is shown. A failed login is not repeated.
-    let root = crate::root::join(&host_name(names[0]), "/srv");
+    let root = crate::root::join(&Host::Ssh(names[0].into()), "/srv");
     let id = t
         .handle
         .update(cx, |app, _, cx| {
-            app.host.ensure(&host_name(names[0]));
+            app.hosts.ensure(&Host::Ssh(names[0].into()));
             let id = app
                 .register_session(root.clone(), "/srv".into(), None, cx)
                 .unwrap();
             assert!(app.tabs.get(id).unwrap().idle.sleeping);
-            assert!(!app.host.of(&root).connecting);
+            assert!(!app.hosts.of(&root).connecting);
             app.rebuild_projects(&root, cx);
             assert_eq!(app.project_root(), Some(root.as_str()));
-            assert!(app.host.of(&root).connecting);
+            assert!(app.hosts.of(&root).connecting);
             id
         })
         .unwrap();
@@ -350,14 +353,14 @@ pub(super) async fn ssh_hosts(t: Desktop, cx: &mut gpui::AsyncApp) {
     .await;
     t.handle
         .update(cx, |app, _, cx| {
-            assert_eq!(app.host.name, host_name(names[0]));
+            assert_eq!(app.hosts.current().id, Host::Ssh(names[0].into()));
             app.sync_visible_tabs(cx);
             assert!(!app.reconnecting(id));
             app.reconnect(id, cx);
             assert!(app.reconnecting(id));
             app.close_now(id, cx);
             app.request_close_project(&root, cx);
-            assert_eq!(app.host.name, app.host.own().name);
+            assert_eq!(app.hosts.current().id, app.hosts.own().id);
             assert_eq!(app.tabs.len(), tabs);
         })
         .unwrap();
@@ -367,9 +370,9 @@ pub(super) async fn ssh_hosts(t: Desktop, cx: &mut gpui::AsyncApp) {
 pub(super) fn missing_own_host(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.handle
         .update(cx, |app, win, cx| {
-            let name = app.host.own().name.clone();
-            let own = std::mem::take(app.host.named_mut(&name).unwrap());
-            app.host.start(
+            let name = app.hosts.own().id.clone();
+            let own = std::mem::take(app.hosts.get_mut(&name).unwrap());
+            app.hosts.start(
                 crate::workspace::hosts::HostContext {
                     loaded: true,
                     ..Default::default()
@@ -382,8 +385,8 @@ pub(super) fn missing_own_host(t: Desktop, cx: &mut gpui::AsyncApp) {
             app.choose_folder(win, cx);
             let folders = app.overlays.picker.take().map(|picker| picker.host);
             let hosts = app.overlays.hosts.take().is_some();
-            let windows = app.host.locations().next().map(|host| host.name.clone());
-            app.host.start(own, Vec::new());
+            let windows = app.hosts.locations().next().map(|host| host.id.clone());
+            app.hosts.start(own, Vec::new());
             assert!(started.is_none() && app.tabs.len() == tabs);
             assert!(error.is_some());
             // Windows itself still has folders.
@@ -396,10 +399,13 @@ pub(super) fn missing_own_host(t: Desktop, cx: &mut gpui::AsyncApp) {
 /// Two panes on a host whose connection is gone share one login, and a hidden terminal
 /// neither asks for one nor counts as waiting.
 pub(super) async fn lost_ssh_host(t: Desktop, cx: &mut gpui::AsyncApp) {
-    use zoneterm_engine::host::ssh::{Kind, Question, host_name};
+    use zoneterm_engine::host::{
+        Host,
+        ssh::{Kind, Question},
+    };
     let alias = "n2n-lost.invalid";
-    let root = crate::root::join(&host_name(alias), "/srv");
-    let hidden_root = crate::root::join(&host_name(alias), "/hidden");
+    let root = crate::root::join(&Host::Ssh(alias.into()), "/srv");
+    let hidden_root = crate::root::join(&Host::Ssh(alias.into()), "/hidden");
     let own_root = t
         .handle
         .update(cx, |app, _, _| app.project_root().unwrap().to_owned())
@@ -408,11 +414,11 @@ pub(super) async fn lost_ssh_host(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.handle
         .update(cx, |app, win, cx| {
             use crate::settings::LaunchDefault;
-            app.host.ensure(&host_name(alias));
+            app.hosts.ensure(&Host::Ssh(alias.into()));
             app.choose_launch_default(None, Some(LaunchDefault::Ask), cx);
             app.open_recent(root.clone(), win, cx);
             assert!(app.overlays.launcher.is_some());
-            assert!(app.host.named(&host_name(alias)).unwrap().connecting);
+            assert!(app.hosts.get(&Host::Ssh(alias.into())).unwrap().connecting);
             // Its login may ask questions.
             let kind = Kind::Notice("n".into());
             let (question, _answer) = Question::new(alias, kind, None);
@@ -423,7 +429,7 @@ pub(super) async fn lost_ssh_host(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     live::until(t.handle, cx, "the failed login of the menu", |app| {
-        !app.host.named(&host_name(alias)).unwrap().connecting && app.error.is_some()
+        !app.hosts.get(&Host::Ssh(alias.into())).unwrap().connecting && app.error.is_some()
     })
     .await;
     t.handle
@@ -432,7 +438,7 @@ pub(super) async fn lost_ssh_host(t: Desktop, cx: &mut gpui::AsyncApp) {
     let (first, second, hidden) = t
         .handle
         .update(cx, |app, _, cx| {
-            app.host.ensure(&host_name(alias));
+            app.hosts.ensure(&Host::Ssh(alias.into()));
             let mut add = |root: &str| {
                 app.register_session(root.into(), "/srv".into(), None, cx)
                     .unwrap()
@@ -468,7 +474,7 @@ pub(super) async fn lost_ssh_host(t: Desktop, cx: &mut gpui::AsyncApp) {
             app.tabs.get_mut(first).unwrap().disconnected = false;
             assert!(answer.try_recv().is_err());
             // The host was logged in to before, and its connection is gone.
-            app.host.named_mut(&host_name(alias)).unwrap().loaded = true;
+            app.hosts.get_mut(&Host::Ssh(alias.into())).unwrap().loaded = true;
             app.switch_project(&root, cx);
             app.arrange(crate::panes::Arrangement::Columns, win, cx);
             assert!(app.reconnecting(first));
@@ -560,24 +566,24 @@ fn pane_header_closes_one_tab(t: Desktop, cx: &mut gpui::AsyncApp) {
 /// A login shell too slow for the detection does not mean that the client is missing.
 async fn resume_without_detection(t: Desktop, cx: &mut gpui::AsyncApp) {
     live::until(t.handle, cx, "the detection", |app| {
-        app.host.clients.probed() && !app.host.clients.checking
+        app.hosts.current().clients.probed() && !app.hosts.current().clients.checking
     })
     .await;
     let id = t
         .handle
         .update(cx, |app, _, cx| {
-            app.host.clients.available = Some(false);
-            app.host.agents.clear();
+            app.hosts.current_mut().clients.available = Some(false);
+            app.hosts.current_mut().agents.clear();
             let session =
                 crate::SessionId::parse(Agent::Claude, "00000000-0000-0000-0000-000000000005");
             let root = app.project_root().unwrap().to_owned();
             let resume = crate::session::Launch::Resume(Agent::Claude, session.unwrap());
             // AI History does not know this session, so it must ask before it acts.
-            let policy = app.host.of(&root).policy_for(&app.settings, Some(&resume));
+            let policy = app.hosts.of(&root).policy_for(&app.settings, Some(&resume));
             assert!(!policy.auto_approves(Agent::Claude));
             let new = crate::session::Launch::New(Agent::Claude);
             assert!(
-                app.host
+                app.hosts
                     .of(&root)
                     .policy_for(&app.settings, Some(&new))
                     .auto_approves(Agent::Claude)
@@ -598,7 +604,7 @@ async fn resume_without_detection(t: Desktop, cx: &mut gpui::AsyncApp) {
     })
     .await;
     live::until(t.handle, cx, "the next detection", |app| {
-        !app.host.clients.unavailable()
+        !app.hosts.current().clients.unavailable()
     })
     .await;
     t.handle
@@ -659,7 +665,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.press("escape", cx);
     handle
         .update(cx, |app, _, cx| {
-            app.host.agents.clear();
+            app.hosts.current_mut().agents.clear();
             app.choose_launch_default(Some(&root), Some(LaunchDefault::Agent(Agent::Pi)), cx);
         })
         .unwrap();
@@ -688,7 +694,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
 pub(super) async fn live_agent(t: Desktop, cx: &mut gpui::AsyncApp) {
     let h = t.handle;
     live::until(h, cx, "Pi detection", |app| {
-        app.host.agents.contains(&Agent::Pi)
+        app.hosts.current().agents.contains(&Agent::Pi)
     })
     .await;
     h.update(cx, |app, _, cx| {

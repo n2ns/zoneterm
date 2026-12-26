@@ -253,7 +253,8 @@ mod tests {
         ];
         JOINED.append_to(&mut args, &alternate_id()).unwrap();
         let check = |args: &[String]| {
-            let mut cmd = crate::host::command("Ubuntu_26", "/").unwrap();
+            let mut cmd =
+                crate::host::command(&crate::host::Host::Wsl("Ubuntu_26".into()), "/").unwrap();
             cmd.args([
                 "/bin/bash",
                 "--noprofile",
@@ -348,7 +349,7 @@ check "$partial" enabled "$partial:$win:$sys:$ps"
             &["/bin/sh"][..],
             &["/bin/bash", "--noprofile", "--norc", "-O", "nocasematch"],
         ] {
-            let mut cmd = crate::host::command(crate::host::TEST_HOST, "/").unwrap();
+            let mut cmd = crate::host::command(&crate::host::test_host(), "/").unwrap();
             let output = cmd.args(shell).arg("-c").arg(&script).output().unwrap();
             assert!(
                 output.status.success(),
@@ -376,7 +377,7 @@ check "$partial" enabled "$partial:$win:$sys:$ps"
     fn check_windows_login(fixture: &str) {
         // Use the real login function and wrappers, with no monitor or AI process.
         let bridge = script(LaunchPolicy::default(), &helper_path());
-        let mut cmd = crate::host::command(crate::host::TEST_HOST, "/").unwrap();
+        let mut cmd = crate::host::command(&crate::host::test_host(), "/").unwrap();
         let output = cmd
             .env("WSLENV", "N2N_BRIDGE/u")
             .env(

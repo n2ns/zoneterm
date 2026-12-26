@@ -1,5 +1,6 @@
 //! One serial background reader per window. Only shared files can affect live
 //! state; window placement, terminal processes and layouts belong to their slot.
+use zoneterm_engine::host::Host;
 use zoneterm_engine::platform::watch;
 
 use super::{HostContext, Hosts, Workspace, preferences::SettingsState, settings};
@@ -67,7 +68,7 @@ impl ReadPlan {
 
 /// The state of a host before its files are read. Its own newer edits invalidate the result.
 struct Before {
-    host: String,
+    host: Host,
     /// `None` while an edit is being saved.
     directories: Option<u64>,
     history: u64,
@@ -76,7 +77,7 @@ struct Before {
 impl Before {
     fn new(host: &HostContext) -> Self {
         Self {
-            host: host.name.clone(),
+            host: host.id.clone(),
             directories: (host.directory_pending == 0).then_some(host.directory_revision),
             history: host.history.revision(),
         }
@@ -159,7 +160,7 @@ impl Files {
             }
         }
         for (index, before) in plan.hosts.iter().enumerate() {
-            let Some(host) = hosts.named_mut(&before.host) else {
+            let Some(host) = hosts.get_mut(&before.host) else {
                 continue;
             };
             if before.directories == Some(host.directory_revision) && host.directory_pending == 0 {
@@ -215,7 +216,7 @@ impl Workspace {
                     .await;
                 let _ = events.try_recv();
                 let Ok(plan) =
-                    view.update(cx, |app, _| ReadPlan::capture(&app.settings, &app.host))
+                    view.update(cx, |app, _| ReadPlan::capture(&app.settings, &app.hosts))
                 else {
                     break;
                 };
@@ -231,7 +232,7 @@ impl Workspace {
                         plan,
                         changes,
                         &mut app.settings,
-                        &mut app.host,
+                        &mut app.hosts,
                         |settings| settings.resolve_fonts(cx),
                     );
                     if let Some(prefs) = updates.preferences {
@@ -281,15 +282,15 @@ fn a_local_edit_during_a_read_only_invalidates_the_affected_files() {
     let mut hosts = Hosts::default();
     hosts.start(
         HostContext {
-            name: "one".into(),
+            id: Host::Wsl("one".into()),
             loaded: true,
             ..Default::default()
         },
         Vec::new(),
     );
     let plan = ReadPlan::capture(&settings, &hosts);
-    hosts.directory_revision += 1;
-    hosts.recent = vec!["/local".into()];
+    hosts.current_mut().directory_revision += 1;
+    hosts.current_mut().recent = vec!["/local".into()];
     let mut prefs = Settings::default();
     prefs.show_hidden_directories = true;
     let changes = Changes {
@@ -300,6 +301,6 @@ fn a_local_edit_during_a_read_only_invalidates_the_affected_files() {
     let mut files = Files::default();
     let updates = files.apply(plan, changes, &mut settings, &mut hosts, |_| {});
     assert!(updates.retry && !updates.directories);
-    assert_eq!(hosts.recent, ["/local"]);
+    assert_eq!(hosts.current().recent, ["/local"]);
     assert!(updates.preferences.unwrap().filter && settings.show_hidden_directories);
 }

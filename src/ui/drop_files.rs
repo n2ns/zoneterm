@@ -2,8 +2,6 @@ use super::*;
 use gpui::{Entity, ExternalPaths, RenderImage, StyledImage, Task};
 use std::path::Path;
 
-pub(crate) mod paths;
-
 pub(crate) const LIMIT: usize = 4;
 
 #[derive(Default)]

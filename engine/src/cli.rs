@@ -1,4 +1,7 @@
-use crate::{Agent, host};
+use crate::{
+    Agent,
+    host::{self, Host, Limit},
+};
 use std::time::Duration;
 
 // Keep the user's PATH first. These extra locations apply only to discovery and CLI wrappers.
@@ -30,16 +33,16 @@ pub struct Probe {
 }
 
 /// A failed login must never look like a distribution with no CLIs.
-pub fn probe(host: &str) -> Option<Probe> {
+pub fn probe(host: &Host) -> Option<Probe> {
     let check = CHECK.replace("@CLIENT_PATH@", CLIENT_PATH);
     let mut login = vec!["/bin/sh", "-c", LOGIN, "n2n-lookup", &check, "n2n-lookup"];
     login.extend(Agent::ALL.map(Agent::command));
-    let output = if host::ssh::alias(host).is_some() {
-        limited(host, "5", &login, Duration::from_secs(30))?
-    } else {
-        let mut command = host::command(host, "~")?;
-        host::query(host::time_limit(&mut command, &["-k", "1", "5"]).args(login))?
+    let limit = Limit {
+        seconds: "5",
+        grace: "1",
+        wait: Duration::from_secs(30),
     };
+    let output = host::run_limited(host, &limit, false, &login)?;
     let marker = b"\0n2n-probe-done\0";
     output
         .windows(marker.len())
@@ -50,22 +53,16 @@ pub fn probe(host: &str) -> Option<Probe> {
         })
 }
 
-/// The output of a command on an SSH host, which is stopped there after `seconds`.
-fn limited(host: &str, seconds: &str, command: &[&str], timeout: Duration) -> Option<Vec<u8>> {
-    let args = [&["time-limit", seconds], command].concat();
-    host::run_helper(&host::Query::default(), host, &args, timeout).ok()?
-}
-
-pub fn installed(host: &str) -> Vec<Agent> {
+pub fn installed(host: &Host) -> Vec<Agent> {
     probe(host).unwrap_or_default().agents
 }
 
 /// Only compiled adapter metadata can reach the installer, never UI or project text.
-pub fn install(host: &str, agent: Agent) -> bool {
+pub fn install(host: &Host, agent: Agent) -> bool {
     run_installer(host, agent, include_str!("cli/install.sh"))
 }
 
-fn run_installer(host: &str, agent: Agent, script: &str) -> bool {
+fn run_installer(host: &Host, agent: Agent, script: &str) -> bool {
     let script = script
         .replace("@INSTALL@", agent.installer())
         .replace("\r\n", "\n")
@@ -79,21 +76,13 @@ fn run_installer(host: &str, agent: Agent, script: &str) -> bool {
         "n2n-installer",
         agent.command(),
     ];
-    let timeout = Duration::from_secs(630);
-    let output = if host::ssh::alias(host).is_some() {
-        limited(host, "600", &install, timeout)
-    } else {
-        host::command(host, "~").and_then(|mut command| {
-            if cfg!(windows) {
-                // Vendor scripts must not find a terminal to ask in.
-                command.args(["/usr/bin/setsid", "--wait"]);
-            }
-            host::time_limit(&mut command, &["-k", "10", "600"]).args(install);
-            let output = host::Query::default().run_for(&mut command, timeout).ok()?;
-            output.status.success().then_some(output.stdout)
-        })
+    let limit = Limit {
+        seconds: "600",
+        grace: "10",
+        wait: Duration::from_secs(630),
     };
-    output.is_some_and(|output| output.ends_with(b"\0n2n-installed\0"))
+    host::run_limited(host, &limit, true, &install)
+        .is_some_and(|output| output.ends_with(b"\0n2n-installed\0"))
 }
 
 fn wrapped(stdout: &[u8]) -> Vec<Agent> {
@@ -190,8 +179,8 @@ codex() {{ command codex "$@"; }}
 
     #[test]
     fn ignores_invalid_distributions() {
-        assert!(installed("--shutdown").is_empty());
-        assert!(installed("").is_empty());
+        assert!(installed(&Host::Wsl("--shutdown".into())).is_empty());
+        assert!(installed(&Host::default()).is_empty());
     }
 
     #[test]
@@ -200,6 +189,6 @@ codex() {{ command codex "$@"; }}
         let shell = std::env::var("SHELL").unwrap();
         let expected =
             wrapped(format!("\0n2n-shell:{}\0", shell.rsplit('/').next().unwrap()).as_bytes());
-        assert_eq!(probe(crate::host::TEST_HOST).unwrap().wrapped, expected);
+        assert_eq!(probe(&crate::host::test_host()).unwrap().wrapped, expected);
     }
 }

@@ -8,7 +8,7 @@ use crate::ai::{
     identity::Binding,
     protocol::{self, Effect},
 };
-use crate::host;
+use crate::host::{self, Host};
 use crate::{
     Agent, SessionId,
     activity::{Activity, Status},
@@ -346,7 +346,7 @@ impl Session {
     }
 
     pub fn launch(
-        host: &str,
+        host: &Host,
         directory: &str,
         size: WindowSize,
         launch: Option<Launch>,
@@ -357,14 +357,14 @@ impl Session {
 
     /// An overlay borrows a tab while its existing shell keeps its jobs and draft.
     pub fn launch_in_tab(
-        host: &str,
+        host: &Host,
         directory: &str,
         size: WindowSize,
         launch: Option<Launch>,
         policy: &LaunchPolicy,
         overlay: bool,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
-        if host == host::windows::NAME {
+        if *host == Host::Windows {
             let directory = directory.to_owned();
             let cmd = matches!(launch, Some(Launch::Cmd));
             let shell = move || host::windows::shell(&directory, cmd);
@@ -377,13 +377,13 @@ impl Session {
             }
             args.extend(launch.arguments(directory)?);
         }
-        if host::ssh::alias(host).is_some() {
-            return Self::start_remote(host, directory, size, &args, *policy);
+        if let Host::Ssh(alias) = host {
+            return Self::start_remote(alias, directory, size, &args, *policy);
         }
-        let mut shell = monitored(host::shell(host, directory), &[]);
+        let mut shell = monitored(host::shell(host, directory)?, &[]);
         shell.args.extend(args);
         host::check_command_size(shell.program, &shell.args)?;
-        Self::start(move || shell, size, Some(*policy), Some(host.to_owned()))
+        Self::start(move || shell, size, Some(*policy), Some(host.clone()))
     }
 
     fn pending(size: WindowSize) -> (Self, async_channel::Receiver<()>) {
@@ -415,7 +415,7 @@ impl Session {
         shell: impl FnOnce() -> host::Shell + Send + 'static,
         size: WindowSize,
         policy: Option<LaunchPolicy>,
-        host: Option<String>,
+        host: Option<Host>,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
         Self::prepare_processes()?;
         let (session, rx) = Self::pending(size);
@@ -741,7 +741,10 @@ mod tests {
         let cwd = format!("/{}", "a".repeat(4094));
         let host::Shell {
             program, mut args, ..
-        } = monitored(host::shell("Ubuntu_26", &cwd), &[]);
+        } = monitored(
+            host::shell(&Host::Wsl("Ubuntu_26".into()), &cwd).unwrap(),
+            &[],
+        );
         assert!(args.iter().all(|arg| arg == &cwd || arg.len() < 256));
         args.extend(
             Launch::Restore(Agent::Codex, test_id(7))
@@ -811,7 +814,7 @@ mod tests {
     #[test]
     #[ignore = "requires Windows ConPTY"]
     fn windows_shells_start_in_their_folder_and_report_the_next_one() {
-        use host::windows::{NAME, from_native};
+        use host::windows::from_native;
         let size = WindowSize {
             num_cols: 100,
             num_lines: 24,
@@ -826,7 +829,7 @@ mod tests {
         for launch in [None, Some(Launch::Cmd)] {
             let cmd = launch.is_some();
             let (session, rx) =
-                Session::launch(NAME, &first, size, launch, &Default::default()).unwrap();
+                Session::launch(&Host::Windows, &first, size, launch, &Default::default()).unwrap();
             let reported = |path: &str| {
                 wait_for_update(&session, &rx, |update| update.cwd.as_deref() == Some(path));
             };
@@ -858,14 +861,8 @@ mod tests {
         };
         let temporary = tempfile::tempdir().unwrap();
         let folder = host::windows::from_native(temporary.path().to_str().unwrap()).unwrap();
-        let (session, rx) = Session::launch(
-            host::windows::NAME,
-            &folder,
-            size,
-            None,
-            &Default::default(),
-        )
-        .unwrap();
+        let (session, rx) =
+            Session::launch(&Host::Windows, &folder, size, None, &Default::default()).unwrap();
         wait_for_update(&session, &rx, |update| update.cwd.is_some());
         // Each process writes its ID and waits.
         let script = |file: &str| format!("Set-Content {file} $PID; Start-Sleep 60");
@@ -2116,7 +2113,7 @@ mod tests {
         };
         // Use an isolated shell with history disabled and no interactive startup files.
         let shell = monitored(
-            host::shell(host::TEST_HOST, "/"),
+            host::shell(&host::test_host(), "/").unwrap(),
             // A plain sh reads no login profile, which sets the locale on macOS. Without
             // it, the line editor mangles non-ASCII input.
             &[
@@ -2232,7 +2229,7 @@ mod tests {
         let mut receivers = Vec::new();
         for delay in [0, 1, 3, 5, 10, 20, 40, 80] {
             let (session, rx) =
-                Session::launch("Ubuntu_26", "/", size, None, &Default::default()).unwrap();
+                Session::launch(&host::test_host(), "/", size, None, &Default::default()).unwrap();
             std::thread::sleep(Duration::from_millis(delay));
             drop(session);
             receivers.push(rx);
@@ -2336,9 +2333,9 @@ mod tests {
     #[ignore = "requires the shell host"]
     fn closing_during_startup_leaves_no_private_directory() {
         // Without the helper, the launch script creates no directory.
-        crate::host::start_helper(host::TEST_HOST);
+        crate::host::start_helper(&host::test_host());
         let directories = || {
-            let output = crate::host::command(host::TEST_HOST, "/tmp")
+            let output = crate::host::command(&host::test_host(), "/tmp")
                 .unwrap()
                 .args(["/usr/bin/find", ".", "-maxdepth", "1", "-name", "n2n-ai.*"])
                 .output()
@@ -2356,7 +2353,7 @@ mod tests {
         // Cover the whole launch script on a fast and a slow host.
         for delay in (0..160).step_by(5).cycle().take(96) {
             let (session, _rx) =
-                Session::launch(host::TEST_HOST, "/", size, None, &Default::default()).unwrap();
+                Session::launch(&host::test_host(), "/", size, None, &Default::default()).unwrap();
             std::thread::sleep(Duration::from_millis(delay));
             drop(session);
         }
@@ -2410,7 +2407,7 @@ mod tests {
             cell_height: 16,
         };
         let shell = monitored(
-            host::shell(host::TEST_HOST, "/"),
+            host::shell(&host::test_host(), "/").unwrap(),
             &[
                 "/bin/bash",
                 "--noprofile",
@@ -2436,7 +2433,7 @@ mod tests {
             cell_height: 16,
         };
         let shell = monitored(
-            host::shell(host::TEST_HOST, "/"),
+            host::shell(&host::test_host(), "/").unwrap(),
             &[
                 "/bin/sh",
                 "-c",
@@ -2565,7 +2562,7 @@ mod tests {
         };
         // The user's own login shell, Bash in WSL and zsh on macOS.
         let (session, _rx) =
-            Session::launch(host::TEST_HOST, "~", size, None, &Default::default()).unwrap();
+            Session::launch(&host::test_host(), "~", size, None, &Default::default()).unwrap();
         session.input(
             b"for n in claude codex; do type $n | head -1; done; printf '\\100%s\\n' typed\r"
                 .to_vec(),
@@ -2613,7 +2610,7 @@ mod tests {
     #[ignore = "requires the shell host"]
     fn a_suspended_client_has_not_exited() {
         // The monitor runs from the installed server.
-        crate::host::start_helper(host::TEST_HOST);
+        crate::host::start_helper(&host::test_host());
         let size = WindowSize {
             num_cols: 96,
             num_lines: 24,

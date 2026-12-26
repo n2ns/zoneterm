@@ -8,7 +8,7 @@ use crate::session::LaunchPolicy;
 use gpui::{Bounds, Pixels};
 use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
-use zoneterm_engine::host::windows;
+use zoneterm_engine::host::Host;
 
 use crate::{
     Agent, Session, SessionId, Status, order::tab_insert_index, screen, ui, workspace::hibernate,
@@ -211,7 +211,7 @@ impl Tab {
                     .or_else(|| self.pending_resume.as_ref().map(|(a, _)| *a))
                 {
                     Some(agent) => agent.label().into(),
-                    None if crate::root::host(&self.directory) == Some(windows::NAME) => {
+                    None if crate::root::host(&self.directory) == Some(Host::Windows) => {
                         // Short enough to show the number in a narrow sidebar.
                         let shell = if self.cmd { "CMD" } else { "PS" };
                         format!("{shell} {}", self.number)

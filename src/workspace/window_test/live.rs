@@ -123,8 +123,8 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     let resume_tab = std::env::var("N2N_TEST_LIVE").as_deref() == Ok("resume-tab");
     let file_draft = std::env::var("N2N_TEST_LIVE").as_deref() == Ok("file-draft");
     until(handle, cx, "probe", |a| {
-        a.host.agents.contains(&Agent::Pi)
-            && (file_draft || resume_tab || a.host.agents.contains(&Agent::Codex))
+        a.host().agents.contains(&Agent::Pi)
+            && (file_draft || resume_tab || a.host().agents.contains(&Agent::Codex))
     })
     .await;
     handle
@@ -190,7 +190,8 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
             let thread = app.tabs[1].thread.clone().unwrap();
             assert!(app.tabs[1].display_name().contains("N2NLIVEOK"));
             let item = app
-                .host
+                .hosts
+                .current()
                 .history
                 .entries()
                 .iter()
@@ -208,7 +209,10 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
             )
         })
         .unwrap();
-    let ok = check.check("Ubuntu_26", &zoneterm_engine::host::Query::default());
+    let ok = check.check(
+        &zoneterm_engine::host::Host::Wsl("Ubuntu_26".into()),
+        &zoneterm_engine::host::Query::default(),
+    );
     assert!(
         ok,
         "saved session with no child processes should be eligible"
@@ -245,12 +249,13 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     .await;
     // Inspect only the foreground Pi launched for this exact resume. No environment
     // values leave WSL. A copied policy on the tab alone does not prove it was used.
-    let check_policy = zoneterm_engine::host::command("Ubuntu_26", "~")
-        .unwrap()
-        .args([
-            "/bin/sh",
-            "-c",
-            r#"
+    let check_policy =
+        zoneterm_engine::host::command(&zoneterm_engine::host::Host::Wsl("Ubuntu_26".into()), "~")
+            .unwrap()
+            .args([
+                "/bin/sh",
+                "-c",
+                r#"
 resume=$(printf 'zoneterm\n--restore-agent\npi\n%s/_projects\n--session\n%s' "$HOME" "$1")
 for shell in /proc/[0-9]*; do
     case $(cat "$shell/comm" 2>/dev/null) in sh|dash|bash) ;; *) continue ;; esac
@@ -263,11 +268,11 @@ for shell in /proc/[0-9]*; do
 done
 exit 2
 "#,
-            "n2n-check",
-        ])
-        .arg(thread.as_str())
-        .status()
-        .unwrap();
+                "n2n-check",
+            ])
+            .arg(thread.as_str())
+            .status()
+            .unwrap();
     assert!(check_policy.success(), "resumed Pi policy: {check_policy}");
     eprintln!("Pi resumed, original permissions and history verified");
     handle
@@ -342,7 +347,7 @@ exit 2
                 app.close_now(id, cx);
             }
             app.storage.flush();
-            let snapshot = crate::workspace::restore::Snapshot::load(&app.host.name);
+            let snapshot = crate::workspace::restore::Snapshot::load(&app.hosts.current().id);
             assert!(app.restore_layout(snapshot, cx));
             assert_eq!((app.tabs.len(), app.panes().len()), (count, layout));
             assert_eq!(app.project_roots().count(), 2);
@@ -350,7 +355,8 @@ exit 2
             assert!(app.tabs.iter().all(|t| t.agent.is_none()));
             // Confirm twice before the PTY worker can report the new identity.
             let directory = app
-                .host
+                .hosts
+                .current()
                 .history
                 .entries()
                 .iter()
@@ -388,7 +394,7 @@ exit 2
             app.storage.flush();
             app.sidebar.width = None;
             app.sidebar.tree = None;
-            let saved = restore::Snapshot::load(&app.host.name);
+            let saved = restore::Snapshot::load(&app.hosts.current().id);
             assert!(app.restore_layout(saved, cx));
             assert_eq!(app.sidebar.width, Some(275.));
             assert!(app.sidebar.tree.is_some());
@@ -444,7 +450,7 @@ async fn open_four(handle: Handle, cx: &mut gpui::AsyncApp) {
 
 async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients) {
     until(handle, cx, "CLI discovery", |app| {
-        clients_available(clients, &app.host.agents)
+        clients_available(clients, &app.hosts.current().agents)
     })
     .await;
     handle
@@ -454,7 +460,7 @@ async fn open_clients(handle: Handle, cx: &mut gpui::AsyncApp, clients: Clients)
             }
             for &(agent, _) in clients {
                 app.launch_at(
-                    app.host.directory.clone(),
+                    app.hosts.current().directory.clone(),
                     app.tabs.active,
                     Some(crate::session::Launch::New(agent)),
                     cx,

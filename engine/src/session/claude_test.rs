@@ -59,7 +59,7 @@ pub(super) fn trusted_directory() -> String {
     #[cfg(windows)]
     return format!(
         "{}/_projects",
-        crate::host::start_directory(crate::host::TEST_HOST, None).unwrap()
+        crate::host::start_directory(&crate::host::test_host(), None).unwrap()
     );
     #[cfg(not(windows))]
     return std::env::home_dir()
@@ -73,7 +73,7 @@ pub(super) fn trusted_directory() -> String {
 #[test]
 #[ignore = "requires real interactive Claude in a trusted directory and sends one short prompt"]
 fn claude_hooks_report_status_and_the_session_restores_by_id() {
-    status_and_restore(crate::host::TEST_HOST);
+    status_and_restore(&crate::host::test_host());
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn claude_reports_status_and_restores_over_ssh() {
     status_and_restore(&linux.server.host());
 }
 
-fn status_and_restore(host: &str) {
+fn status_and_restore(host: &crate::host::Host) {
     let size = WindowSize {
         num_cols: 130,
         num_lines: 36,

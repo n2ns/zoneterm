@@ -1,9 +1,9 @@
 //! Dropping Windows files onto a terminal.
 
 use super::*;
-use crate::ui::drop_files::{LIMIT, Preview, paths};
+use crate::ui::drop_files::{LIMIT, Preview};
 use gpui::ExternalPaths;
-use zoneterm_engine::host::{ssh, windows};
+use zoneterm_engine::host;
 
 impl Workspace {
     pub(crate) fn drop_files(
@@ -25,8 +25,8 @@ impl Workspace {
         let Some(tab) = self.tabs.get(id) else {
             return;
         };
-        let host = self.host.name_of(&tab.directory).to_owned();
-        if ssh::alias(&host).is_some() {
+        let host = self.hosts.host_of(&tab.directory).to_owned();
+        if host.is_ssh() {
             self.error = Some(
                 tr!(
                     "SSH 终端暂不支持拖入文件",
@@ -58,11 +58,7 @@ impl Workspace {
             let (owner, query) = zoneterm_engine::host::Query::cancellable();
             let (text, files) = cx
                 .background_spawn(async move {
-                    let text = if host == windows::NAME {
-                        paths::windows_words(&files, cmd)
-                    } else {
-                        paths::convert(&query, &host, &files)
-                    };
+                    let text = host::dropped_files(&query, &host, &files, cmd);
                     (text, files)
                 })
                 .await;

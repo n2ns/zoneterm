@@ -59,8 +59,9 @@ impl Workspace {
             .enumerate()
             .flat_map(move |(index, root)| {
                 let host = root::host(root);
-                let heading = (previous.replace(host) != Some(host))
-                    .then(|| SidebarRow::Location(self.host().of(root)));
+                let heading = (previous.as_ref() != Some(&host))
+                    .then(|| SidebarRow::Location(self.hosts().of(root)));
+                previous = Some(host);
                 let tabs = self.project_tabs(root);
                 let collapsed = !include_collapsed && self.sidebar_state().collapsed.contains(root);
                 let folder = ProjectRow {

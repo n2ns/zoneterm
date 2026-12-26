@@ -10,7 +10,7 @@ fn switching_hosts_preserves_each_layout_and_start_directory() {
     let mut hosts = Hosts::default();
     hosts.start(
         HostContext {
-            name: "local".into(),
+            id: Host::Wsl("local".into()),
             directory: "/home".into(),
             ..Default::default()
         },
@@ -25,11 +25,11 @@ fn switching_hosts_preserves_each_layout_and_start_directory() {
     projects.select_tab(&mut tabs, &mut hosts, 0);
     projects.split_cell(second, first, false);
     projects.select_tab(&mut tabs, &mut hosts, 1);
-    projects.set_start_directory(&mut hosts, "local", "/last".into());
+    projects.set_start_directory(&mut hosts, &Host::from_name("local"), "/last".into());
     let remote = projects.ensure("ssh:dev:/work");
     assert!(projects.select(remote, &mut tabs, &mut hosts));
     assert_eq!(hosts.own().directory, "/last");
-    assert_eq!(hosts.name, "ssh:dev");
+    assert_eq!(hosts.current().id, Host::Ssh("dev".into()));
     assert!(projects.panes().is_empty() && tabs.active.is_none());
     // Adding a workspace on the first host shifts the index of the current one.
     projects.ensure("/another");
@@ -37,11 +37,11 @@ fn switching_hosts_preserves_each_layout_and_start_directory() {
     assert!(projects.select(local, &mut tabs, &mut hosts));
     assert_eq!(tabs.active, Some(second));
     assert_eq!(&projects.panes()[..], [first, second]);
-    assert_eq!(hosts.directory, "/work");
+    assert_eq!(hosts.current().directory, "/work");
     let (_, ids, after) = projects.close(local, &mut tabs, &mut hosts).unwrap();
     assert_eq!(ids, [first, second]);
     assert!(matches!(after, AfterClose::Select(0)));
-    assert_eq!(hosts.directory, "/last");
+    assert_eq!(hosts.current().directory, "/last");
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn rebuilding_and_closing_background_tabs_keep_the_front_selection() {
     let closed = projects.remove_tab(&mut tabs, &mut hosts, second).unwrap();
     assert!(!closed.was_active && !tabs.is_pinned(second));
     assert_eq!(tabs.active, Some(front));
-    assert_eq!(hosts.directory, "/front");
+    assert_eq!(hosts.current().directory, "/front");
     let (root, panes, selected, cwd) = projects.states(&tabs, &hosts).next().unwrap();
     assert_eq!((root, selected, cwd), ("/back", Some(first), "/back/src"));
     assert_eq!(panes.visible(), [first]);

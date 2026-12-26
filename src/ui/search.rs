@@ -27,7 +27,7 @@ impl Entry {
             .map_or(tr!("普通终端 shell", "terminal shell"), Agent::label);
         let command = tab.agent.map_or("", Agent::command);
         let host = root::host(&tab.directory).unwrap_or_default();
-        let path = root::label(&root::join(host, &tab.cwd));
+        let path = root::label(&root::join(&host, &tab.cwd));
         let keywords = format!("{title} {kind} {command} {} {path}", tab.directory).to_lowercase();
         Self {
             target: Target::Tab(tab.id, tab.agent),

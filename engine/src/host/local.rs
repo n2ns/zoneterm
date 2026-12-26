@@ -1,5 +1,5 @@
 //! Shells on this machine. The only host is the local one.
-use super::{FileRead, Shell};
+use super::{FileRead, Host, Shell};
 use std::io;
 use std::path::PathBuf;
 use std::process::Command;
@@ -15,7 +15,7 @@ pub(crate) fn time_limit<'a>(command: &'a mut Command, limit: &[&str]) -> &'a mu
 /// Install n2n-server, and append the command line of its helper commands to a command that
 /// runs its arguments. The shell expands `$HOME` in the installed path.
 fn helper(command: &mut Command) -> &mut Command {
-    super::start_helper(LOCAL);
+    super::start_helper(&Host::Local);
     let script = format!(r#"exec {} "$@""#, super::helper_path());
     command.args(["/bin/sh", "-c", &script, "sh"])
 }
@@ -59,10 +59,7 @@ pub fn read_file(path: &str, limit: usize) -> FileRead {
     }
 }
 
-/// List `directory`, which ends in a slash, as NUL-terminated records: `d` and the name for
-/// a folder or a link to one, and `f` and the name for anything else when `include_files`. An
-/// empty record follows, then `./` and the name for each entry that Git ignores, and `.` if it
-/// ignores the folder itself.
+/// Append a command that writes the records that `directory_records` describes.
 pub(crate) fn list_directory<'a>(
     command: &'a mut Command,
     directory: &str,
@@ -74,15 +71,8 @@ pub(crate) fn list_directory<'a>(
         .arg(if include_files { "1" } else { "" })
 }
 
-/// The name of the local host in saved settings, history and layouts.
-pub const LOCAL: &str = if cfg!(target_os = "macos") {
-    "macOS"
-} else {
-    "Linux"
-};
-
-pub fn default_host() -> Option<String> {
-    Some(LOCAL.to_owned())
+pub fn default_host() -> Option<Host> {
+    Some(Host::Local)
 }
 
 /// `~` names the home directory. Any other directory must be absolute.
@@ -95,16 +85,13 @@ fn directory(path: &str) -> Option<PathBuf> {
 }
 
 /// Start in `path` and run the appended command without a shell.
-pub fn command(host: &str, path: &str) -> Option<std::process::Command> {
-    if host != LOCAL {
-        return None;
-    }
+pub fn command(path: &str) -> Option<std::process::Command> {
     let mut cmd = std::process::Command::new("/usr/bin/env");
     cmd.current_dir(directory(path)?);
     Some(cmd)
 }
 
-pub fn shell(_host: &str, path: &str) -> Shell {
+pub fn shell(path: &str) -> Shell {
     Shell {
         program: "/usr/bin/env",
         args: Vec::new(),
@@ -120,23 +107,24 @@ pub(crate) fn check_command_size(_program: &str, _args: &[String]) -> io::Result
 
 #[cfg(test)]
 mod tests {
-    use super::{LOCAL, command, shell};
+    use super::{command, shell};
+    use crate::host::{self, Host};
 
     #[test]
     fn runs_the_appended_command_in_the_requested_directory() {
-        let output = command(LOCAL, "/usr")
+        let output = command("/usr")
             .unwrap()
             .args(["/bin/sh", "-c", "pwd"])
             .output()
             .unwrap();
         assert_eq!(output.stdout, b"/usr\n");
-        assert!(command("Ubuntu_26", "/tmp").is_none());
-        assert!(command(LOCAL, "relative").is_none());
+        assert!(host::command(&Host::Wsl("Ubuntu_26".into()), "/tmp").is_none());
+        assert!(command("relative").is_none());
     }
 
     #[test]
     fn starts_in_home_for_a_tilde() {
-        let shell = shell(LOCAL, "~");
+        let shell = shell("~");
         assert_eq!(shell.directory, std::env::home_dir());
         assert!(shell.args.is_empty());
     }

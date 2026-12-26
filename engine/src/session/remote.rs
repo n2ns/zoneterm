@@ -10,7 +10,7 @@ const MAX_LOCKED_READ: usize = u16::MAX as usize;
 
 impl Session {
     pub(super) fn start_remote(
-        host: &str,
+        alias: &str,
         directory: &str,
         size: WindowSize,
         args: &[String],
@@ -27,13 +27,13 @@ impl Session {
         });
         let agent = launcher(args);
         let token = protocol::token()?;
-        let script = script(&token, args, policy, &host::ssh_helper_path(host));
+        let script = script(&token, args, policy, &host::ssh_helper_path(alias));
         proxy.state.lock().binding = Binding::new(token);
-        let (host, directory) = (host.to_owned(), directory.to_owned());
+        let (alias, directory) = (alias.to_owned(), directory.to_owned());
         std::thread::Builder::new()
             .name("SSH reader".into())
             .spawn(
-                move || match ssh::open(&host, &directory, &script, size, agent) {
+                move || match ssh::open(&alias, &directory, &script, size, agent) {
                     Ok((input, reader)) => {
                         if proxy.attach(input) {
                             read(&term, &proxy, reader);
@@ -184,7 +184,7 @@ pub(super) mod tests {
         }
     }
 
-    fn launch(host: &str) -> (Session, async_channel::Receiver<()>) {
+    fn launch(host: &Host) -> (Session, async_channel::Receiver<()>) {
         Session::launch(host, "/srv", SIZE, None, &LaunchPolicy::default()).unwrap()
     }
 
@@ -255,7 +255,7 @@ pub(super) mod tests {
 
     #[cfg(windows)]
     fn wsl(script: &str) -> String {
-        let mut command = host::command(host::TEST_HOST, "/").unwrap();
+        let mut command = host::command(&host::test_host(), "/").unwrap();
         let output = command.args(["/bin/sh", "-c", script]).output().unwrap();
         assert!(output.status.success(), "{script}: {output:?}");
         String::from_utf8(output.stdout).unwrap()
@@ -283,7 +283,7 @@ pub(super) mod tests {
             let home = home.to_owned();
             let linux = Self { server, home };
             let host = linux.server.host();
-            let login = std::thread::spawn(move || ssh::connect(&host));
+            let login = std::thread::spawn(move || ssh::connect(host.alias().unwrap()));
             let question = questions().recv_blocking().unwrap();
             question.answer(PASSWORD.to_owned().into());
             assert_eq!(login.join().unwrap(), Ok(()));
@@ -308,7 +308,7 @@ pub(super) mod tests {
         let home = wsl("mktemp -d /tmp/n2n-ssh-test.XXXXXXXXXX");
         let linux = Linux::log_in(home.trim(), |port| port);
         // The alias led to a Mac before.
-        host::remember_mac(&linux.server.host());
+        host::remember_mac(&linux.server.alias());
         let command = ["time-limit", "60", "/bin/sh", "-c", "sleep 31; echo done"];
         let (query, timeout) = (host::Query::default(), Duration::from_secs(60));
         let output = host::run_helper(&query, &linux.server.host(), &command, timeout).unwrap();

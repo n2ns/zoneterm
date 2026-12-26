@@ -3,7 +3,7 @@
 //! while requests come. Launch shells run the installed copy for their helper commands, so
 //! they need no tools from the host and keep working when ZoneTerm itself is moved. In WSL the
 //! server also reads the distribution's files with Linux calls.
-use super::{FileRead, Query, ssh};
+use super::{FileRead, Host, Query, ssh};
 use n2n_protocol::frames::*;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -62,17 +62,21 @@ use MAC as LOCAL;
 static SSH_BUILDS: LazyLock<Mutex<HashMap<String, &'static Build>>> =
     LazyLock::new(Default::default);
 
+fn ssh_build(alias: &str) -> Option<&'static Build> {
+    SSH_BUILDS.lock().unwrap().get(alias).copied()
+}
+
 /// The build for a host whose system is known.
-fn known_build(host: &str) -> Option<&'static Build> {
-    if ssh::alias(host).is_none() {
-        return Some(&LOCAL);
+fn known_build(host: &Host) -> Option<&'static Build> {
+    match host {
+        Host::Ssh(alias) => ssh_build(alias),
+        _ => Some(&LOCAL),
     }
-    SSH_BUILDS.lock().unwrap().get(host).copied()
 }
 
 /// Ask an SSH host which system it is. Its alias can lead to another machine than before.
-fn detect(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
-    let (process, _input, mut output) = ssh::Process::spawn(query, deadline, host, "uname -sm")?;
+fn detect(alias: &str, query: &Query, deadline: Instant) -> io::Result<()> {
+    let (process, _input, mut output) = ssh::Process::spawn(query, deadline, alias, "uname -sm")?;
     let (sender, system) = mpsc::channel();
     std::thread::Builder::new().spawn(move || {
         let mut text = String::new();
@@ -87,7 +91,7 @@ fn detect(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
         .into_iter()
         .find(|build| build.system == system.trim())
         .ok_or(io::ErrorKind::Unsupported)?;
-    SSH_BUILDS.lock().unwrap().insert(host.to_owned(), build);
+    SSH_BUILDS.lock().unwrap().insert(alias.to_owned(), build);
     Ok(())
 }
 
@@ -124,7 +128,7 @@ type Pending = Arc<Mutex<Option<HashMap<u32, mpsc::Sender<Reply>>>>>;
 /// The server of one distribution. Starting it locks only that distribution.
 type Slot = Arc<Mutex<Option<Arc<Server>>>>;
 
-static SERVERS: LazyLock<Mutex<HashMap<String, Slot>>> = LazyLock::new(Default::default);
+static SERVERS: LazyLock<Mutex<HashMap<Host, Slot>>> = LazyLock::new(Default::default);
 
 /// A server with no request for this long stops, so it does not keep the distribution running.
 /// Launch shells run the installed binary themselves.
@@ -142,15 +146,15 @@ enum Peer {
 impl Peer {
     /// Run `script` on `host` with the ID of its build as the first argument.
     fn spawn(
-        host: &str,
+        host: &Host,
         query: &Query,
         deadline: Instant,
         script: &str,
     ) -> io::Result<(Self, Input, Output)> {
         let id = known_build(host).ok_or(io::ErrorKind::Unsupported)?.id;
-        if ssh::alias(host).is_some() {
+        if let Host::Ssh(alias) = host {
             let script = format!("set -- {id}\n{script}");
-            let (process, input, output) = ssh::Process::spawn(query, deadline, host, &script)?;
+            let (process, input, output) = ssh::Process::spawn(query, deadline, alias, &script)?;
             return Ok((Self::Remote(process), Box::new(input), Box::new(output)));
         }
         query.check(deadline)?;
@@ -238,7 +242,7 @@ struct Server {
 }
 
 impl Server {
-    fn get(host: &str, query: &Query, deadline: Instant) -> io::Result<Arc<Self>> {
+    fn get(host: &Host, query: &Query, deadline: Instant) -> io::Result<Arc<Self>> {
         let slot = slot_of(host);
         let mut slot = lock_before(&slot, query, deadline)?;
         if let Some(server) = slot.as_ref()
@@ -247,8 +251,8 @@ impl Server {
             return Ok(server.clone());
         }
         *slot = None;
-        if ssh::alias(host).is_some() {
-            detect(host, query, deadline)?;
+        if let Host::Ssh(alias) = host {
+            detect(alias, query, deadline)?;
         }
         let server = match Self::launch(host, query, deadline)? {
             Some(server) => server,
@@ -261,7 +265,7 @@ impl Server {
         let server = Arc::new(server);
         *slot = Some(server.clone());
         // Over SSH, the terminals keep the connection open anyway.
-        if ssh::alias(host).is_some() {
+        if host.is_ssh() {
             return Ok(server);
         }
         let (weak, slot) = (Arc::downgrade(&server), slot_of(host));
@@ -299,7 +303,7 @@ impl Server {
     }
 
     /// The running server, or `None` if this build is not installed.
-    fn launch(host: &str, query: &Query, deadline: Instant) -> io::Result<Option<Self>> {
+    fn launch(host: &Host, query: &Query, deadline: Instant) -> io::Result<Option<Self>> {
         let (mut peer, input, mut output) = Peer::spawn(host, query, deadline, LAUNCH)?;
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let replies = pending.clone();
@@ -422,7 +426,7 @@ impl Drop for Server {
     }
 }
 
-fn server_command(host: &str) -> io::Result<std::process::Command> {
+fn server_command(host: &Host) -> io::Result<std::process::Command> {
     let command = super::command(host, "/").ok_or(io::ErrorKind::InvalidInput)?;
     #[cfg(test)]
     let command = tests::isolate(command);
@@ -449,7 +453,7 @@ fn lock_before<'a, T>(
 }
 
 /// The slot of the server of one distribution.
-fn slot_of(host: &str) -> Slot {
+fn slot_of(host: &Host) -> Slot {
     #[cfg(test)]
     if let Some(slot) = tests::isolated_slot() {
         return slot;
@@ -457,7 +461,7 @@ fn slot_of(host: &str) -> Slot {
     SERVERS
         .lock()
         .unwrap()
-        .entry(host.to_owned())
+        .entry(host.clone())
         .or_default()
         .clone()
 }
@@ -489,7 +493,7 @@ fn unusable(code: i32, message: &str) -> io::Error {
     io::Error::new(kind, message)
 }
 
-fn install(host: &str, query: &Query, deadline: Instant) -> io::Result<()> {
+fn install(host: &Host, query: &Query, deadline: Instant) -> io::Result<()> {
     let Build {
         binary, running, ..
     } = known_build(host).ok_or(io::ErrorKind::Unsupported)?;
@@ -521,8 +525,8 @@ pub(crate) fn helper_path() -> String {
 }
 
 /// n2n-server on an SSH host, quoted for a launch shell. A host of an unknown system has none.
-pub(crate) fn ssh_helper_path(host: &str) -> String {
-    installed_path(known_build(host).unwrap_or(&LINUX))
+pub(crate) fn ssh_helper_path(alias: &str) -> String {
+    installed_path(ssh_build(alias).unwrap_or(&LINUX))
 }
 
 fn installed_path(build: &Build) -> String {
@@ -531,9 +535,9 @@ fn installed_path(build: &Build) -> String {
 
 /// Install and start the server before a launch shell needs its helper commands. A failure
 /// leaves those commands unavailable, as their callers allow.
-pub fn start_helper(host: &str) {
+pub fn start_helper(host: &Host) {
     // The first login copies n2n-server, which takes a while on a slow link.
-    let limit = if ssh::alias(host).is_some() { 120 } else { 30 };
+    let limit = if host.is_ssh() { 120 } else { 30 };
     let deadline = Instant::now() + Duration::from_secs(limit);
     let _ = Server::get(host, &Query::default(), deadline);
 }
@@ -542,7 +546,7 @@ pub fn start_helper(host: &str) {
 /// fails.
 pub(crate) fn run_helper(
     query: &Query,
-    host: &str,
+    host: &Host,
     args: &[&str],
     timeout: Duration,
 ) -> io::Result<Option<Vec<u8>>> {
@@ -554,7 +558,7 @@ pub(crate) fn run_helper(
 /// includes the start unless it is longer than a start may take.
 fn request(
     query: &Query,
-    host: &str,
+    host: &Host,
     operation: u8,
     payload: &[u8],
     timeout: Duration,
@@ -567,7 +571,7 @@ fn request(
 }
 
 /// Read the regular file at `path` on the host if it has at most `limit` bytes.
-pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRead {
+pub fn read_file(query: &Query, host: &Host, path: &str, limit: usize) -> FileRead {
     let mut payload = (limit as u64).to_le_bytes().to_vec();
     payload.extend_from_slice(path.as_bytes());
     match request(query, host, READ_FILE, &payload, Duration::from_secs(30)) {
@@ -585,7 +589,7 @@ pub fn read_file(query: &Query, host: &str, path: &str, limit: usize) -> FileRea
 /// it cannot run n2n-server.
 pub fn check_session(
     query: &Query,
-    host: &str,
+    host: &Host,
     client: &str,
     id: &str,
     cwd: &str,

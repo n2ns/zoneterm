@@ -2,7 +2,7 @@ use super::*;
 use crate::{session::Launch, workspace::hosts::HostContext};
 use gpui::Anchor;
 use std::{cell::Cell, rc::Rc};
-use zoneterm_engine::host::windows;
+use zoneterm_engine::host::Host;
 
 impl Workspace {
     pub(super) fn directory_launch_button(
@@ -122,7 +122,7 @@ impl Workspace {
         } else {
             None
         };
-        let windows = host.name == windows::NAME;
+        let windows = host.id == Host::Windows;
         let shell = if windows {
             "PowerShell"
         } else {
@@ -229,16 +229,14 @@ impl Workspace {
                             }))
                             .children(pending.map(|text| caption(text.to_owned())))
                             .when(elsewhere, |s| {
-                                let others = self
-                                    .host()
-                                    .locations()
-                                    .filter(|other| other.name != host.name);
+                                let others =
+                                    self.hosts().locations().filter(|other| other.id != host.id);
                                 s.child(self.menu_separator())
                                     .child(caption(
                                         tr!("在其他位置新建", "New in another location").to_owned(),
                                     ))
                                     .children(others.enumerate().map(|(i, other)| {
-                                        let name = other.name.clone();
+                                        let name = other.id.clone();
                                         item(("launch-location", i).into())
                                             .on_click(cx.listener(
                                                 move |this, e: &ClickEvent, win, cx| {

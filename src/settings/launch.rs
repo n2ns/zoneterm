@@ -1,4 +1,5 @@
 use super::{Agent, Deserialize, Serialize, Settings};
+use zoneterm_engine::host::Host;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LaunchDefault {
@@ -9,18 +10,18 @@ pub(crate) enum LaunchDefault {
 }
 
 impl Settings {
-    pub(crate) fn launch_default(&self, host: &str, root: Option<&str>) -> LaunchDefault {
+    pub(crate) fn launch_default(&self, host: &Host, root: Option<&str>) -> LaunchDefault {
         root.and_then(|root| self.launch_override(host, root))
             .unwrap_or(self.launch_default)
     }
 
-    pub(crate) fn launch_override(&self, host: &str, root: &str) -> Option<LaunchDefault> {
+    pub(crate) fn launch_override(&self, host: &Host, root: &str) -> Option<LaunchDefault> {
         self.launch_overrides.get(host, root)
     }
 
     pub(crate) fn set_launch_default(
         &mut self,
-        host: &str,
+        host: &Host,
         root: Option<&str>,
         value: Option<LaunchDefault>,
     ) {
@@ -44,15 +45,33 @@ mod tests {
         fields.remove("launch_default");
         fields.remove("launch_overrides");
         let mut prefs: Settings = serde_json::from_value(legacy).unwrap();
-        assert_eq!(prefs.launch_default("Ubuntu", Some("/work")), Ask);
-        prefs.set_launch_default("Ubuntu", None, Some(Shell));
-        prefs.set_launch_default("Ubuntu", Some("/work/"), Some(Ask));
-        assert_eq!(prefs.launch_default("Ubuntu", Some("/work")), Ask);
-        assert_eq!(prefs.launch_default("Ubuntu", Some("/work/src")), Shell);
-        assert_eq!(prefs.launch_default("Debian", Some("/work")), Shell);
-        assert_eq!(prefs.launch_default("Ubuntu", None), Shell);
-        prefs.set_launch_default("Ubuntu", Some("/work"), None);
-        assert_eq!(prefs.launch_default("Ubuntu", Some("/work")), Shell);
+        assert_eq!(
+            prefs.launch_default(&Host::from_name("Ubuntu"), Some("/work")),
+            Ask
+        );
+        prefs.set_launch_default(&Host::from_name("Ubuntu"), None, Some(Shell));
+        prefs.set_launch_default(&Host::from_name("Ubuntu"), Some("/work/"), Some(Ask));
+        assert_eq!(
+            prefs.launch_default(&Host::from_name("Ubuntu"), Some("/work")),
+            Ask
+        );
+        assert_eq!(
+            prefs.launch_default(&Host::from_name("Ubuntu"), Some("/work/src")),
+            Shell
+        );
+        assert_eq!(
+            prefs.launch_default(&Host::from_name("Debian"), Some("/work")),
+            Shell
+        );
+        assert_eq!(
+            prefs.launch_default(&Host::from_name("Ubuntu"), None),
+            Shell
+        );
+        prefs.set_launch_default(&Host::from_name("Ubuntu"), Some("/work"), None);
+        assert_eq!(
+            prefs.launch_default(&Host::from_name("Ubuntu"), Some("/work")),
+            Shell
+        );
         assert!(prefs.launch_overrides.is_empty());
     }
 }

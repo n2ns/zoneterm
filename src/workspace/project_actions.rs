@@ -2,6 +2,7 @@
 use super::projects::AfterClose;
 use super::{Context, Tab, Workspace};
 use crate::{CloseTarget, root};
+use zoneterm_engine::host::Host;
 
 impl Workspace {
     pub(super) fn current_project_index(&self) -> Option<usize> {
@@ -30,13 +31,13 @@ impl Workspace {
             .map_or(0, |root| self.project_tabs(root).len())
     }
 
-    pub(super) fn set_start_directory(&mut self, host: &str, directory: String) {
+    pub(super) fn set_start_directory(&mut self, host: &Host, directory: String) {
         self.projects
-            .set_start_directory(&mut self.host, host, directory);
+            .set_start_directory(&mut self.hosts, host, directory);
     }
 
     pub(super) fn load_project(&mut self, index: usize, cx: &mut Context<Self>) {
-        if !self.projects.select(index, &mut self.tabs, &mut self.host) {
+        if !self.projects.select(index, &mut self.tabs, &mut self.hosts) {
             return;
         }
         self.clear_tab_input();
@@ -98,7 +99,7 @@ impl Workspace {
     }
 
     pub(super) fn close_project(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some((root, ids, after)) = self.projects.close(index, &mut self.tabs, &mut self.host)
+        let Some((root, ids, after)) = self.projects.close(index, &mut self.tabs, &mut self.hosts)
         else {
             return;
         };

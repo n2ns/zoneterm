@@ -359,7 +359,7 @@ impl Workspace {
                         .items_center()
                         .justify_center()
                         .text_color(ink.rgb(MUTED))
-                        .child(match self.host().of(&tab.directory) {
+                        .child(match self.hosts().of(&tab.directory) {
                             host if host.connecting || !host.loaded => {
                                 let alias = host.label();
                                 tr_fmt!("正在连接 {alias}…", "Connecting to {alias}…")

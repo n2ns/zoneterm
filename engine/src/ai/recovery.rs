@@ -1,11 +1,14 @@
 //! Read-only session verification shared by startup and idle hibernation.
-use crate::{Agent, SessionId, host};
+use crate::{
+    Agent, SessionId,
+    host::{self, Host},
+};
 
 /// Whether the session's resume records are in place for `cwd`. A hibernation candidate also
 /// needs an idle foreground process owned by its launcher. See
 /// `host::check_session` for errors.
 pub fn check_session(
-    host: &str,
+    host: &Host,
     cwd: &str,
     agent: Agent,
     id: &SessionId,
@@ -40,9 +43,27 @@ mod tests {
         let query = host::Query::default();
         for launcher in [None, Some(123)] {
             assert!(
-                !check_session("", "/home/demo", Agent::Codex, &invalid, &query, launcher).unwrap()
+                !check_session(
+                    &Host::default(),
+                    "/home/demo",
+                    Agent::Codex,
+                    &invalid,
+                    &query,
+                    launcher
+                )
+                .unwrap()
             );
-            assert!(!check_session("", "home/demo", Agent::Codex, &id, &query, launcher).unwrap());
+            assert!(
+                !check_session(
+                    &Host::default(),
+                    "home/demo",
+                    Agent::Codex,
+                    &id,
+                    &query,
+                    launcher
+                )
+                .unwrap()
+            );
         }
     }
 }

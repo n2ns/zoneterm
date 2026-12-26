@@ -42,7 +42,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_color(ink.rgb(MUTED))
-                    .child(root::folder(&self.host().name, parent)),
+                    .child(root::folder(&self.host().id, parent)),
             )
             .when(has_rows, |header| {
                 let visible = self.settings().preview_line_numbers;

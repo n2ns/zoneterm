@@ -116,7 +116,7 @@ impl Workspace {
             self.text.cancel_composition();
         }
         self.projects
-            .select_tab(&mut self.tabs, &mut self.host, index);
+            .select_tab(&mut self.tabs, &mut self.hosts, index);
         self.text.edit = None;
         self.error = None;
         self.sync_visible_tabs(cx);

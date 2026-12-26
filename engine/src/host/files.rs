@@ -1,3 +1,5 @@
+//! Files as the words that a shell or an AI client on a host reads.
+use super::{Host, Query};
 use std::path::PathBuf;
 #[cfg(windows)]
 use std::path::{Component, Path, Prefix};
@@ -11,7 +13,7 @@ const CONVERT: &str = r#"for file do
 done"#;
 
 #[cfg(windows)]
-fn supported(path: &Path, distro: &str) -> bool {
+fn supported(path: &Path, host: &Host) -> bool {
     if !path.is_absolute() || !path.to_str().is_some_and(|s| !s.contains(char::is_control)) {
         return false;
     }
@@ -20,9 +22,9 @@ fn supported(path: &Path, distro: &str) -> bool {
     };
     match prefix.kind() {
         Prefix::Disk(_) | Prefix::VerbatimDisk(_) => true,
-        Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) => {
-            (host.eq_ignore_ascii_case("wsl$") || host.eq_ignore_ascii_case("wsl.localhost"))
-                && share.eq_ignore_ascii_case(distro)
+        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+            (server.eq_ignore_ascii_case("wsl$") || server.eq_ignore_ascii_case("wsl.localhost"))
+                && matches!(host, Host::Wsl(distro) if share.eq_ignore_ascii_case(distro))
         }
         _ => false,
     }
@@ -63,14 +65,41 @@ fn windows_word(path: &str, cmd: bool) -> String {
     word + "'"
 }
 
+/// Insert a file of `host` as a draft, into its shell or into an AI client if `ai`. A shell of
+/// Windows itself can be the Command Prompt, which `cmd` tells.
+pub fn file_reference(host: &Host, path: &str, ai: bool, cmd: bool) -> Option<String> {
+    match host {
+        Host::Windows => Some(windows_reference(path, cmd)),
+        _ => reference(path, ai),
+    }
+}
+
+/// Files dropped from the desktop of this computer, as words for a shell on `host`. See
+/// `file_reference` for `cmd`.
+pub fn dropped_files(
+    query: &Query,
+    host: &Host,
+    files: &[PathBuf],
+    cmd: bool,
+) -> Result<String, &'static str> {
+    match host {
+        Host::Windows => windows_words(files, cmd),
+        Host::Ssh(_) => Err(tr!(
+            "SSH 终端暂不支持拖入文件",
+            "Dropping files is not supported in SSH terminals yet."
+        )),
+        _ => convert(query, host, files),
+    }
+}
+
 /// Insert a file of Windows itself into one of its shells as a draft.
-pub(crate) fn windows_reference(path: &str, cmd: bool) -> String {
-    let path = zoneterm_engine::host::windows::native(path);
+fn windows_reference(path: &str, cmd: bool) -> String {
+    let path = super::windows::native(path);
     format!("{} ", windows_word(&path, cmd))
 }
 
 /// Dropped files as words for a shell of Windows itself.
-pub(crate) fn windows_words(files: &[PathBuf], cmd: bool) -> Result<String, &'static str> {
+fn windows_words(files: &[PathBuf], cmd: bool) -> Result<String, &'static str> {
     let words: Option<Vec<_>> = files
         .iter()
         .map(|file| {
@@ -85,7 +114,7 @@ pub(crate) fn windows_words(files: &[PathBuf], cmd: bool) -> Result<String, &'st
 }
 
 /// Insert a reference as a draft, without submitting it or accepting a CLI suggestion.
-pub(crate) fn reference(path: &str, ai: bool) -> Option<String> {
+fn reference(path: &str, ai: bool) -> Option<String> {
     if !valid_path(path) {
         return None;
     }
@@ -116,11 +145,7 @@ fn shell_words(output: &[u8], count: usize) -> Option<String> {
 
 /// Shells on macOS run on this machine, so a dropped path needs no conversion.
 #[cfg(not(windows))]
-pub(crate) fn convert(
-    _query: &zoneterm_engine::host::Query,
-    _host: &str,
-    files: &[PathBuf],
-) -> Result<String, &'static str> {
+fn convert(_query: &Query, _host: &Host, files: &[PathBuf]) -> Result<String, &'static str> {
     let words: Option<Vec<_>> = files
         .iter()
         .map(|file| {
@@ -138,18 +163,14 @@ pub(crate) fn convert(
 }
 
 #[cfg(windows)]
-pub(crate) fn convert(
-    query: &zoneterm_engine::host::Query,
-    distro: &str,
-    files: &[PathBuf],
-) -> Result<String, &'static str> {
-    if files.is_empty() || !files.iter().all(|p| supported(p, distro)) {
+fn convert(query: &Query, host: &Host, files: &[PathBuf]) -> Result<String, &'static str> {
+    if files.is_empty() || !files.iter().all(|p| supported(p, host)) {
         return Err(tr!(
             "请拖入本机磁盘或当前 WSL 发行版中的文件",
             "Drop files from a local drive or the current WSL distribution."
         ));
     }
-    let mut command = zoneterm_engine::host::command(distro, "/")
+    let mut command = super::command(host, "/")
         .ok_or(tr!("WSL 发行版名称无效", "Invalid WSL distribution name."))?;
     let output = query
         .run(
@@ -240,8 +261,8 @@ mod tests {
         let dir = temporary.path().to_owned();
         let file = dir.join("it's 图.png");
         std::fs::write(&file, "").unwrap();
-        let query = zoneterm_engine::host::Query::default();
-        let host = zoneterm_engine::host::LOCAL;
+        let query = Query::default();
+        let host = &Host::Local;
         let quoted = convert(&query, host, &[file.clone(), dir.clone()]);
         let missing = convert(&query, host, &[dir.join("missing")]);
         let path = dir.to_str().unwrap();
@@ -257,12 +278,13 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn rejects_other_distros_network_shares_and_control_characters() {
+        let ubuntu = Host::Wsl("Ubuntu_26".into());
         for valid in [
             r"D:\1 2.jpg",
             r"\\wsl.localhost\Ubuntu_26\home\x",
             r"\\WSL$\ubuntu_26\tmp",
         ] {
-            assert!(supported(Path::new(valid), "Ubuntu_26"));
+            assert!(supported(Path::new(valid), &ubuntu));
         }
         for invalid in [
             r"D:relative",
@@ -271,7 +293,7 @@ mod tests {
             r"\\.\COM1",
             "D:\\x\ry",
         ] {
-            assert!(!supported(Path::new(invalid), "Ubuntu_26"));
+            assert!(!supported(Path::new(invalid), &ubuntu));
         }
     }
 }

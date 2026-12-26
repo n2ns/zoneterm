@@ -15,6 +15,7 @@ use ai::SavedAi;
 use gpui::Context;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use zoneterm_engine::host::Host;
 
 // Decode only this distribution. Unknown or older entries in the same file must survive a save.
 type Layouts = BTreeMap<String, serde_json::Value>;
@@ -71,8 +72,8 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
-    fn replace(layouts: &mut Layouts, host: String, next: Self) -> std::io::Result<()> {
-        if let Some(data) = layouts.get(&host) {
+    fn replace(layouts: &mut Layouts, host: Host, next: Self) -> std::io::Result<()> {
+        if let Some(data) = layouts.get(&*host.name()) {
             // Preserve unknown formats and oversized layouts. A recognized layout
             // with a stale path must still be replaceable by the next valid one.
             let previous = Self::decode(data.clone()).ok_or(std::io::ErrorKind::InvalidData)?;
@@ -80,20 +81,20 @@ impl Snapshot {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
         }
-        layouts.insert(host, serde_json::to_value(next)?);
+        layouts.insert(host.name().into_owned(), serde_json::to_value(next)?);
         Ok(())
     }
 
-    pub(super) fn load(host: &str) -> Option<Self> {
+    pub(super) fn load(host: &Host) -> Option<Self> {
         settings::read::<Layouts>(&placement::slot()?.layouts)
-            .remove(host)
+            .remove(&*host.name())
             .and_then(Self::decode)
     }
 
     pub(super) fn capture(app: &Workspace) -> Self {
         let projects = app
             .projects
-            .states(&app.tabs, &app.host)
+            .states(&app.tabs, &app.hosts)
             .map(|(root, panes, active, cwd)| ProjectLayout {
                 root: root.into(),
                 cwd: cwd.into(),
@@ -216,14 +217,14 @@ impl Snapshot {
 
 impl Workspace {
     pub(crate) fn save_layout(&self) {
-        if self.host.own().name.is_empty() {
+        if self.hosts.own().id.is_unknown() {
             return;
         }
         let Some(slot) = placement::slot() else {
             return;
         };
         let snapshot = Snapshot::capture(self);
-        let host = self.host.own().name.clone();
+        let host = self.hosts.own().id.clone();
         self.storage.submit(move || {
             if let Err(e) = settings::update(&slot.layouts, |layouts| {
                 Snapshot::replace(layouts, host, snapshot)
@@ -252,7 +253,10 @@ impl Workspace {
         self.sidebar.activity = saved.activity_selected && !saved.tree_selected;
         self.sidebar.width = saved.sidebar_width;
         let Some(current) = saved.current else {
-            self.open(root::join(&self.host.name, &self.host.directory), cx);
+            self.open(
+                root::join(&self.hosts.current().id, &self.hosts.current().directory),
+                cx,
+            );
             if saved.tree_selected {
                 self.open_project_tree(cx);
             }
@@ -260,7 +264,7 @@ impl Workspace {
         };
         for project in &saved.projects {
             if let Some(host) = root::host(&project.root) {
-                self.host.ensure(host);
+                self.hosts.ensure(&host);
             }
         }
         // Read the final project's directory only after all shells have been installed.

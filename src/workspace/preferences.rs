@@ -3,6 +3,7 @@
 
 use crate::ui::preferences::Section;
 use gpui::{Context, SharedString, Window};
+use zoneterm_engine::host::Host;
 
 use super::Workspace;
 use crate::i18n::LanguagePreference;
@@ -62,8 +63,8 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn toggle_pin(&mut self, host: &str, path: &str, cx: &mut Context<Self>) {
-        let Some(context) = self.host.named(host) else {
+    pub(crate) fn toggle_pin(&mut self, host: &Host, path: &str, cx: &mut Context<Self>) {
+        let Some(context) = self.hosts.get(host) else {
             return;
         };
         let pin = !context.pinned.iter().any(|p| p == path);
@@ -72,7 +73,7 @@ impl Workspace {
     }
 
     /// Drop a folder from the recent and the pinned ones.
-    pub(crate) fn forget_dir(&mut self, host: &str, path: &str, cx: &mut Context<Self>) {
+    pub(crate) fn forget_dir(&mut self, host: &Host, path: &str, cx: &mut Context<Self>) {
         for edit in [DirectoryEdit::Forget, DirectoryEdit::Pin(false)] {
             self.edit_directory(host, edit, path, cx);
         }
@@ -81,8 +82,8 @@ impl Workspace {
 
     /// Drop an SSH host from the locations, with its folders and its workspaces, which have no
     /// terminals. A connection to it stays open for this window.
-    pub(crate) fn forget_host(&mut self, name: &str, cx: &mut Context<Self>) {
-        let here = |root: &str| root::host(root) == Some(name);
+    pub(crate) fn forget_host(&mut self, host: &Host, cx: &mut Context<Self>) {
+        let here = |root: &str| root::host(root).as_ref() == Some(host);
         if self.tabs.iter().any(|tab| here(&tab.directory)) {
             return;
         }
@@ -91,11 +92,11 @@ impl Workspace {
             let Some(index) = index else { break };
             self.close_project(index, cx);
         }
-        self.host.remove(name);
+        self.hosts.remove(host);
         let (tx, rx) = async_channel::bounded(1);
-        let name = name.to_owned();
+        let host = host.clone();
         self.storage.submit(move || {
-            let _ = tx.try_send(settings::forget_host(&name));
+            let _ = tx.try_send(settings::forget_host(&host));
         });
         cx.spawn(async move |view, cx| {
             if let Ok(Err(e)) = rx.recv().await {
@@ -110,23 +111,29 @@ impl Workspace {
     }
 
     pub(super) fn remember_dir(&mut self, dir: &str, cx: &mut Context<Self>) {
-        let host = self.host.name.clone();
+        let host = self.hosts.current().id.clone();
         self.set_start_directory(&host, dir.to_owned());
-        if !self.host.recent.first().is_some_and(|p| p == dir) {
+        if !self
+            .hosts
+            .current()
+            .recent
+            .first()
+            .is_some_and(|p| p == dir)
+        {
             self.edit_directory(&host, DirectoryEdit::Visit, dir, cx);
         }
     }
 
     fn edit_directory(
         &mut self,
-        host: &str,
+        host: &Host,
         edit: DirectoryEdit,
         path: &str,
         cx: &mut Context<Self>,
     ) {
         let Some(write) = self
-            .host
-            .named_mut(host)
+            .hosts
+            .get_mut(host)
             .and_then(|h| h.edit_directory(edit, path))
         else {
             return;
@@ -135,7 +142,7 @@ impl Workspace {
         cx.spawn(async move |view, cx| {
             let saved = pending.await;
             let _ = view.update(cx, |app, cx| {
-                let Some(context) = app.host.named_mut(&saved.host) else {
+                let Some(context) = app.hosts.get_mut(&saved.host) else {
                     return;
                 };
                 match context.folders_saved(saved) {
@@ -340,7 +347,7 @@ impl Workspace {
             }
             page.select(section);
             if section == Section::Ai {
-                let host = self.host.name.clone();
+                let host = self.hosts.current().id.clone();
                 self.refresh_clients(&host, cx);
             }
             self.text.cancel_composition();
@@ -407,7 +414,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.settings
-            .set_launch_default(&self.host.name, root.map(root::path), value);
+            .set_launch_default(&self.hosts.current().id, root.map(root::path), value);
         self.save_settings(cx);
     }
 

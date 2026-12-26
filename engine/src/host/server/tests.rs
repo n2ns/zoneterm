@@ -1,7 +1,7 @@
 //! Host integration fixtures. Never change HOME for the test runner or target
 //! processes by name. Each test owns one temporary directory and server slot.
 use super::*;
-use crate::host::TEST_HOST as HOST;
+use crate::host::test_host;
 use std::cell::RefCell;
 use std::process::Command;
 
@@ -11,8 +11,8 @@ thread_local! {
 
 /// As if `host` had been a Mac so far.
 #[cfg(windows)]
-pub(in crate::host) fn remember_mac(host: &str) {
-    SSH_BUILDS.lock().unwrap().insert(host.to_owned(), &MAC);
+pub(in crate::host) fn remember_mac(alias: &str) {
+    SSH_BUILDS.lock().unwrap().insert(alias.to_owned(), &MAC);
 }
 
 pub(super) fn isolated_slot() -> Option<Slot> {
@@ -39,7 +39,7 @@ impl Fixture {
             "/tmp"
         };
         let prefix = format!("{root}/n2n-server-test.");
-        let output = crate::host::command(HOST, "/")
+        let output = crate::host::command(&test_host(), "/")
             .unwrap()
             .args(["mktemp", "-d", &format!("{prefix}XXXXXXXXXX")])
             .output()
@@ -80,7 +80,7 @@ impl Drop for Fixture {
         if let Some((_, slot)) = ACTIVE.replace(None) {
             slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         }
-        let _ = crate::host::command(HOST, "/")
+        let _ = crate::host::command(&test_host(), "/")
             .unwrap()
             .args(["/bin/rm", "-rf", &self.0])
             .status();
@@ -89,7 +89,7 @@ impl Drop for Fixture {
 
 fn shell(script: &str) -> Vec<u8> {
     assert!(isolated_slot().is_some());
-    let output = server_command(HOST)
+    let output = server_command(&test_host())
         .unwrap()
         .args(["/bin/sh", "-c", script, "sh", LOCAL.id])
         .stderr(Stdio::inherit())
@@ -101,7 +101,7 @@ fn shell(script: &str) -> Vec<u8> {
 
 fn connect() -> Arc<Server> {
     Server::get(
-        HOST,
+        &test_host(),
         &Query::default(),
         Instant::now() + Duration::from_secs(30),
     )
@@ -196,7 +196,7 @@ fn a_stuck_server_is_replaced() {
     assert!(
         !check_session(
             &Query::default(),
-            HOST,
+            &test_host(),
             "claude",
             "00000000-0000-0000-0000-000000000000",
             "/tmp",
@@ -229,7 +229,7 @@ fn an_install_removes_only_old_copies_that_no_process_runs() {
         # Another ZoneTerm has just installed the third one and is about to start it.
         touch -t 202601010000 "$HOME/.n2n-server/running" "$HOME/.n2n-server/idle""#,
     );
-    let mut other = server_command(HOST)
+    let mut other = server_command(&test_host())
         .unwrap()
         .args([
             "/bin/sh",
@@ -242,7 +242,7 @@ fn an_install_removes_only_old_copies_that_no_process_runs() {
         .unwrap();
     let mut output = other.stdout.take().unwrap();
     assert!(matches!(read_frame(&mut output), Ok(Some((0, DATA, _)))));
-    slot_of(HOST).lock().unwrap().take();
+    slot_of(&test_host()).lock().unwrap().take();
     shell(r#"rm "$HOME/.n2n-server/$1/n2n-server""#);
     connect();
     let left = shell(r#"ls "$HOME/.n2n-server""#);
@@ -261,7 +261,7 @@ fn a_cancelled_request_starts_nothing() {
     let (owner, query) = Query::cancellable();
     drop(owner);
     let start = Instant::now();
-    let result = request(&query, HOST, READ_FILE, &[], Duration::from_secs(1));
+    let result = request(&query, &test_host(), READ_FILE, &[], Duration::from_secs(1));
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
     assert!(start.elapsed() < Duration::from_millis(100));
     shell(r#"[ ! -e "$HOME/.n2n-server" ]"#);
@@ -275,7 +275,7 @@ fn installs_the_server_and_reads_through_it() {
     let read = |name: &str| {
         read_file(
             &Query::default(),
-            HOST,
+            &test_host(),
             &format!("{}/{}", fixture.0, name),
             8,
         )
@@ -288,7 +288,7 @@ fn installs_the_server_and_reads_through_it() {
     assert!(matches!(read(""), FileRead::NotFile));
     assert!(matches!(read("fifo"), FileRead::NotFile));
     assert!(matches!(
-        read_file(&Query::default(), HOST, "/dev/zero", 8),
+        read_file(&Query::default(), &test_host(), "/dev/zero", 8),
         FileRead::NotFile
     ));
     assert!(matches!(read("large"), FileRead::TooLarge));
@@ -320,7 +320,7 @@ fn an_idle_server_stops() {
 #[ignore = "requires a local host"]
 fn helper_commands_run_the_installed_server() {
     let fixture = Fixture::new();
-    let mut command = crate::host::command(HOST, "/").unwrap();
+    let mut command = crate::host::command(&test_host(), "/").unwrap();
     command.env("HOME", &fixture.0);
     let output = crate::host::time_limit(&mut command, &["5"])
         .args(["/bin/echo", "limited"])
@@ -344,7 +344,7 @@ fn a_check_with_a_launcher_fails_without_the_server() {
     assert!(
         !check_session(
             &Query::default(),
-            HOST,
+            &test_host(),
             "claude",
             "00000000-0000-0000-0000-000000000000",
             "/tmp",
@@ -353,6 +353,6 @@ fn a_check_with_a_launcher_fails_without_the_server() {
         )
         .unwrap()
     );
-    assert!(slot_of(HOST).lock().unwrap().is_none());
+    assert!(slot_of(&test_host()).lock().unwrap().is_none());
     shell(r#"[ ! -e "$HOME/.n2n-server" ]"#);
 }

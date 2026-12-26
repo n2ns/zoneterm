@@ -6,7 +6,6 @@ use crate::panes::{Arrangement, Destination, Direction, Divider, DividerId};
 use crate::ui::{LaunchTarget, Menu, overlays::FullscreenPanel};
 use crate::{root, session::Launch};
 use gpui::Point;
-use zoneterm_engine::host::ssh;
 
 impl Workspace {
     pub(crate) fn toggle_fullscreen(&mut self, win: &mut Window, cx: &mut Context<Self>) {
@@ -189,7 +188,7 @@ impl Workspace {
         self.projects.arrange(mode, self.pane_area(win));
         // Only a failure below may skip activation. Activation clears older errors anyway.
         self.error = None;
-        let directory = self.host.directory.clone();
+        let directory = self.hosts.current().directory.clone();
         for _ in self.projects.panes().len()..min_panes(mode) {
             let last = self.projects.panes().last().copied();
             self.launch_at(directory.clone(), last, launch.clone(), cx);
@@ -232,7 +231,9 @@ impl Workspace {
                 Some(tab) => &tab.directory,
                 None => return,
             },
-            LaunchTarget::Arrange(_) => self.project_root().unwrap_or(&self.host.directory),
+            LaunchTarget::Arrange(_) => self
+                .project_root()
+                .unwrap_or(&self.hosts.current().directory),
         };
         let host = self.target_host(&target);
         let launch = match host.default_launch(&self.settings, root) {
@@ -296,8 +297,8 @@ impl Workspace {
     /// The host where the launcher starts a terminal for `target`.
     pub(crate) fn target_host(&self, target: &LaunchTarget) -> &HostContext {
         match target {
-            LaunchTarget::Workspace(root) => self.host.of(root),
-            _ => &self.host,
+            LaunchTarget::Workspace(root) => self.hosts.of(root),
+            _ => self.hosts.current(),
         }
     }
 
@@ -311,7 +312,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let host = self.target_host(&target);
-        let login = (!host.ready() && ssh::alias(&host.name).is_some()).then(|| host.name.clone());
+        let login = (!host.ready() && host.id.is_ssh()).then(|| host.id.clone());
         self.overlays.launcher = Some((target, bounds));
         self.overlays.search = None;
         self.text.cancel_composition();

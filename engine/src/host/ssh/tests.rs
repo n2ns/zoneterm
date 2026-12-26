@@ -75,7 +75,7 @@ fn text(reader: &mut Reader, end: &str) -> String {
 fn a_new_server_is_recorded_only_after_confirmation() {
     let _turn = turn();
     let server = password_server();
-    let host = server.host();
+    let host = server.alias();
     let key = format!("key of [127.0.0.1]:{}", server.port());
 
     let (result, asked) = answering(&[None], || connect(&host));
@@ -99,7 +99,7 @@ fn a_new_server_is_recorded_only_after_confirmation() {
 fn a_changed_or_unrecorded_key_never_receives_a_password() {
     let _turn = turn();
     let server = password_server();
-    let host = server.host();
+    let host = server.alias();
     let other = new_key().public_key().to_openssh().unwrap();
     let line = format!("[127.0.0.1]:{} {other}\n", server.port());
 
@@ -133,7 +133,7 @@ fn a_changed_or_unrecorded_key_never_receives_a_password() {
 fn a_changed_key_is_replaced_once_the_user_agrees() {
     let _turn = turn();
     let server = password_server();
-    let host = server.host();
+    let host = server.alias();
     let old = new_key().public_key().to_openssh().unwrap();
     let name = format!("[127.0.0.1]:{}", server.port());
     std::fs::write(
@@ -158,7 +158,7 @@ fn a_login_goes_on_when_the_server_did_not_wait_for_the_decision() {
         patience: Some(Duration::from_secs(1)),
         ..Default::default()
     });
-    let host = server.host();
+    let host = server.alias();
     let old = new_key().public_key().to_openssh().unwrap();
     let line = format!("[127.0.0.1]:{} {old}\n", server.port());
     std::fs::write(server.known_hosts(), line).unwrap();
@@ -184,7 +184,7 @@ fn a_login_goes_on_when_the_server_did_not_wait_for_the_decision() {
 fn a_changed_key_in_a_file_of_the_system_is_refused() {
     let _turn = turn();
     let server = password_server();
-    let host = server.host();
+    let host = server.alias();
     let old = new_key().public_key().to_openssh().unwrap();
     // The message names the line there.
     let global = server.known_hosts().with_file_name("global");
@@ -207,7 +207,7 @@ fn a_key_recorded_without_the_port_is_trusted() {
         ..Default::default()
     };
     let server = Server::with_key(policy, key);
-    let host = server.host();
+    let host = server.alias();
     let question = format!("key of [127.0.0.1]:{}", server.port());
 
     // Another key without the port may belong to another server at this address.
@@ -250,7 +250,7 @@ fn a_revoked_key_is_refused_even_if_it_is_known() {
         ..Default::default()
     };
     let server = Server::with_key(policy, key);
-    let host = server.host();
+    let host = server.alias();
     let line = format!("[127.0.0.1]:{} {known}\n", server.port());
     std::fs::write(server.known_hosts(), &line).unwrap();
     let file = server.known_hosts().with_file_name("revoked");
@@ -291,7 +291,7 @@ fn a_server_shows_the_key_that_is_recorded_without_the_port() {
     let server = Server::with_keys(policy, vec![new_key(), ecdsa]);
     std::fs::write(server.known_hosts(), format!("127.0.0.1 {known}\n")).unwrap();
     server.configure("stricthostkeychecking yes");
-    let (result, _) = answering(&[Some(PASSWORD)], || connect(&server.host()));
+    let (result, _) = answering(&[Some(PASSWORD)], || connect(&server.alias()));
     assert_eq!(result, Ok(()));
 }
 
@@ -300,7 +300,7 @@ fn a_password_is_asked_again_and_reused_within_the_window() {
     let _turn = turn();
     let server = password_server();
     server.configure("stricthostkeychecking accept-new");
-    let host = server.host();
+    let host = server.alias();
 
     let wrong = [Some("a"), Some("b"), Some("c")];
     let (result, asked) = answering(&wrong, || connect(&host));
@@ -345,14 +345,14 @@ fn key_files_log_in_and_encrypted_ones_ask_for_the_passphrase() {
     };
     let server = Server::start(policy(&key));
     save(&server, &key);
-    assert_eq!(answering(&[], || connect(&server.host())).0, Ok(()));
+    assert_eq!(answering(&[], || connect(&server.alias())).0, Ok(()));
 
     let locked = key
         .encrypt(&mut russh::keys::key::safe_rng(), "secret")
         .unwrap();
     let server = Server::start(policy(&key));
     save(&server, &locked);
-    let host = server.host();
+    let host = server.alias();
     let (result, asked) = answering(&[Some("wrong"), Some("secret")], || connect(&host));
     assert_eq!(result, Ok(()));
     assert!(asked[1].ends_with("false (again)"), "{asked:?}");
@@ -368,7 +368,7 @@ fn key_files_log_in_and_encrypted_ones_ask_for_the_passphrase() {
     // The server does not know this key, so its passphrase is not asked for.
     let server = Server::start(policy(&new_key()));
     save(&server, &locked);
-    let (result, asked) = answering(&[Some(PASSWORD)], || connect(&server.host()));
+    let (result, asked) = answering(&[Some(PASSWORD)], || connect(&server.alias()));
     assert_eq!(result, Ok(()));
     assert!(asked[0].contains("tester@127.0.0.1"), "{asked:?}");
 
@@ -376,7 +376,7 @@ fn key_files_log_in_and_encrypted_ones_ask_for_the_passphrase() {
     let server = Server::start(policy(&key));
     save(&server, &locked);
     let answers = [Some("1"), Some("2"), Some("3"), Some(PASSWORD)];
-    assert_eq!(answering(&answers, || connect(&server.host())).0, Ok(()));
+    assert_eq!(answering(&answers, || connect(&server.alias())).0, Ok(()));
 
     // ZoneTerm cannot sign with the file of a hardware key, so the next method follows.
     use russh::keys::ssh_key::{private, public};
@@ -387,14 +387,14 @@ fn key_files_log_in_and_encrypted_ones_ask_for_the_passphrase() {
     let hardware = russh::keys::PrivateKey::new(hardware.into(), "").unwrap();
     let server = Server::start(policy(&hardware));
     save(&server, &hardware);
-    let (result, asked) = answering(&[Some(PASSWORD)], || connect(&server.host()));
+    let (result, asked) = answering(&[Some(PASSWORD)], || connect(&server.alias()));
     assert_eq!(result, Ok(()));
     assert!(asked[0].contains("tester@127.0.0.1"), "{asked:?}");
 
     // Cancelling the passphrase ends the login.
     let server = Server::start(policy(&key));
     save(&server, &locked);
-    assert!(answering(&[None], || connect(&server.host())).0.is_err());
+    assert!(answering(&[None], || connect(&server.alias())).0.is_err());
 }
 
 #[test]
@@ -417,7 +417,7 @@ fn a_server_can_require_a_key_and_a_password() {
         "stricthostkeychecking accept-new\nidentityfile {}",
         file.display()
     ));
-    let (result, asked) = answering(&[Some(PASSWORD)], || connect(&server.host()));
+    let (result, asked) = answering(&[Some(PASSWORD)], || connect(&server.alias()));
     assert_eq!((result, asked.len()), (Ok(()), 1));
 }
 
@@ -430,7 +430,7 @@ fn interactive_questions_reach_the_user_as_plain_text() {
     });
     server.configure("stricthostkeychecking accept-new");
     let answers = [Some("0"), Some(PASSWORD), Some(CODE), Some(PASSWORD)];
-    let (result, asked) = answering(&answers, || connect(&server.host()));
+    let (result, asked) = answering(&answers, || connect(&server.alias()));
     assert_eq!(result, Ok(()));
     assert_eq!(
         asked,
@@ -454,7 +454,7 @@ fn each_login_method_has_its_own_attempts() {
     server.configure("stricthostkeychecking accept-new");
     let answers = [["0"; 6].as_slice(), &["wrong", PASSWORD]].concat();
     let answers: Vec<_> = answers.into_iter().map(Some).collect();
-    let (result, asked) = answering(&answers, || connect(&server.host()));
+    let (result, asked) = answering(&answers, || connect(&server.alias()));
     assert_eq!(result, Ok(()));
     assert!(asked[..6].iter().all(|a| a.starts_with("Two steps")));
     assert!(asked[6].contains("tester@127.0.0.1") && !asked[6].ends_with("(again)"));
@@ -469,7 +469,7 @@ fn a_message_without_a_question_is_shown() {
         ..Default::default()
     });
     server.configure("stricthostkeychecking accept-new");
-    let (result, asked) = answering(&[Some("")], || connect(&server.host()));
+    let (result, asked) = answering(&[Some("")], || connect(&server.alias()));
     assert_eq!(result, Ok(()));
     assert_eq!(asked, ["notice Approve on your phone"]);
 }
@@ -490,14 +490,14 @@ fn a_public_key_file_selects_a_key_of_the_agent() {
         file.display(),
         agent.display()
     ));
-    assert_eq!(answering(&[], || connect(&server.host())).0, Ok(()));
+    assert_eq!(answering(&[], || connect(&server.alias())).0, Ok(()));
 }
 
 #[test]
 fn a_reconnect_never_sends_the_password_to_another_server() {
     let _turn = turn();
     let (server, other) = (password_server(), password_server());
-    let host = server.host();
+    let host = server.alias();
     let settings = "stricthostkeychecking accept-new\nuserknownhostsfile none";
     let login = |extra: &str, answers| {
         server.configure(&format!("{settings}\n{extra}"));
@@ -544,7 +544,7 @@ fn a_silent_server_times_out_after_an_answer() {
         let _ = std::fs::remove_file(server.known_hosts());
         relay.limit.send_replace(usize::MAX);
         let questions = questions();
-        let host = server.host();
+        let host = server.alias();
         let login = std::thread::spawn(move || connect(&host));
         let question = questions.recv_blocking().unwrap();
         relay.limit.send_replace(0);
@@ -575,7 +575,7 @@ fn a_login_that_timed_out_asks_nothing() {
         BufReader::new(stream).read_line(&mut line).unwrap()
     };
     relay.limit.send_replace(greeting);
-    assert!(connect(&server.host()).is_err());
+    assert!(connect(&server.alias()).is_err());
     relay.limit.send_replace(usize::MAX);
     std::thread::sleep(Duration::from_millis(500));
     assert!(questions().try_recv().is_err());
@@ -587,7 +587,7 @@ fn a_terminal_carries_input_size_and_exit() {
     let _turn = turn();
     let server = password_server();
     server.configure("stricthostkeychecking accept-new");
-    let host = server.host();
+    let host = server.alias();
     let (directory, _) = answering(&[Some(PASSWORD)], || start_directory(&host, Some("/srv")));
     assert_eq!(directory.as_deref(), Some("/srv/data"));
 
@@ -627,7 +627,7 @@ fn a_lost_connection_is_not_an_exit_and_can_be_opened_again() {
     let _turn = turn();
     let server = password_server();
     server.configure("stricthostkeychecking accept-new");
-    let host = server.host();
+    let host = server.alias();
     assert_eq!(answering(&[Some(PASSWORD)], || connect(&host)).0, Ok(()));
     let mut terminals = [(); 2].map(|()| open(&host, "/", "", SIZE, None).unwrap());
     for (_, reader) in &mut terminals {
@@ -658,7 +658,7 @@ fn work_in_the_background_never_asks_the_user() {
         ..Default::default()
     });
     server.configure("stricthostkeychecking accept-new");
-    let host = server.host();
+    let host = server.alias();
     let code = [Some(CODE), Some(PASSWORD)];
     assert_eq!(answering(&code, || connect(&host)).0, Ok(()));
     let terminals = [(); CHANNELS].map(|()| open(&host, "/", "", SIZE, None).unwrap());
@@ -676,7 +676,7 @@ fn a_request_that_timed_out_frees_its_place_on_the_connection() {
         "port {}\nstricthostkeychecking accept-new",
         relay.port
     ));
-    let host = server.host();
+    let host = server.alias();
     assert_eq!(answering(&[Some(PASSWORD)], || connect(&host)).0, Ok(()));
     relay.limit.send_replace(0);
     assert!(background(&host).is_err());
@@ -710,7 +710,7 @@ fn a_server_that_never_answers_times_out() {
     server.configure(&format!("port {port}\nconnecttimeout 1"));
     let start = std::time::Instant::now();
     assert!(
-        connect(&server.host())
+        connect(&server.alias())
             .unwrap_err()
             .contains(&port.to_string())
     );
@@ -720,10 +720,9 @@ fn a_server_that_never_answers_times_out() {
 #[test]
 fn names_that_ssh_could_misread_are_refused() {
     for name in ["", "-oProxyCommand=x", "a b", "a\nb"] {
-        assert!(connect(&host_name(name)).is_err(), "{name:?}");
+        assert!(connect(name).is_err(), "{name:?}");
     }
-    assert!(connect("Ubuntu").is_err());
-    assert!(super::super::command(&host_name("box"), "/").is_none());
+    assert!(super::super::command(&crate::host::Host::Ssh("box".into()), "/").is_none());
 }
 
 #[test]

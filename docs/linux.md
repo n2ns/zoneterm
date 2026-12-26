@@ -28,7 +28,7 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 Use the stable Rust `x86_64-unknown-linux-gnu` toolchain, the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets, [Zig](https://ziglang.org/) on `PATH` and a C compiler. The two targets and Zig build n2n-server, as [on Windows](development.md#build-on-windows). On Ubuntu:
 
 ```sh
-sudo apt install build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev
+sudo apt install build-essential pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev
 rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin
 cargo build --release --locked
 ```

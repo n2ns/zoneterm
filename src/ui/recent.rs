@@ -1,6 +1,6 @@
 use super::*;
 use crate::workspace::hosts::HostContext;
-use zoneterm_engine::host::windows;
+use zoneterm_engine::host::Host;
 
 const LIMIT: usize = 8;
 
@@ -31,9 +31,9 @@ fn merged<'a>(
 }
 
 /// The folder that `dir` is in, as the user reads it. The name of `dir` stands before it.
-fn parent(host: &str, dir: &str) -> String {
+fn parent(host: &Host, dir: &str) -> String {
     match dir.trim_end_matches('/').rsplit_once('/') {
-        Some(("", _)) if host == windows::NAME => String::new(),
+        Some(("", _)) if *host == Host::Windows => String::new(),
         Some(("", _)) => "/".into(),
         Some((parent, _)) => root::folder(host, parent),
         None => String::new(),
@@ -43,7 +43,7 @@ fn parent(host: &str, dir: &str) -> String {
 impl Workspace {
     pub(super) fn recent_list(&self, cx: &Context<Self>) -> Div {
         let ink = self.ink();
-        let rows = merged(self.host().locations());
+        let rows = merged(self.hosts().locations());
         div()
             .flex()
             .flex_col()
@@ -74,10 +74,10 @@ impl Workspace {
                 rows.into_iter()
                     .enumerate()
                     .map(|(i, (host, dir, pinned))| {
-                        let target = root::join(&host.name, dir);
-                        let pin = (host.name.clone(), dir.to_owned());
+                        let target = root::join(&host.id, dir);
+                        let pin = (host.id.clone(), dir.to_owned());
                         let forget = pin.clone();
-                        let shown = parent(&host.name, dir);
+                        let shown = parent(&host.id, dir);
                         row()
                             .id(("recent", i))
                             .group("recent")
@@ -181,7 +181,7 @@ impl Workspace {
 fn recent_folders_of_all_locations_share_one_list() {
     let host = |name: &str, pinned: &[&str], recent: &[&str]| {
         let mut host = HostContext::default();
-        host.name = name.into();
+        host.id = Host::from_name(name);
         host.pinned = pinned.iter().map(|s| s.to_string()).collect();
         host.recent = recent.iter().map(|s| s.to_string()).collect();
         host
@@ -220,14 +220,15 @@ fn recent_folders_of_all_locations_share_one_list() {
 
 #[test]
 fn a_recent_folder_stands_beside_the_one_it_is_in() {
+    let ubuntu = Host::Wsl("Ubuntu".into());
     for (host, dir, expected) in [
-        ("Ubuntu", "/home/me/a b", "/home/me"),
-        ("Ubuntu", "/srv", "/"),
-        ("Ubuntu", "/", ""),
-        (windows::NAME, "/D:/work/app", r"D:\work"),
-        (windows::NAME, "/D:/work", r"D:\"),
-        (windows::NAME, "/D:", ""),
+        (ubuntu.clone(), "/home/me/a b", "/home/me"),
+        (ubuntu.clone(), "/srv", "/"),
+        (ubuntu.clone(), "/", ""),
+        (Host::Windows, "/D:/work/app", r"D:\work"),
+        (Host::Windows, "/D:/work", r"D:\"),
+        (Host::Windows, "/D:", ""),
     ] {
-        assert_eq!(parent(host, dir), expected, "{dir}");
+        assert_eq!(parent(&host, dir), expected, "{dir}");
     }
 }

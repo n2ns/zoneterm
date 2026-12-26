@@ -102,7 +102,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let root = &self.tabs[index].directory;
-        let host = self.host.of(root);
+        let host = self.hosts.of(root);
         if !host.clients.probed() {
             return;
         }
@@ -117,7 +117,7 @@ impl Workspace {
             }
             return;
         }
-        let host = host.name.clone();
+        let host = host.id.clone();
         let tab = &mut self.tabs[index];
         let Some((token, query)) = tab.idle.begin_restore() else {
             return;
@@ -127,9 +127,9 @@ impl Workspace {
         let name = host.clone();
         let check = cx.background_spawn(async move {
             let check = || check_session(&host, &cwd, agent, &thread, &query, None);
-            let valid = if ssh::alias(&host).is_some() {
+            let valid = if let Some(alias) = host.alias() {
                 // A terminal can wake long after the connection was lost.
-                ssh::connect(&host).and_then(|()| match check() {
+                ssh::connect(alias).and_then(|()| match check() {
                     // Without n2n-server, terminals are plain shells.
                     Err(error) if matches!(error.kind(), NotFound | Unsupported) => Ok(false),
                     valid => valid.map_err(|_| unreachable()),
@@ -159,7 +159,7 @@ impl Workspace {
                 app.retry_clients(&name, cx);
                 let already_open = app.tabs.iter().any(|tab| {
                     tab.id != id
-                        && app.host.name_of(&tab.directory) == name
+                        && app.hosts.host_of(&tab.directory) == name
                         && tab.matches_history(agent, &thread)
                 });
                 let launch = (valid

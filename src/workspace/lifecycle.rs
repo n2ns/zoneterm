@@ -76,7 +76,7 @@ impl Workspace {
     ) {
         let root = match self.project_root() {
             Some(root) => root.to_owned(),
-            None => root::join(&self.host.name, &directory),
+            None => root::join(&self.hosts.current().id, &directory),
         };
         self.launch_in_project(
             root,
@@ -136,7 +136,7 @@ impl Workspace {
             .unwrap_or_default();
         let size = self.initial_grid(area);
         match self.tabs.register(
-            self.host.of(&root),
+            self.hosts.of(&root),
             &self.settings,
             root,
             directory,
@@ -170,7 +170,10 @@ impl Workspace {
     }
 
     pub(super) fn close_now(&mut self, id: usize, cx: &mut Context<Self>) {
-        let Some(closed) = self.projects.remove_tab(&mut self.tabs, &mut self.host, id) else {
+        let Some(closed) = self
+            .projects
+            .remove_tab(&mut self.tabs, &mut self.hosts, id)
+        else {
             return;
         };
         self.alerts.notifications.dismiss(id);

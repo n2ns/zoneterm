@@ -15,7 +15,7 @@ const HOST: &str = "Ubuntu_26";
 const HOST: &str = zoneterm_engine::host::LOCAL;
 static HOME: LazyLock<String> = LazyLock::new(|| {
     if cfg!(windows) {
-        zoneterm_engine::host::start_directory(HOST, None).unwrap()
+        zoneterm_engine::host::start_directory(&Host::from_name(HOST), None).unwrap()
     } else {
         std::env::var("HOME").unwrap()
     }
@@ -265,7 +265,7 @@ pub(crate) fn run() {
                 |window, cx| {
                     cx.new(|cx| {
                         let app = Workspace::new(
-                            Some(HOST.into()),
+                            Some(Host::from_name(HOST)),
                             match std::env::var("N2N_TEST_LIVE").as_deref() {
                                 Ok("restart-load" | "opencode-load" | "codex-load") => None,
                                 Ok("launch-default" | "1" | "resume-tab" | "file-draft") => {
@@ -277,7 +277,7 @@ pub(crate) fn run() {
                             window,
                             cx,
                         );
-                        assert!(app.host.name.is_empty() && app.tabs.is_empty());
+                        assert!(app.hosts.current().id.is_unknown() && app.tabs.is_empty());
                         app
                     })
                 },

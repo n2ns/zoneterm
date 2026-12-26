@@ -2,7 +2,6 @@ use std::ops::Range;
 
 use super::*;
 use crate::{settings::FontTarget, workspace::folder::FolderPicker};
-use zoneterm_engine::host::ssh;
 
 impl Workspace {
     pub(super) fn folder_dialog(
@@ -16,7 +15,7 @@ impl Workspace {
         let width = dimensions.width;
         let show_hidden = self.settings().show_hidden_directories;
         let ready = self.picker_ready();
-        let host = self.host().iter().find(|host| host.name == picker.host);
+        let host = self.hosts().iter().find(|host| host.id == picker.host);
         let recent = host.map_or(&[][..], |host| &host.recent);
         let failed = picker.connecting && picker.error.is_some();
         // Without a login there is nothing to browse.
@@ -156,7 +155,7 @@ impl Workspace {
             .when(picker.visible.is_empty() && picker.error.is_none(), |s| {
                 let connecting;
                 let message = if picker.connecting && picker.loading {
-                    let alias = ssh::alias(&picker.host).unwrap_or_default();
+                    let alias = picker.host.alias().unwrap_or_default();
                     connecting = tr_fmt!("正在连接 {alias}…", "Connecting to {alias}…");
                     &connecting
                 } else if picker.loading {
@@ -323,7 +322,7 @@ impl Workspace {
     /// The host whose folders are listed. A click lists the others.
     fn picker_host(&self, picker: &FolderPicker, cx: &Context<Self>) -> Stateful<Div> {
         let ink = self.ink();
-        let host = self.host().iter().find(|host| host.name == picker.host);
+        let host = self.hosts().iter().find(|host| host.id == picker.host);
         let label = host.map_or("", |host| host.label()).to_owned();
         let icon = host.map(|host| ink.glyph(host.icon(), 14., MINT));
         row()
@@ -367,7 +366,7 @@ impl Workspace {
                 .cursor_pointer()
                 .hover(move |s| s.bg(ink.rgb(HOVER)))
         };
-        let hosts = self.host().locations();
+        let hosts = self.hosts().locations();
         let menu = div()
             .absolute()
             .left(px(18.))
@@ -392,8 +391,8 @@ impl Workspace {
                     .flex_col()
                     .min_h_0()
                     .children(hosts.enumerate().map(|(i, host)| {
-                        let target = host.name.clone();
-                        let selected = host.name == picker.host;
+                        let target = host.id.clone();
+                        let selected = host.id == picker.host;
                         item()
                             .id(("picker-host", i))
                             .when(selected, |s| s.bg(ink.rgb(0x20332f)))
@@ -443,7 +442,7 @@ impl Workspace {
     fn picker_failure(&self, picker: &FolderPicker, message: &str) -> scrollbar::Scrolled {
         let ink = self.ink();
         let (reason, details) = message.split_once('\n').unwrap_or((message, ""));
-        let alias = ssh::alias(&picker.host).unwrap_or_default();
+        let alias = picker.host.alias().unwrap_or_default();
         div()
             .id("picker-failure")
             .size_full()
