@@ -263,9 +263,9 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.cycle_sidebar(None, cx);
     return_from_settings(false, cx);
     t.click(80., 152., cx);
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     {
-        // Capture both control bytes in WSL before Readline interprets them.
+        // Capture both control bytes in the shell before Readline interprets them.
         handle
             .update(cx, |app, _, _| {
                 app.active_session().unwrap().input(

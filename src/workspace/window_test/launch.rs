@@ -20,6 +20,24 @@ impl Desktop {
     }
 }
 
+/// How far the open dialog reaches below the middle of the window. Under it, the backdrop has
+/// one color.
+fn dialog_bottom(t: Desktop, cx: &mut gpui::AsyncApp) -> f32 {
+    t.window
+        .update(cx, |_, win, cx| {
+            win.draw(cx).clear(cx);
+            let image = win.render_to_image().unwrap();
+            let (x, middle) = (image.width() / 2, image.height() / 2);
+            let start = image.height() - (60. * win.scale_factor()) as u32;
+            let backdrop = image.get_pixel(x, start);
+            let bottom = (middle..start)
+                .rfind(|&y| image.get_pixel(x, y) != backdrop)
+                .expect("an open dialog");
+            (bottom - middle) as f32 / win.scale_factor()
+        })
+        .unwrap()
+}
+
 fn ssh_host_key_prompt(t: Desktop, cx: &mut gpui::AsyncApp) {
     use crate::workspace::ssh::Prompt;
     use zoneterm::host::ssh::{Kind, Question};
@@ -76,7 +94,13 @@ fn ssh_host_key_prompt(t: Desktop, cx: &mut gpui::AsyncApp) {
     let (answer, size) = ask(cx);
     t.press("enter", cx);
     assert!(!answer.is_closed() && answer.is_empty());
-    let button = point(size.width / 2. + px(165.), size.height / 2. + px(193.));
+    // No font is on every Linux system, and wider ones wrap the fingerprints.
+    let below = if cfg!(target_os = "linux") {
+        dialog_bottom(t, cx) - 40.
+    } else {
+        193.
+    };
+    let button = point(size.width / 2. + px(165.), size.height / 2. + px(below));
     t.gesture(button, button, cx);
     assert!(answer.try_recv().is_ok());
     let (answer, _) = ask(cx);

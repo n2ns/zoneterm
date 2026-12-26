@@ -62,6 +62,7 @@ On Windows, the ignored tests need a WSL distribution named `Ubuntu_26`. The win
 
 Run the ordinary window suite with `N2N_TEST_LIVE` unset. On Windows use
 `cargo test --release --locked --bin zoneterm wsl_window_switch_and_render -- --ignored --test-threads=1 --nocapture`.
+On Linux use the same command. [linux.md](linux.md#testing) lists what it needs there.
 On macOS use `cargo run --release --locked --features window-test` from the desktop session.
 Each case runs in a fresh process. The parent reports all failures after the last case.
 Set `N2N_WINDOW_CASE` to one of `launch`, `dialogs`, `navigation`, `settings`, `drag`, `alerts`, `projects`,
@@ -70,7 +71,7 @@ Unset it to restore full coverage. The ordinary suite uses a private text clipbo
 and controlled foreground processes. It does not exercise native clipboard integration
 or send prompts to AI services. Do not combine `N2N_WINDOW_CASE` with `N2N_TEST_LIVE`.
 
-The window test requires an unlocked desktop and a GPU, and does [not run on Linux](linux.md#testing) yet. It checks terminal isolation, echo, colors, titles, splits, focus, zoom, and exit behavior.
+The window test requires an unlocked desktop and a GPU, or software Vulkan on Linux. It checks terminal isolation, echo, colors, titles, splits, focus, zoom, and exit behavior.
 
 ### Live AI tests
 

@@ -230,7 +230,7 @@ fn closing(t: Desktop, cx: &mut gpui::AsyncApp) {
 
 pub(super) fn open_about(t: Desktop, cx: &mut gpui::AsyncApp) {
     // macOS opens About from the system menu bar.
-    if cfg!(windows) {
+    if !cfg!(target_os = "macos") {
         t.click(244., 18., cx);
         t.click(280., 260., cx);
     } else {

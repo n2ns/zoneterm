@@ -105,11 +105,11 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.assert_logos(false, false, cx);
     for (expected, label) in [
         (Some(Agent::Pi), "Pi"),
-        (None, "终端 1"),
+        (None, tr!("终端 1", "Terminal 1")),
         (Some(Agent::Antigravity), "Antigravity"),
-        (None, "终端 1"),
+        (None, tr!("终端 1", "Terminal 1")),
         (Some(Agent::OpenCode), "OpenCode"),
-        (None, "终端 1"),
+        (None, tr!("终端 1", "Terminal 1")),
     ] {
         t.foreground(0, expected, cx).await;
         cx.background_executor()
@@ -239,7 +239,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .unwrap();
     }
     // macOS has no File menu in the window. Its menu bar item uses the same shortcut.
-    if cfg!(windows) {
+    if !cfg!(target_os = "macos") {
         t.click(76., 18., cx);
         handle
             .update(cx, |app, _, _| {

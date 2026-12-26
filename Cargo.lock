@@ -8645,6 +8645,7 @@ dependencies = [
  "bytes",
  "embed-resource",
  "flate2",
+ "futures-channel",
  "getrandom 0.4.4",
  "gpui",
  "gpui-base",

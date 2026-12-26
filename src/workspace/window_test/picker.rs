@@ -51,7 +51,11 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     // Two deliberate presses must still navigate twice without waiting for a listing.
     t.press("backspace", cx);
     t.press("backspace", cx);
-    wait_for_folder(t, HOME.rsplit_once('/').unwrap().0, cx).await;
+    let parent = match HOME.rsplit_once('/').unwrap().0 {
+        "" => "/",
+        parent => parent,
+    };
+    wait_for_folder(t, parent, cx).await;
     t.press("escape", cx);
     // The header opens a workspace, while each directory row launches a terminal.
     t.click(194., 55., cx);
@@ -180,7 +184,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, win, cx| {
             assert!(app.focus.is_focused(win));
             assert_eq!(app.tabs.active, Some(3));
-            assert_eq!(app.current().unwrap().label(), "终端 1");
+            assert_eq!(app.current().unwrap().label(), tr!("终端 1", "Terminal 1"));
             assert_eq!(app.tabs[0].id, 2);
             assert_eq!(app.tabs[0].directory, PROJECTS.as_str());
             assert_eq!(app.host.directory, HOME.as_str());
@@ -201,7 +205,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         "search box did not follow the active workspace"
     );
     // A directory search result always starts a new terminal in that project.
-    if cfg!(windows) {
+    if !cfg!(target_os = "macos") {
         t.click(t.viewport(cx).0 / 2., 18., cx);
     } else {
         t.press(shortcut!("p"), cx);

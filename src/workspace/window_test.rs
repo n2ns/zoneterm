@@ -69,6 +69,8 @@ mod launch;
 mod live;
 mod mouse;
 mod navigation;
+#[cfg(all(test, target_os = "linux"))]
+mod offscreen;
 mod picker;
 mod recent;
 // Notification clicks are simulated through the Windows tray.
@@ -228,7 +230,11 @@ pub(crate) fn run() {
     // Closing the last window ends the run early with success, so the last step marks the end.
     // macOS exits inside the quit itself, so the check runs in the quit callback.
     static FINISHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    gpui_platform::application()
+    #[cfg(all(test, target_os = "linux"))]
+    let application = offscreen::application();
+    #[cfg(not(all(test, target_os = "linux")))]
+    let application = gpui_platform::application();
+    application
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             cx.on_app_quit(|_| {

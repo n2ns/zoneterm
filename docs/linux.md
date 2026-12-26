@@ -36,4 +36,10 @@ There is no package yet. Run `target/release/zoneterm`.
 
 The test commands are in [development.md](development.md#tests). `USER` and `SHELL` must be set, as in any login session, and the tests of `known_hosts` need `ssh-keygen`.
 
-The window test compiles but does not run on Linux. It reads the pixels of the window, and GPUI implements `render_to_image` only on Windows and macOS.
+All cases of the [window test](development.md#window-test) pass on X11 under xfwm4 with Mesa's lavapipe, in English and Chinese, and in Chinese also at scale factors 1.5 and 2. It needs:
+
+- A display of at least 1920x1200 and a window manager that supports full screen. Xvfb works. Set `GPUI_X11_SCALE_FACTOR` to test another scale factor on a larger display.
+- `~/_projects` with at least one directory in it.
+- The fonts DejaVu Sans, DejaVu Sans Mono and one with Chinese characters.
+
+GPUI does not implement `render_to_image` on Linux. The test therefore wraps the GPUI platform (`src/workspace/window_test/offscreen.rs`). The windows are real for size, focus, full screen and shortcuts, but their scenes go to GPUI's headless renderer, whose pixels the test reads. The window stays blank on the screen, so the test does not check that a frame reaches the display. It also does not send the close request of a window manager.

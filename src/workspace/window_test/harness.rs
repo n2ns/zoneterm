@@ -414,13 +414,13 @@ impl Desktop {
     pub(super) fn workspace_arrow(self, forward: bool, id: Option<usize>, cx: &mut gpui::AsyncApp) {
         let handle = self.handle;
 
-        // A narrow window centers the search box on macOS, which keeps no caption buttons.
+        // In a narrow window, the menus push the search box right. macOS has none there.
         let search_left = if self.viewport(cx).0 > 1100. {
             382.
-        } else if cfg!(windows) {
-            352.
-        } else {
+        } else if cfg!(target_os = "macos") {
             242.
+        } else {
+            352.
         };
         let x = search_left - if forward { 20. } else { 52. };
         let arrow = point(px(x), px(18.));

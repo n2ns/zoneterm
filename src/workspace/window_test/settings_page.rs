@@ -13,6 +13,15 @@ const MONO_KEYS: [&str; 5] = ["m", "e", "n", "l", "o"];
 const MONO: &str = "DejaVu Sans Mono";
 #[cfg(target_os = "linux")]
 const MONO_KEYS: [&str; 5] = ["s", " ", "m", "o", "n"];
+// A proportional font installed with the system.
+#[cfg(not(target_os = "linux"))]
+const SANS: &str = "Arial";
+#[cfg(not(target_os = "linux"))]
+const SANS_KEYS: [&str; 5] = ["a", "r", "i", "a", "l"];
+#[cfg(target_os = "linux")]
+const SANS: &str = "DejaVu Sans";
+#[cfg(target_os = "linux")]
+const SANS_KEYS: [&str; 5] = ["d", "e", "j", "a", "v"];
 
 pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let handle = t.handle;
@@ -522,12 +531,12 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         click(904., y, cx);
     }
     for (y, keys) in [
-        (142., ["a", "r", "i", "a", "l"]),
-        (250., ["a", "r", "i", "a", "l"]),
+        (142., SANS_KEYS),
+        (250., SANS_KEYS),
         (358., MONO_KEYS),
         (466., MONO_KEYS),
         (618., MONO_KEYS),
-        (726., ["a", "r", "i", "a", "l"]),
+        (726., SANS_KEYS),
     ] {
         click(535., y, cx);
         handle
@@ -557,7 +566,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| {
             assert_eq!(
                 FontTarget::ALL.map(|t| t.face(&app.settings)),
-                ["Arial", "Arial", MONO, MONO, MONO, "Arial"]
+                [SANS, SANS, MONO, MONO, MONO, SANS]
             );
             assert_eq!(
                 FontTarget::ALL.map(|t| t.size(&app.settings)),

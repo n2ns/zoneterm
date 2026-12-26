@@ -200,7 +200,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.tabs.len(), 7);
-            assert_eq!(app.current().unwrap().label(), "终端 6");
+            assert_eq!(app.current().unwrap().label(), tr!("终端 6", "Terminal 6"));
             assert_eq!(app.tabs[5].number, 6);
             assert_eq!(app.tabs[6].id, seventh_id);
             assert!(

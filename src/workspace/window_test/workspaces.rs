@@ -292,8 +292,8 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.overlays.menu.is_none());
             assert_eq!(app.tabs.len(), 2);
             assert_eq!(app.tabs.active, Some(6));
-            assert_eq!(app.tabs[0].label(), "终端 1");
-            assert_eq!(app.current().unwrap().label(), "终端 2");
+            assert_eq!(app.tabs[0].label(), tr!("终端 1", "Terminal 1"));
+            assert_eq!(app.current().unwrap().label(), tr!("终端 2", "Terminal 2"));
         })
         .unwrap();
 }

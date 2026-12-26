@@ -668,7 +668,7 @@ pub(super) fn search_pixels(window: AnyWindowHandle, cx: &mut AsyncApp) -> Vec<u
             let scale = image.width() as f32 / f32::from(win.viewport_size().width);
             // Exclude the adjacent arrow's hover background at 880 px. Without menus in the
             // title bar, macOS has a wider box, and a short name lies left of the center.
-            let half = if cfg!(windows) { 60. } else { 190. };
+            let half = if cfg!(target_os = "macos") { 190. } else { 60. };
             let half = (half * scale) as u32;
             image::imageops::crop_imm(
                 &image,

@@ -69,6 +69,11 @@ gpui_platform = { version = "0.3.0", features = ["test-support"] }
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 raw-window-handle = "0.6.2"
 
+# The window test wraps the GPUI platform, whose traits use these.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+futures-channel = "0.3"
+raw-window-handle = "0.6.2"
+
 # Upstream alacritty_terminal 0.26.0 leaks four handles per PTY on Windows.
 # See vendor/alacritty_terminal/N2N.md for the local patch.
 [patch.crates-io]
