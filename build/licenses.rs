@@ -73,6 +73,9 @@ fn dependencies(program: &str, target: &str) -> Vec<Value> {
         let output = Command::new(std::env::var("CARGO").unwrap())
             .args(args)
             .arg("--locked")
+            // The flags of the outer build are for its target, not for each `target` here.
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env_remove("RUSTFLAGS")
             .output()
             .expect("failed to run cargo");
         assert!(output.status.success(), "cargo {} failed", args[0]);

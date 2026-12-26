@@ -15,6 +15,29 @@ cargo clippy --locked --all-targets -- -D warnings
 
 A release build also collects the licenses of the Rust packages, the Rust library, musl and the syntax definitions in `licenses` next to the executable.
 
+## Build in WSL
+
+`windows/xwin.sh` cross-compiles the Windows version in WSL, without a copy of the repository on Windows. It passes its arguments to [cargo-xwin](https://github.com/rust-cross/cargo-xwin):
+
+```sh
+sh windows/xwin.sh build --release
+sh windows/xwin.sh clippy --all-targets -- -D warnings
+sh windows/xwin.sh test --no-run
+```
+
+The programs are in `target/x86_64-pc-windows-msvc`. Run them, including the tests, from a folder on a Windows drive. Build the installer [on Windows](#windows-installer).
+
+In WSL it needs Zig on `PATH`, `clang-cl`, `lld-link` and `llvm-rc` (`sudo apt install clang lld llvm`), and:
+
+```sh
+rustup target add x86_64-pc-windows-msvc x86_64-unknown-linux-musl aarch64-apple-darwin
+cargo install --locked cargo-xwin
+```
+
+The first build downloads the Windows headers and libraries. On Windows, the script needs `fxc.exe` from the Windows SDK, which it runs from WSL to compile GPUI's shaders. `GPUI_FXC_PATH` names another copy. The shaders are kept in `target/xwin-shaders` until GPUI or the script changes.
+
+Use the script instead of `cargo xwin`. Without the shaders, a release build fails, and a debug build succeeds but cannot draw its window.
+
 ## Commit hook
 
 Commits and pull requests carry no Claude attribution. `.claude/settings.json` turns it off in Claude Code, and `.githooks/commit-msg` rejects commits whose message, author or committer credits Claude. Git does not enable hooks on clone, so run this once in each clone:
