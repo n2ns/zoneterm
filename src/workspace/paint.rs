@@ -43,7 +43,9 @@ impl Workspace {
             );
             if active && self.text.edit.is_none() && self.text.caret != caret {
                 self.text.caret = caret;
-                if !self.text.marked.is_empty() {
+                // Input methods on Linux can show their own window before, or without, telling the
+                // application about a composition.
+                if cfg!(target_os = "linux") || !self.text.marked.is_empty() {
                     window.invalidate_character_coordinates();
                 }
             }

@@ -117,6 +117,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
     t.press("down", cx);
     let (right, _) = t.viewport(cx);
+    let caption = t.caption(cx);
     t.click(right - 101., 55., cx);
     handle
         .update(cx, |app, _, cx| {
@@ -205,7 +206,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         app.tabs[first_index].status == Status::Waiting
     })
     .await;
-    let decisions = right - 174. + CAPTION;
+    let decisions = right - 174. + caption;
     t.click(decisions, 19., cx);
     handle
         .update(cx, |app, _, _| {
@@ -213,7 +214,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.tabs.active, Some(original));
         })
         .unwrap();
-    t.click(right - 240. + CAPTION, 99., cx);
+    t.click(right - 240. + caption, 99., cx);
     for id in [second, original, second] {
         handle
             .update(cx, |app, win, _| {

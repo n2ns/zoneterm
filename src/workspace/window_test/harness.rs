@@ -279,6 +279,15 @@ impl Desktop {
         (f32::from(size.width), f32::from(size.height))
     }
 
+    /// How far the title bar tools move right where ZoneTerm draws no caption buttons: on macOS, and
+    /// on Linux with the title bar of the window manager. This window asks for one, but Weston and
+    /// GNOME Shell have none for Wayland windows.
+    pub(super) fn caption(self, cx: &mut gpui::AsyncApp) -> f32 {
+        let handle = self.handle;
+        let own = handle.update(cx, |_, win, _| ui::window_controls::shown(win));
+        if own.unwrap() { 0. } else { 159. }
+    }
+
     fn click_tool(self, tool: Tool, cx: &mut gpui::AsyncApp) -> gpui::Bounds<Pixels> {
         let rail = self
             .handle

@@ -2,7 +2,7 @@
 
 ZoneTerm runs on x86-64 Linux desktops under Wayland and X11, with local shells and SSH hosts. This document lists what differs from the other systems, the known limits and how to build and test. [TODO.md](../TODO.md#linux-desktop) tracks the open work.
 
-The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with software Vulkan, under Xfce's window manager on X11 and under Weston on Wayland. No test ran on a physical GPU, GNOME or KDE yet.
+The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with software rendering, in [desktops without a screen](#testing-without-a-screen): GNOME Shell 46, KWin 5.27 and Xfce's window manager. No test ran on a physical GPU or in a full desktop session yet.
 
 ## Differences
 
@@ -10,12 +10,15 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 - **Title bar.** ZoneTerm draws its menus and window buttons, moves the window from the title bar and resizes it from the borders (`src/ui/window_controls.rs`), because GPUI ignores window control areas on Linux. If the window manager keeps its own title bar, ZoneTerm leaves out its buttons. That happens on X11 without a compositor or without `_GTK_FRAME_EXTENTS`.
 - **Clipboard.** Only the connection of the window can read it, so terminals that ask for the clipboard with OSC 52 get it through the GPUI thread (`src/platform/linux/clipboard.rs`). On Wayland the window must have the focus.
 - **Notifications.** GPUI posts them over D-Bus. They need a notification server.
+- **Input methods.** GPUI talks to Fcitx and IBus through XIM on X11 and through the compositor on Wayland. Fcitx does not report a composition through XIM by default, so ZoneTerm sends the caret position whenever it changes (`src/workspace/paint.rs`).
 - **Language.** ZoneTerm follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG` as gettext does. Local shells get `LANG=C.UTF-8` if ZoneTerm itself has no locale.
 - **Fonts.** The defaults are the first installed ones of a list for GNOME, KDE and Ubuntu (`src/settings/fonts.rs`). Chinese text needs a CJK font such as Noto Sans CJK.
 
 ## Limits
 
 - **Graphics.** GPUI draws with Vulkan or OpenGL. Without a GPU driver it needs a software one such as Mesa's lavapipe.
+- **Notification clicks in GNOME.** A click opens the terminal, but GNOME does not raise the window and says that ZoneTerm is ready. GPUI ignores the activation token that GNOME sends.
+- **Fractional scaling on Wayland.** GPUI measures displays with the next whole scale factor, so a large window can come back smaller after a restart. In Plasma 5 it also draws with that factor, and KWin scales the picture down.
 - **Process cleanup.** Closing a terminal sends SIGHUP to its shell. Bash and zsh pass it to their background jobs. dash, the `/bin/sh` of Debian and Ubuntu, does not, so its background jobs survive (tested). So does a process started with `nohup` or `setsid`.
 - **Shared settings.** Open windows see the changes of others through inotify (`src/platform/linux/watch.rs`). If the configuration directory is removed or renamed, or the system has no inotify instance or watch left, they see them only after a restart.
 - **SSH.** Reading the SSH configuration needs the OpenSSH client on `PATH`.
@@ -49,10 +52,30 @@ Shells in ZoneTerm do not inherit the variables of the AppImage runtime (`linux/
 
 The test commands are in [development.md](development.md#tests). `USER` and `SHELL` must be set, as in any login session, and the tests of `known_hosts` need `ssh-keygen`.
 
-All cases of the [window test](development.md#window-test) pass on X11 under xfwm4 with Mesa's lavapipe, in English and Chinese, and in Chinese also at scale factors 1.5 and 2. It needs:
+All cases of the [window test](development.md#window-test) pass in GNOME, in KDE and on X11 under xfwm4 with Mesa's lavapipe, in GNOME also at a scale factor of 1.5 and in KDE with two monitors. In Plasma 5 the `navigation` case fails at 1.5, see [Limits](#limits). Under Weston it fails too: after full screen, Weston leaves the size to the window, and GPUI keeps the large one. The test needs:
 
-- A display of at least 1920x1200 and a window manager that supports full screen. Xvfb works. Set `GPUI_X11_SCALE_FACTOR` to test another scale factor on a larger display.
+- A display of at least 1920x1200 and a window manager that supports full screen. On X11, set `GPUI_X11_SCALE_FACTOR` to test another scale factor on a larger display.
 - `~/_projects` with at least one directory in it.
 - The fonts DejaVu Sans, DejaVu Sans Mono and one with Chinese characters.
 
 GPUI does not implement `render_to_image` on Linux. The test therefore wraps the GPUI platform (`src/workspace/window_test/offscreen.rs`). The windows are real for size, focus, full screen and shortcuts, but their scenes go to GPUI's headless renderer, whose pixels the test reads. The window stays blank on the screen, so the test does not check that a frame reaches the display. It also does not send the close request of a window manager.
+
+### Testing without a screen
+
+`linux/desktop.sh` runs a command in GNOME, KDE or xfwm4 on a virtual display, with settings of its own, and ends the desktop with the command. It renders in software and needs no login session, so it works in a container and over SSH:
+
+```sh
+bash linux/desktop.sh gnome cargo test --locked --bin zoneterm wsl_window_switch_and_render -- --ignored --test-threads=1 --nocapture
+INPUT_METHOD=1 bash linux/desktop.sh kde target/debug/zoneterm
+```
+
+The head of the script lists its options. To press keys and take pictures, use `xdotool` and `import` with `DISPLAY=$HOST_DISPLAY`, also for Wayland. On Ubuntu 24.04 it needs:
+
+```sh
+sudo apt install --no-install-recommends mesa-vulkan-drivers xvfb xdotool imagemagick dbus-daemon \
+    gnome-shell gjs dconf-gsettings-backend ibus ibus-libpinyin \
+    kwin-wayland kwin-wayland-backend-x11 xfwm4 dunst fcitx5 fcitx5-pinyin \
+    fonts-dejavu-core fonts-noto-cjk
+```
+
+In a container that lacks `CAP_SYS_RESOURCE`, KWin starts only after `sudo setcap -r /usr/bin/kwin_wayland`. GNOME Shell shows notifications itself. On X11, start `dunst` in the command. The KDE desktop has no Plasma shell, so it shows none.
