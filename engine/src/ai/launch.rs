@@ -71,9 +71,8 @@ impl ResumeSpec {
 pub(crate) struct LaunchSpec {
     pub process: &'static str,
     pub store_env: &'static [&'static str],
+    /// The body of a shell function that parses and runs in both Bash and zsh.
     pub wrapper: &'static str,
-    /// The wrapper also parses and runs in zsh.
-    pub zsh: bool,
     pub asset: Option<(&'static str, &'static str)>,
     /// A file that the client's hooks write into the PTY directory, removed with it.
     pub state_file: Option<&'static str>,
@@ -160,9 +159,7 @@ pub(crate) fn script(policy: LaunchPolicy, helper: &str) -> String {
                 .replace("@HELPER@", helper)
         );
         wrappers.push(bash_function(name, &body));
-        if spec.zsh {
-            zsh.push(zsh_function(name, &body));
-        }
+        zsh.push(zsh_function(name, &body));
         // The monitor recognizes the client by this pattern for its executable or script.
         clients.push(format!("'{name}={}'", spec.process));
         if let Some((path, contents)) = spec.asset {
@@ -458,10 +455,7 @@ check "$partial" enabled "$partial:$win:$sys:$ps"
                 );
                 assert!(!body.contains('\''));
                 let zsh = format!("\n{name}() {{\nemulate -L zsh\n{body}\n}}");
-                assert_eq!(
-                    script.matches(&zsh).count(),
-                    usize::from(agent.adapter().launch.zsh)
-                );
+                assert_eq!(script.matches(&zsh).count(), 1);
             }
         }
     }

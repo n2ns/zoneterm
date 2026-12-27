@@ -1,4 +1,4 @@
-"""Run in WSL with python3 tests/agy.py. Only the fake agy is on PATH."""
+"""Run in WSL with python3 tests/agy.py. Only the fake agy is on PATH. zsh must be installed."""
 import base64
 import json
 import os
@@ -28,13 +28,23 @@ fixed = {"type": "command", "command": "printf fixed"}
 both = {**custom, "title": title}
 sid = "00000000-0000-0000-0000-000000000001"
 resume = ["--conversation", sid]
+# zsh names the pipe of a process substitution through /proc on Linux.
+FDS = ("/dev/fd/", "/proc/self/fd/")
 payload = (json.dumps({"session_id": sid, "conversation_id": sid, "agent_state": "idle",
                        "conversation_title": "真实标题"}, ensure_ascii=False) + "\n\n").encode()
 encoded = base64.b64encode("真实标题".encode())
 report = f"\033]7502;agy;idle;{sid}\007\033]7505;agy;{sid};".encode() + encoded + b"\007"
 
 
+SHELLS = (["/bin/bash"], ["/bin/zsh", "-f"])
+
+
 def check(settings, args, field=None, *, auto=False, expect_skip=False):
+    for shell in SHELLS:
+        check_in(shell, settings, args, field, auto=auto, expect_skip=expect_skip)
+
+
+def check_in(shell, settings, args, field, *, auto, expect_skip):
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         home = Path(tmp)
         path = home / ".gemini/antigravity-cli/settings.json"
@@ -50,8 +60,9 @@ if args == ["--help"]:
     print("--settings JSON")
 else:
     json.dump(args, open("args", "a"))
+    FDS = ("/dev/fd/", "/proc/self/fd/")
     if os.environ["FIELD"] and args[:1] == ["--settings"]:
-        data = Path(args[1]).read_bytes() if args[1].startswith("/dev/fd/") else args[1]
+        data = Path(args[1]).read_bytes() if args[1].startswith(FDS) else args[1]
         overlay = json.loads(data)
         cmd = overlay[os.environ["FIELD"]]["command"]
         result = subprocess.run(["/bin/sh", "-c", cmd], env=dict(os.environ, PATH="/usr/bin:/bin"),
@@ -68,7 +79,7 @@ else:
         env = dict(HOME=tmp, PATH=tmp, N2N_DIR=tmp, N2N_TTY=os.ttyname(slave), FIELD=field or "")
         env["n2n_agy_auto"] = "1" if auto else "0"
         with open(master, "rb"), open(slave, "r+b", buffering=0) as tty:
-            subprocess.run(["/bin/bash", "-c", wrapper + '\nn2n_agy "$@"', "agy", *args],
+            subprocess.run([*shell, "-c", wrapper + '\nn2n_agy "$@"', "agy", *args],
                            cwd=tmp, env=env, stdin=tty, stdout=tty, check=True)
             received = b""
             while select.select([master], [], [], 0)[0]:
@@ -88,7 +99,7 @@ else:
             if field == "title" and "title" in original:
                 expected = original["title"].copy()
                 expected.pop("command")
-                assert actual[1].startswith("/dev/fd/"), actual
+                assert actual[1].startswith(FDS), actual
                 if original["title"] == fixed:
                     assert output == [0, "fixed", ""], output
                 else:

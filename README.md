@@ -19,7 +19,7 @@ Open local shells, WSL distributions and SSH hosts in one window. ZoneTerm group
 | System | Terminals | AI integration |
 | --- | --- | --- |
 | Windows x64 | WSL, SSH hosts, PowerShell, Command Prompt | In WSL and on SSH hosts, not yet in PowerShell and the Command Prompt |
-| macOS 11 or later | Local shells, SSH hosts | Codex and Claude Code support restore. Other clients have basic integration in zsh and [additional features in Bash](docs/ai-clients.md#support-by-location) |
+| macOS 11 or later | Local shells, SSH hosts | Codex, Claude Code and Antigravity support restore. [Pi and OpenCode have fewer features](docs/ai-clients.md#support-by-location) |
 | Linux x64, Wayland or X11 | Local shells, SSH hosts | As in WSL. [New and little tested](docs/linux.md) |
 
 ## Quick start

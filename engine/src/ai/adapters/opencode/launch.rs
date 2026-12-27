@@ -9,7 +9,6 @@ pub(crate) const LAUNCH: LaunchSpec = LaunchSpec {
         "OPENCODE_TEST_HOME",
     ],
     wrapper: include_str!("wrapper.sh"),
-    zsh: false,
     asset: Some((
         "opencode/tui.ts",
         concat!(

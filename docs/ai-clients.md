@@ -6,18 +6,17 @@ ZoneTerm works with Codex, Claude Code, Pi, Antigravity CLI (`agy`) and OpenCode
 
 What works depends on the system and the login shell. An SSH host behaves like WSL if it runs Linux, and like macOS if it is a Mac. The Linux columns also apply to a Linux desktop.
 
-| Client | Linux, Bash | Linux, zsh | macOS, zsh | macOS, Bash | Windows |
-| --- | --- | --- | --- | --- | --- |
-| Codex, Claude Code | Full | Full | Full | Full | – |
-| Antigravity | Full | Basic | Basic | Full | – |
-| Pi | Full | Basic | Basic | Status and auto-approval | – |
-| OpenCode | Full | Basic | Basic | Auto-approval and basic status | – |
+| Client | Linux, Bash or zsh | macOS, zsh or Bash | Windows |
+| --- | --- | --- | --- |
+| Codex, Claude Code, Antigravity | Full | Full | – |
+| Pi | Full | Status and auto-approval | – |
+| OpenCode | Full | Auto-approval and basic status | – |
 
 - **Full**: status events, session ID, restore, automatic approval and hibernation.
-- **Basic**: the icon, the title sent by the client and a status inferred from the terminal. The auto-approval switch is off and disabled, and Settings shows **Not supported in this login shell yet**.
+- **Basic status**: the icon, the title sent by the client and a status inferred from the terminal.
 - **–**: the client runs as an ordinary program. Settings shows **Not supported in Windows terminals yet**.
 
-zsh is the default login shell on macOS.
+Other login shells, such as fish, have only the basic status. There, the auto-approval switch is off and disabled, and Settings shows **Not supported in this login shell yet**.
 
 ## Launch integration
 

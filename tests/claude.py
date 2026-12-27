@@ -1,4 +1,4 @@
-"""Exercise per-terminal Bash launch wrappers using an isolated PTY."""
+"""Exercise the Bash and zsh launch wrappers using an isolated PTY. zsh must be installed."""
 
 import json
 import os
@@ -14,16 +14,15 @@ def helper():
     return f'"{path}"'
 
 
-def check(agent):
+def check(agent, shell):
     src = Path(__file__).resolve().parents[1] / "engine/src"
-    # The helpers are exported as Bash functions, as launch.rs does with HELPERS.
+    # Bash gets the functions through the environment and zsh through .zshenv, as in launch.rs.
     launch = (src / "ai/launch.rs").read_text()
     functions = {}
     for name in ("n2n_local_tty", "n2n_plain_launch"):
         body = launch.split(f'"{name}",', 1)[1].split('r#"', 1)[1].split('"#', 1)[0]
-        functions[f"BASH_FUNC_{name}%%"] = "() {\n" + body + "\n}"
+        functions[name] = body
     body = (src / "ai/adapters" / agent / "wrapper.sh").read_text()
-    key = f"BASH_FUNC_{agent}%%"
 
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
@@ -42,15 +41,23 @@ printf "%s\\0" "$@" > "$HOME/argv"
         master, slave = pty.openpty()
         with open(master, "rb"), open(slave, "r+b", buffering=0) as tty:
             env = dict(PATH=str(exe.parent), HOME=tmp, N2N_DIR=tmp,
-                       N2N_TTY=os.ttyname(slave), HISTFILE="/dev/null", **functions)
+                       N2N_TTY=os.ttyname(slave), HISTFILE="/dev/null", ZDOTDIR=tmp)
 
             def launch(*args, auto=True, isolated=False):
                 wrapper = (body.replace("@AUTO@", str(int(auto)))
                            .replace("@ISOLATE_EXTENSIONS@", str(int(isolated)))
                            .replace("@HELPER@", helper()))
-                env[key] = "() {\n" + wrapper + "\n}"
+                bodies = {**functions, agent: wrapper}
+                if shell == "zsh":
+                    (home / ".zshenv").write_text("\n".join(
+                        f"{name}() {{\nemulate -L zsh\n{body}\n}}" for name, body in bodies.items()))
+                    command = ["/bin/zsh", "-d", "-ic"]
+                else:
+                    env.update((f"BASH_FUNC_{name}%%", "() {\n" + body + "\n}")
+                               for name, body in bodies.items())
+                    command = ["/bin/bash", "--noprofile", "--norc", "-ic"]
                 subprocess.run(
-                    ["/bin/bash", "--noprofile", "--norc", "-ic", f'{agent} "$@"', "test", *args],
+                    [*command, f'{agent} "$@"', "test", *args],
                     stdin=tty, stdout=tty, stderr=subprocess.PIPE, env=env, cwd=tmp,
                     timeout=5, check=True,
                 )
@@ -106,6 +113,6 @@ printf "%s\\0" "$@" > "$HOME/argv"
 
 
 if __name__ == "__main__":
-    check("claude")
-    check("pi")
-    check("opencode")
+    for shell in ("bash", "zsh"):
+        for agent in ("claude", "pi", "opencode"):
+            check(agent, shell)

@@ -90,11 +90,11 @@ fn wrapped(stdout: &[u8]) -> Vec<Agent> {
         let marker = format!("\0n2n-shell:{shell}\0");
         stdout.windows(marker.len()).any(|s| s == marker.as_bytes())
     };
-    let (bash, zsh) = (in_shell("bash"), in_shell("zsh"));
-    Agent::ALL
-        .into_iter()
-        .filter(|agent| bash || zsh && agent.adapter().launch.zsh)
-        .collect()
+    if in_shell("bash") || in_shell("zsh") {
+        Agent::ALL.into()
+    } else {
+        Vec::new()
+    }
 }
 
 fn detected(stdout: &[u8]) -> Vec<Agent> {
@@ -167,11 +167,11 @@ codex() {{ command codex "$@"; }}
     }
 
     #[test]
-    fn only_bash_wraps_every_client() {
+    fn bash_and_zsh_wrap_every_client() {
         assert_eq!(wrapped(b"\0n2n-shell:bash\0"), Agent::ALL);
         assert_eq!(
             wrapped(b"banner\n\0n2n-cli:pi\0\0n2n-shell:zsh\0\0n2n-probe-done\0"),
-            [Agent::Codex, Agent::Claude]
+            Agent::ALL
         );
         assert!(wrapped(b"\0n2n-shell:fish\0").is_empty());
         assert!(wrapped(b"n2n-shell:bash").is_empty());

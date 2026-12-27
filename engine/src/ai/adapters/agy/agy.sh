@@ -1,3 +1,4 @@
+# Both Bash and zsh source this file.
 # Prepare a session-only override. Leave existing commands to agy.
 n2n_agy_settings() {
     @HELPER@ agy-settings "$HOME/.gemini/antigravity-cli/settings.json" 2>/dev/null
@@ -6,7 +7,7 @@ n2n_agy_settings() {
 n2n_agy() {
     local inline= override=
     local -a args=("$@") permission=()
-    if [[ ${1-} == --settings && ${2-} =~ ^[[:space:]]*\{ ]]; then
+    if [[ ${1-} == --settings && ${2-} =~ ^[[:space:]]*[{] ]]; then
         inline=$2
         shift 2
     fi
