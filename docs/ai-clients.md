@@ -8,8 +8,8 @@ What works depends on the system and the login shell. An SSH host behaves like W
 
 | Client | Linux, Bash | Linux, zsh | macOS, zsh | macOS, Bash | Windows |
 | --- | --- | --- | --- | --- | --- |
-| Codex, Claude Code | Full | Full | Full, no hibernation | Full, no hibernation | – |
-| Antigravity | Full | Basic | Basic | Full, no hibernation | – |
+| Codex, Claude Code | Full | Full | Full | Full | – |
+| Antigravity | Full | Basic | Basic | Full | – |
 | Pi | Full | Basic | Basic | Status and auto-approval | – |
 | OpenCode | Full | Basic | Basic | Auto-approval and basic status | – |
 
@@ -94,7 +94,7 @@ Missing clients, invalid or duplicate references and unverified records fall bac
 
 ### Hibernation
 
-**Settings → AI Agents → Hibernate AI** is off by default. When enabled, only hidden AI terminals launched directly by ZoneTerm qualify. Each must have received an explicit completion event and remained idle for at least 30 minutes. ZoneTerm verifies the local session record, launcher process, foreground application, and child processes through n2n-server. This works in WSL and on Linux SSH hosts, not on a Mac. It keeps the terminal running if it finds unsent input or a tool subprocess, or if verification fails. Select a tab marked with a moon to resume the session. Hibernation discards the original terminal scrollback. Programs started manually from a shell are exempt.
+**Settings → AI Agents → Hibernate AI** is off by default. When enabled, only hidden AI terminals launched directly by ZoneTerm qualify. Each must have received an explicit completion event and remained idle for at least 30 minutes. ZoneTerm verifies the local session record, launcher process, foreground application, and child processes through n2n-server. It keeps the terminal running if it finds unsent input or a tool subprocess, or if verification fails. Select a tab marked with a moon to resume the session. Hibernation discards the original terminal scrollback. Programs started manually from a shell are exempt.
 
 ## Hand off text to another client
 

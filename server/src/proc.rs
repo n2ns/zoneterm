@@ -79,6 +79,22 @@ mod system {
             .collect()
     }
 
+    /// The child processes, or `None` when they cannot be read.
+    pub fn children(pid: i64) -> Option<Vec<i64>> {
+        let mut found = Vec::new();
+        let mut tasks = std::fs::read_dir(format!("/proc/{pid}/task"))
+            .ok()?
+            .peekable();
+        tasks.peek()?;
+        for task in tasks {
+            let children = std::fs::read_to_string(task.ok()?.path().join("children")).ok()?;
+            for child in children.split_whitespace() {
+                found.push(child.parse().ok()?);
+            }
+        }
+        Some(found)
+    }
+
     pub fn tty_name(path: &[u8]) -> bool {
         path.strip_prefix(b"/dev/pts/")
             .is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
@@ -221,6 +237,31 @@ mod system {
         owned
     }
 
+    /// The child processes, or `None` when they cannot be read.
+    pub fn children(pid: i64) -> Option<Vec<i64>> {
+        // <sys/proc_info.h>
+        const PROC_PPID_ONLY: u32 = 6;
+        const SIZE: usize = size_of::<libc::pid_t>();
+        let mut list = vec![0; 1024];
+        // SAFETY: the buffer holds its length in bytes, and `__error` is this thread's errno.
+        let (size, error) = unsafe {
+            *libc::__error() = 0;
+            let size = libc::proc_listpids(
+                PROC_PPID_ONLY,
+                pid as u32,
+                list.as_mut_ptr().cast::<c_void>(),
+                (list.len() * SIZE) as c_int,
+            );
+            (size, *libc::__error())
+        };
+        // Without children it returns 0 too.
+        if size < 0 || size == 0 && error != 0 {
+            return None;
+        }
+        list.truncate(size as usize / SIZE);
+        Some(list.into_iter().map(i64::from).collect())
+    }
+
     pub fn tty_name(path: &[u8]) -> bool {
         path.strip_prefix(b"/dev/ttys")
             .is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
@@ -228,7 +269,7 @@ mod system {
 }
 
 #[cfg(unix)]
-pub use system::{args, cwd, held_files, stat, tty_name};
+pub use system::{args, children, cwd, held_files, stat, tty_name};
 
 /// NUL-separated arguments, without the empty fields at the end, like Perl's `split`.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -270,6 +311,33 @@ mod tests {
                 .as_os_str()
                 .as_encoded_bytes()
         );
+    }
+
+    #[test]
+    fn children_are_listed_until_they_end() {
+        let mut parent = std::process::Command::new("/bin/bash")
+            .args(["-c", "/bin/sleep 30; read -r _"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = parent.id() as i64;
+        let wait = |count: usize| {
+            for _ in 0..500 {
+                let found = children(pid).unwrap();
+                if found.len() == count {
+                    return found;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            panic!("not {count} children: {:?}", children(pid));
+        };
+        let child = wait(1)[0];
+        assert_eq!(stat(child).unwrap().parent, pid);
+        // SAFETY: no pointers.
+        unsafe { libc::kill(child as i32, libc::SIGKILL) };
+        wait(0);
+        parent.kill().unwrap();
+        parent.wait().unwrap();
     }
 
     #[test]

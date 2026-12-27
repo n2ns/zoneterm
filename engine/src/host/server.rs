@@ -583,9 +583,7 @@ pub fn read_file(query: &Query, host: &Host, path: &str, limit: usize) -> FileRe
 }
 
 /// Whether `client` can resume session `id` in `cwd` on the host, and with a
-/// `launcher`, whether that launcher's foreground process is the idle client. A Mac has
-/// no `/proc` to find that process, so a check with a launcher fails there without asking the
-/// server. An error means that the host did not answer, or with `NotFound` or `Unsupported` that
+/// `launcher`, whether that launcher's foreground process is the idle client. An error means that the host did not answer, or with `NotFound` or `Unsupported` that
 /// it cannot run n2n-server.
 pub fn check_session(
     query: &Query,
@@ -596,9 +594,6 @@ pub fn check_session(
     store_env: &[&str],
     launcher: Option<u32>,
 ) -> io::Result<bool> {
-    if launcher.is_some() && known_build(host).is_some_and(|build| std::ptr::eq(build, &MAC)) {
-        return Ok(false);
-    }
     let store_env = store_env.join(" ");
     let check = SessionCheck {
         client,

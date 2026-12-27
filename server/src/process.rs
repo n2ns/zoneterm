@@ -1,19 +1,8 @@
-//! Process checks through Linux `/proc`.
-use std::fs;
+//! Whether an AI client is alone in its terminal.
+use n2n_server::proc;
 
-/// The fields of `/proc/<pid>/stat` after the command name, from the state onwards.
-fn stat(pid: u32) -> Option<Vec<String>> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, fields) = stat.rsplit_once(") ")?;
-    Some(fields.split_whitespace().map(str::to_owned).collect())
-}
-
-fn field(stat: &[String], index: usize) -> Option<u32> {
-    stat.get(index)?.parse().ok()
-}
-
-fn launcher(args: &[u8], client: &str) -> bool {
-    let mut args = args.split(|b| *b == 0);
+fn launcher(args: &[Vec<u8>], client: &str) -> bool {
+    let mut args = args.iter().map(Vec::as_slice);
     if !args.any(|arg| arg == b"zoneterm") {
         return false;
     }
@@ -26,56 +15,186 @@ fn launcher(args: &[u8], client: &str) -> bool {
     matches!(mode, Some(b"--agent" | b"--restore-agent")) && args.next() == Some(client.as_bytes())
 }
 
+/// Whether the process with this name runs `client`.
+fn runs(pid: i64, name: &[u8], client: &str) -> bool {
+    if name == client.as_bytes() {
+        return true;
+    }
+    // macOS names a process after the file that a link leads to, such as the version of Claude
+    // Code. The link itself is only in the arguments.
+    cfg!(target_os = "macos")
+        && proc::args(pid)
+            .and_then(|args| args.into_iter().next())
+            .is_some_and(|arg| arg.rsplit(|b| *b == b'/').next() == Some(client.as_bytes()))
+}
+
 /// Whether the ZoneTerm launcher `shell` of `client` has the client as its idle foreground
 /// process. Fail closed even for tool servers: a live subprocess may own a task.
 pub fn alone(shell: u32, client: &str) -> bool {
+    let shell = i64::from(shell);
     (|| {
         // Only a ZoneTerm launcher can own a hibernation candidate.
-        let args = fs::read(format!("/proc/{shell}/cmdline")).ok()?;
-        if !launcher(&args, client) {
+        if !launcher(&proc::args(shell)?, client) {
             return Some(false);
         }
-        let root = stat(shell)?;
-        let (tty, pid) = (field(&root, 4)?, field(&root, 5)?);
-        if tty == 0 || pid <= 1 || shell == pid {
+        let root = proc::stat(shell)?;
+        let pid = root.active;
+        // Without a terminal, Linux reports device 0 and macOS -1.
+        if root.tty == 0 || root.tty == i64::from(u32::MAX) || pid <= 1 || shell == pid {
             return Some(false);
         }
-        let foreground = stat(pid)?;
-        if foreground.get(4..6)? != root.get(4..6)? || field(&foreground, 2)? != pid {
+        let foreground = proc::stat(pid)?;
+        if (foreground.tty, foreground.active, foreground.group) != (root.tty, pid, pid)
+            || !runs(pid, &foreground.name, client)
+        {
             return Some(false);
         }
-        if fs::read_to_string(format!("/proc/{pid}/comm")).ok()?.trim() != client {
+        let parent = foreground.parent;
+        if parent != shell && proc::stat(parent)?.parent != shell {
             return Some(false);
         }
-        let parent = field(&foreground, 1)?;
-        if parent != shell && field(&stat(parent)?, 1)? != shell {
+        if !proc::children(pid)?.is_empty() {
             return Some(false);
         }
-        let mut tasks = fs::read_dir(format!("/proc/{pid}/task")).ok()?.peekable();
-        tasks.peek()?;
-        for task in tasks {
-            let children = fs::read(task.ok()?.path().join("children")).ok()?;
-            if !children.trim_ascii().is_empty() {
-                return Some(false);
-            }
-        }
-        Some(stat(shell)?.get(5)? == &pid.to_string())
+        Some(proc::stat(shell)?.active == pid)
     })()
     .unwrap_or(false)
 }
 
-#[test]
-fn recognizes_direct_and_in_place_launchers_only_for_the_requested_client() {
-    let direct = b"/bin/sh\0-c\0bridge\0zoneterm\0--agent\0codex\0";
-    let overlay =
-        b"/bin/sh\0-c\0bridge\0zoneterm\0--return-to-shell\0/a b\0--restore-agent\0codex\0";
-    for args in [direct.as_slice(), overlay.as_slice()] {
-        assert!(launcher(args, "codex"));
-        assert!(!launcher(args, "claude"));
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Child, Command, Stdio};
+    use std::time::Duration;
+
+    #[test]
+    fn recognizes_direct_and_in_place_launchers_only_for_the_requested_client() {
+        let args = |line: &str| -> Vec<Vec<u8>> {
+            line.split(' ').map(|arg| arg.as_bytes().to_vec()).collect()
+        };
+        let direct = args("/bin/sh -c bridge zoneterm --agent codex");
+        let overlay = args("/bin/sh -c bridge zoneterm --return-to-shell /a --restore-agent codex");
+        for args in [direct, overlay] {
+            assert!(launcher(&args, "codex"));
+            assert!(!launcher(&args, "claude"));
+        }
+        assert!(!launcher(&args("/bin/sh -c bridge --agent codex"), "codex"));
+        assert!(!launcher(
+            &args("zoneterm --return-to-shell --agent codex"),
+            "codex"
+        ));
     }
-    assert!(!launcher(b"/bin/sh\0-c\0bridge\0--agent\0codex\0", "codex"));
-    assert!(!launcher(
-        b"zoneterm\0--return-to-shell\0--agent\0codex\0",
-        "codex"
-    ));
+
+    /// A launcher in a terminal of its own.
+    struct Launcher {
+        shell: Child,
+        _terminal: OwnedFd,
+    }
+
+    impl Launcher {
+        fn start(script: &str, client: &str, arguments: &[&str]) -> Self {
+            let (mut master, mut slave) = (-1, -1);
+            let none = std::ptr::null_mut();
+            // SAFETY: both descriptors are written, and then owned once.
+            let (master, slave) = unsafe {
+                assert_eq!(
+                    libc::openpty(&mut master, &mut slave, none, none.cast(), none.cast()),
+                    0
+                );
+                (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave))
+            };
+            let mut command = Command::new("/bin/bash");
+            command
+                .args(["-c", script, "zoneterm", "--agent", client])
+                .args(arguments)
+                .stdin(Stdio::from(slave.try_clone().unwrap()))
+                .stdout(Stdio::from(slave.try_clone().unwrap()))
+                .stderr(Stdio::from(slave));
+            let fd = master.as_raw_fd();
+            // SAFETY: only system calls that are safe after a fork.
+            unsafe {
+                command.pre_exec(move || {
+                    libc::close(fd);
+                    libc::setsid();
+                    match libc::ioctl(0, libc::TIOCSCTTY as _, 0) {
+                        0 => Ok(()),
+                        _ => Err(std::io::Error::last_os_error()),
+                    }
+                });
+            }
+            Self {
+                shell: command.spawn().unwrap(),
+                _terminal: master,
+            }
+        }
+
+        fn foreground(&self) -> i64 {
+            proc::stat(self.shell.id().into()).map_or(0, |stat| stat.active)
+        }
+
+        fn alone(&self, client: &str) -> bool {
+            alone(self.shell.id(), client)
+        }
+    }
+
+    impl Drop for Launcher {
+        fn drop(&mut self) {
+            let group = self.foreground();
+            if group > 1 {
+                // SAFETY: no pointers.
+                unsafe { libc::kill(-group as i32, libc::SIGKILL) };
+            }
+            let _ = self.shell.kill();
+            let _ = self.shell.wait();
+        }
+    }
+
+    fn within_seconds(mut done: impl FnMut() -> bool) -> bool {
+        (0..1000).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            done()
+        })
+    }
+
+    #[test]
+    fn a_client_is_alone_without_a_child_process() {
+        let dir = tempfile::tempdir().unwrap();
+        // As with Claude Code, the client is a link to a file with another name.
+        let client = dir.path().join("codex");
+        std::os::unix::fs::symlink("/bin/bash", &client).unwrap();
+        let client = client.to_str().unwrap();
+        // The client is a job of the launcher, or of a login shell that the launcher runs.
+        for script in [
+            r#"set -m; "$3" -c "$4"; :"#,
+            r#"/bin/bash -c 'set -m; "$1" -c "$2"; :' login "$3" "$4"; :"#,
+        ] {
+            let launcher =
+                Launcher::start(script, "codex", &[client, "/bin/sleep 60; read -r _; :"]);
+            let shell = i64::from(launcher.shell.id());
+            let mut tool = 0;
+            assert!(within_seconds(|| {
+                let pid = launcher.foreground();
+                let children = proc::children(pid).unwrap_or_default();
+                tool = children.first().copied().unwrap_or_default();
+                pid > 1
+                    && pid != shell
+                    && proc::stat(tool).is_some_and(|stat| stat.name == b"sleep")
+            }));
+            assert!(!launcher.alone("codex"), "a tool runs");
+            // SAFETY: no pointers.
+            unsafe { libc::kill(tool as i32, libc::SIGKILL) };
+            assert!(within_seconds(|| launcher.alone("codex")));
+            assert!(!launcher.alone("claude"));
+        }
+        // Another program in the foreground.
+        let launcher = Launcher::start(r#"set -m; "$3" 60; :"#, "codex", &["/bin/sleep"]);
+        assert!(within_seconds(|| {
+            proc::stat(launcher.foreground()).is_some_and(|stat| stat.name == b"sleep")
+        }));
+        assert!(!launcher.alone("codex"));
+        // This test is no launcher.
+        assert!(!alone(std::process::id(), "codex"));
+    }
 }

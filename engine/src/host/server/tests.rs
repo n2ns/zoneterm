@@ -334,25 +334,3 @@ fn helper_commands_run_the_installed_server() {
     ));
     assert!(report.starts_with(b"\x1b]7506;"), "{report:?}");
 }
-
-// A Mac has no /proc, so no client there can hibernate.
-#[cfg(target_os = "macos")]
-#[test]
-#[ignore = "requires macOS"]
-fn a_check_with_a_launcher_fails_without_the_server() {
-    let _fixture = Fixture::new();
-    assert!(
-        !check_session(
-            &Query::default(),
-            &test_host(),
-            "claude",
-            "00000000-0000-0000-0000-000000000000",
-            "/tmp",
-            &[],
-            Some(1)
-        )
-        .unwrap()
-    );
-    assert!(slot_of(&test_host()).lock().unwrap().is_none());
-    shell(r#"[ ! -e "$HOME/.n2n-server" ]"#);
-}

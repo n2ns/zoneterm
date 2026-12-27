@@ -31,7 +31,7 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 
 - [ ] Sign the bundle with a Developer ID and notarize it. `macos/bundle.sh` signs it ad hoc, so it runs only on the Mac that built it.
 - [ ] Check in the running app that open windows take over changed settings, recent directories, pins and AI history, also the shortcuts in the menu bar (`src/workspace/sync.rs`).
-- [ ] Support hibernation on Macs, local and over SSH. The check needs `/proc` (`server/src/process.rs`), and `check_session` in `engine/src/host/server.rs` refuses it for Mac hosts.
+- [ ] Check in the running app that Claude Code and Codex hibernate and resume, local and over SSH. Only stand-ins for the clients have been tested (`server/src/process.rs`).
 - [ ] Sign Pi reports and send OpenCode reports without `/proc` (`engine/src/ai/foreground.ts`), so that both get session IDs and restore in Bash. Then make the live modes `1`, `resume-tab` and `file-draft` in `src/workspace/window_test/live.rs` work on a Mac. They wait for a Pi session ID, and `1` also names `Ubuntu_26` directly.
 - [ ] Reap processes started with `nohup` or `setsid` when a terminal closes. Windows does this with a job object.
 - [ ] Add a Unix counterpart to the tests in `engine/src/session/exit_test.rs`, which run only on Windows.
