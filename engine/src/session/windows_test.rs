@@ -33,16 +33,20 @@ struct Terminal {
 impl Terminal {
     fn new(start: Start) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        std::fs::write(folder.path().join("claude.cmd"), CLIENT).unwrap();
-        std::fs::write(folder.path().join("hook.ps1"), HOOK.replace("@ID@", ID)).unwrap();
+        // Not where the shell starts, because the Command Prompt looks there before PATH.
+        let bin = folder.path().join("client");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(bin.join("claude.cmd"), CLIENT).unwrap();
+        std::fs::write(bin.join("hook.ps1"), HOOK.replace("@ID@", ID)).unwrap();
         let size = WindowSize {
             num_cols: 200,
             num_lines: 30,
             cell_width: 8,
             cell_height: 16,
         };
-        let bin = folder.path().to_str().unwrap().to_owned();
-        let directory = crate::host::windows::from_native(&bin).unwrap();
+        let bin = bin.to_str().unwrap().to_owned();
+        let directory = folder.path().to_str().unwrap();
+        let directory = crate::host::windows::from_native(directory).unwrap();
         let shell = move || {
             let mut shell = shell(&directory, start);
             let path = format!("{bin};{}", std::env::var("PATH").unwrap());
