@@ -425,6 +425,12 @@ impl Workspace {
         self.save_settings(cx);
     }
 
+    pub(crate) fn toggle_keep_awake(&mut self, cx: &mut Context<Self>) {
+        self.settings.keep_awake = !self.settings.keep_awake;
+        self.sync_awake(cx);
+        self.save_settings(cx);
+    }
+
     pub(crate) fn toggle_hibernate(&mut self, cx: &mut Context<Self>) {
         self.settings.hibernate = !self.settings.hibernate;
         self.save_settings(cx);

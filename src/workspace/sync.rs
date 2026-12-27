@@ -95,6 +95,7 @@ struct Updates {
 struct PreferenceChanges {
     language: bool,
     filter: bool,
+    awake: bool,
     theme: bool,
     metrics: bool,
 }
@@ -105,6 +106,7 @@ impl PreferenceChanges {
             language: old.language != new.language,
             filter: old.show_hidden_directories != new.show_hidden_directories
                 || old.show_ignored_files != new.show_ignored_files,
+            awake: old.keep_awake != new.keep_awake,
             theme: old.theme != new.theme
                 || old.terminal_theme != new.terminal_theme
                 || old.directory_themes != new.directory_themes,
@@ -264,6 +266,9 @@ impl Workspace {
         }
         if changed.filter {
             self.apply_entry_filter(cx);
+        }
+        if changed.awake {
+            self.sync_awake(cx);
         }
         self.sync_sidebar_visibility();
         if changed.theme {

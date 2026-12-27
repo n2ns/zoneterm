@@ -50,6 +50,9 @@ pub(crate) struct Settings {
     /// The size of all large dialogs, the folder picker among them.
     #[serde(default)]
     pub picker_size: Option<gpui::Size<gpui::Pixels>>,
+    /// Whether the computer stays awake while the window is open.
+    #[serde(default)]
+    pub keep_awake: bool,
     pub hibernate: bool,
     #[serde(default = "Settings::default_enabled")]
     pub restore_ai: bool,
@@ -135,6 +138,7 @@ impl Default for Settings {
             show_hidden_directories: false,
             show_ignored_files: false,
             picker_size: None,
+            keep_awake: false,
             hibernate: false,
             restore_ai: Self::default_enabled(),
             system_notifications: false,
@@ -696,6 +700,7 @@ fn settings_round_trip_and_follow_appearance() {
         show_hidden_directories: true,
         restore_ai: false,
         clipboard_read: true,
+        keep_awake: true,
         system_notifications: true,
         picker_size: Some(gpui::size(gpui::px(842.), gpui::px(534.))),
         terminal_size: 22,
@@ -724,6 +729,9 @@ fn settings_round_trip_and_follow_appearance() {
     assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());
     legacy.as_object_mut().unwrap().remove("clipboard_read");
     prefs.clipboard_read = false;
+    assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());
+    legacy.as_object_mut().unwrap().remove("keep_awake");
+    prefs.keep_awake = false;
     assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());
     legacy.as_object_mut().unwrap().remove("directory_themes");
     assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());

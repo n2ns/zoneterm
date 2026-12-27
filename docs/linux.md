@@ -10,6 +10,7 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 - **Title bar.** ZoneTerm draws its menus and window buttons, moves the window from the title bar and resizes it from the borders (`src/ui/window_controls.rs`), because GPUI ignores window control areas on Linux. If the window manager keeps its own title bar, ZoneTerm leaves out its buttons. That happens on X11 without a compositor or without `_GTK_FRAME_EXTENTS`.
 - **Clipboard.** Only the connection of the window can read it, so terminals that ask for the clipboard with OSC 52 get it through the GPUI thread (`engine/src/platform/linux/clipboard.rs`). On Wayland the window must have the focus.
 - **Notifications.** GPUI posts them over D-Bus. They need a notification server.
+- **Keeping the computer awake.** ZoneTerm asks the desktop over D-Bus, through `org.gnome.SessionManager` or else `org.freedesktop.PowerManagement`, and also takes an `idle` lock from logind (`engine/src/platform/linux/awake.rs`). Without such a desktop, only the `IdleAction` of logind is held off, not an idle tool such as swayidle that suspends by itself. GNOME can also ask for confirmation or refuse when you suspend the computer yourself. Only stand-ins for the desktop services have been tested.
 - **Input methods.** GPUI talks to Fcitx and IBus through XIM on X11 and through the compositor on Wayland. Fcitx does not report a composition through XIM by default, so ZoneTerm sends the caret position whenever it changes (`src/workspace/paint.rs`). GPUI carries [a patch](../vendor/gpui_platform_linux/N2N.md) that keeps the connection to Fcitx.
 - **Language.** ZoneTerm follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG` as gettext does. Local shells get `LANG=C.UTF-8` if ZoneTerm itself has no locale.
 - **Fonts.** The defaults are the first installed ones of a list for GNOME, KDE and Ubuntu (`src/settings/fonts.rs`). Chinese text needs a CJK font such as Noto Sans CJK.
@@ -51,6 +52,12 @@ Shells in ZoneTerm do not inherit the variables of the AppImage runtime (`linux/
 ## Testing
 
 The test commands are in [development.md](development.md#tests). `USER` and `SHELL` must be set, as in any login session, and the tests of `known_hosts` need `ssh-keygen`.
+
+The test of the requests that keep the computer awake serves stand-ins for the desktop services, so run it on a bus of its own:
+
+```sh
+dbus-run-session -- cargo test --locked -p zoneterm-engine --lib awake -- --ignored
+```
 
 All cases of the [window test](development.md#window-test) pass in GNOME, in KDE and on X11 under xfwm4 with Mesa's lavapipe, in GNOME also at a scale factor of 1.5 and in KDE with two monitors. In Plasma 5 the `navigation` case fails at 1.5, see [Limits](#limits). Under Weston it fails too: after full screen, Weston leaves the size to the window, and GPUI keeps the large one. The test needs:
 

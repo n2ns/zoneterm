@@ -1,4 +1,5 @@
 mod alerts;
+mod awake;
 mod chrome;
 mod clients;
 mod clipboard;
@@ -67,6 +68,7 @@ pub(crate) struct Workspace {
     overlays: overlays::Overlays,
     /// What to open once the user has answered `Overlays::approval`.
     startup: Option<startup::Startup>,
+    awake: awake::Awake,
     /// IME composition and the rename field.
     text: input::TextInput,
     sidebar: sidebar::SidebarState,
@@ -193,6 +195,7 @@ impl Workspace {
             projects: Default::default(),
             overlays: Default::default(),
             startup: None,
+            awake: Default::default(),
             text: Default::default(),
             pointer: Default::default(),
             scroll: Default::default(),
@@ -223,6 +226,7 @@ impl Workspace {
         .detach();
         this.watch_prompts(window, cx);
         this.start_host(host, directory, cx);
+        this.sync_awake(cx);
         this
     }
 

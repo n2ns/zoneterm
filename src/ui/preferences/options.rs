@@ -198,6 +198,20 @@ impl Workspace {
                         .on_click(cx.listener(|app, _, _, cx| app.toggle_ignored_files(cx))),
                 ),
             )
+            .child(
+                self.option(
+                    tr!("运行时阻止系统休眠", "Keep the computer awake"),
+                    tr!(
+                        "ZoneTerm 打开期间，系统不会因空闲而自动睡眠或休眠。屏幕仍会照常关闭。",
+                        "While ZoneTerm is open, the computer does not sleep when idle. The display can still turn off."
+                    ),
+                    compact,
+                )
+                .child(
+                    self.toggle("settings-keep-awake", self.settings().keep_awake)
+                        .on_click(cx.listener(|app, _, _, cx| app.toggle_keep_awake(cx))),
+                ),
+            )
             .child(self.launch_options(cx))
             .child(
                 self.option(
