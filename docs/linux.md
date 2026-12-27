@@ -1,8 +1,8 @@
 # Linux desktop
 
-ZoneTerm runs on x86-64 Linux desktops under Wayland and X11, with local shells and SSH hosts. This document lists what differs from the other systems, the known limits and how to build and test. [TODO.md](../TODO.md#linux-desktop) tracks the open work.
+ZoneTerm runs on x86-64 and ARM64 Linux desktops under Wayland and X11, with local shells and SSH hosts. This document lists what differs from the other systems, the known limits and how to build and test. [TODO.md](../TODO.md#linux-desktop) tracks the open work.
 
-The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with software rendering, in [desktops without a screen](#testing-without-a-screen): GNOME Shell 46, KWin 5.27 and Xfce's window manager. No test ran on a physical GPU or in a full desktop session yet.
+The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with software rendering, in [desktops without a screen](#testing-without-a-screen): GNOME Shell 46, KWin 5.27 and Xfce's window manager. No test ran on a physical GPU or in a full desktop session yet. On ARM64, only the build and the tests without a window have run.
 
 ## Differences
 
@@ -26,7 +26,7 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 
 ## Building
 
-Use the stable Rust `x86_64-unknown-linux-gnu` toolchain, the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets, [Zig](https://ziglang.org/) on `PATH` and a C compiler. The two targets and Zig build n2n-server, as [on Windows](development.md#build-on-windows). On Ubuntu:
+Use the stable Rust `x86_64-unknown-linux-gnu` toolchain, the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets, [Zig](https://ziglang.org/) on `PATH` and a C compiler. The two targets and Zig build n2n-server, as [on Windows](development.md#build-on-windows). On ARM64, use the `aarch64-unknown-linux-gnu` toolchain and add the target `aarch64-unknown-linux-musl`. On Ubuntu:
 
 ```sh
 sudo apt install build-essential pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev
@@ -34,7 +34,7 @@ rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin
 cargo build --release --locked
 ```
 
-Run `target/release/zoneterm`, or [build an AppImage](development.md#linux-appimage).
+Run `target/release/zoneterm`, or [build an AppImage](development.md#linux-appimage) on x86-64.
 
 ## AppImage
 

@@ -45,4 +45,5 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 - [ ] Cancel the IME composition when the focus moves to another terminal (`src/workspace/input.rs`). GPUI has no call for it on Linux.
 - [ ] Withdraw a notification once its terminal has been seen. GPUI ignores `dismiss` on Linux.
 - [ ] Reap background jobs of dash and processes started with `nohup` or `setsid` when a terminal closes.
-- [ ] Support ARM64. `engine/build.rs` refuses it, because n2n-server is built for x86-64 Linux only.
+- [ ] Run ZoneTerm in an ARM64 desktop. Only the build and the tests without a window have run there. `linux/appimage.sh` builds no image for ARM64.
+- [ ] Offer the ARM64 build of n2n-server to SSH hosts from every system. Only ZoneTerm on an ARM64 Linux desktop embeds it (`engine/build.rs`).

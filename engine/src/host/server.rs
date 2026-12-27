@@ -1,5 +1,6 @@
 //! n2n-server on each host: inside each WSL distribution, on this machine, or on an SSH server that
-//! runs x86-64 Linux or macOS. ZoneTerm embeds the binary for each kind of host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
+//! runs x86-64 Linux or macOS. ZoneTerm on an ARM64 Linux desktop also supports SSH servers that run ARM64 Linux.
+//! ZoneTerm embeds the binary for each kind of host, installs it in `~/.n2n-server/<id>` on first use and runs one per host
 //! while requests come. Launch shells run the installed copy for their helper commands, so
 //! they need no tools from the host and keep working when ZoneTerm itself is moved. In WSL the
 //! server also reads the distribution's files with Linux calls.
@@ -22,11 +23,7 @@ struct Build {
     running: &'static str,
 }
 
-static LINUX: Build = Build {
-    binary: include_bytes!(env!("N2N_LINUX_SERVER")),
-    id: env!("N2N_LINUX_SERVER_ID"),
-    system: "Linux x86_64",
-    running: r#"
+const RUNNING_ON_LINUX: &str = r#"
 running() {
     file=$(readlink -f "$1")
     for exe in /proc/[0-9]*/exe; do
@@ -34,7 +31,21 @@ running() {
     done
     return 1
 }
-"#,
+"#;
+
+static LINUX: Build = Build {
+    binary: include_bytes!(env!("N2N_LINUX_SERVER")),
+    id: env!("N2N_LINUX_SERVER_ID"),
+    system: "Linux x86_64",
+    running: RUNNING_ON_LINUX,
+};
+/// Only an ARM64 desktop needs it, and offers it to SSH hosts too.
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+static LINUX_ARM: Build = Build {
+    binary: include_bytes!(env!("N2N_LINUX_ARM_SERVER")),
+    id: env!("N2N_LINUX_ARM_SERVER_ID"),
+    system: "Linux aarch64",
+    running: RUNNING_ON_LINUX,
 };
 static MAC: Build = Build {
     binary: include_bytes!(env!("N2N_MAC_SERVER")),
@@ -53,8 +64,10 @@ running() {
 "#,
 };
 /// For WSL or this Linux system, or for this Mac.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", all(target_os = "linux", target_arch = "aarch64"))))]
 use LINUX as LOCAL;
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+use LINUX_ARM as LOCAL;
 #[cfg(target_os = "macos")]
 use MAC as LOCAL;
 
@@ -87,7 +100,7 @@ fn detect(alias: &str, query: &Query, deadline: Instant) -> io::Result<()> {
     if system.is_empty() && process.try_wait().is_none_or(|code| code.is_none()) {
         return Err(io::ErrorKind::BrokenPipe.into());
     }
-    let build = [&LINUX, &MAC]
+    let build = [&LINUX, &MAC, &LOCAL]
         .into_iter()
         .find(|build| build.system == system.trim())
         .ok_or(io::ErrorKind::Unsupported)?;

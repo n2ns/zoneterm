@@ -4,6 +4,7 @@ mod zig;
 use zig::zig_library;
 
 const LINUX: &str = "x86_64-unknown-linux-musl";
+const LINUX_ARM: &str = "aarch64-unknown-linux-musl";
 const MAC: &str = "aarch64-apple-darwin";
 
 fn main() {
@@ -15,47 +16,53 @@ fn main() {
     println!("cargo:rerun-if-changed=../build/zig.rs");
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => {
-            build_linux_server();
+            build_linux_server("N2N_LINUX_SERVER", LINUX);
             build_mac_server();
         }
         Ok("macos") => {
             let target = std::env::var("TARGET").unwrap();
-            build_linux_server();
+            build_linux_server("N2N_LINUX_SERVER", LINUX);
             build_server("N2N_MAC_SERVER", &target, &[], "");
         }
         Ok("linux") => {
-            assert_eq!(
-                std::env::var("CARGO_CFG_TARGET_ARCH").as_deref(),
-                Ok("x86_64"),
-                "n2n-server is built for x86-64 Linux only"
-            );
-            build_linux_server();
+            build_linux_server("N2N_LINUX_SERVER", LINUX);
+            match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+                Ok("x86_64") => {}
+                Ok("aarch64") => build_linux_server("N2N_LINUX_ARM_SERVER", LINUX_ARM),
+                _ => panic!("n2n-server is built for x86-64 and ARM64 Linux only"),
+            }
             build_mac_server();
         }
         _ => {}
     }
 }
 
-/// Build n2n-server for WSL distributions and SSH hosts. The static musl build needs no library
-/// from them. Zig compiles its C code, SQLite, for Linux, and Rust's own lld links it.
-fn build_linux_server() {
+/// Build n2n-server for WSL distributions, SSH hosts and Linux desktops. The static musl build
+/// needs no library from them. Zig compiles its C code, SQLite, for Linux, and Rust's own lld
+/// links it.
+fn build_linux_server(name: &str, target: &str) {
+    let arch = target.split('-').next().unwrap();
+    let variable = target.replace('-', "_");
     build_server(
-        "N2N_LINUX_SERVER",
-        LINUX,
+        name,
+        target,
         &[
-            ("CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER", "rust-lld"),
+            (
+                &format!("CARGO_TARGET_{}_LINKER", variable.to_uppercase()),
+                "rust-lld",
+            ),
             // cc passes Rust's target name, which Zig rejects. Without its defaults, Zig gets
             // its own target name and these flags.
             ("CRATE_CC_NO_DEFAULTS", "1"),
             (
-                "CC_x86_64_unknown_linux_musl",
-                "zig cc -target x86_64-linux-musl",
+                &format!("CC_{variable}"),
+                &format!("zig cc -target {arch}-linux-musl"),
             ),
             (
-                "CFLAGS_x86_64_unknown_linux_musl",
+                &format!("CFLAGS_{variable}"),
                 "-O2 -fPIC -ffunction-sections -fdata-sections",
             ),
-            ("AR_x86_64_unknown_linux_musl", "zig ar"),
+            (&format!("AR_{variable}"), "zig ar"),
         ],
         " and Zig",
     );

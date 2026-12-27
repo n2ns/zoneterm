@@ -4,6 +4,7 @@ mod licenses;
 mod zig;
 
 const LINUX: &str = "x86_64-unknown-linux-musl";
+const LINUX_ARM: &str = "aarch64-unknown-linux-musl";
 const MAC: &str = "aarch64-apple-darwin";
 
 fn main() {
@@ -42,11 +43,14 @@ fn write_licenses(mac_server: &str) {
         return;
     }
     let target = std::env::var("TARGET").unwrap();
-    let programs = [
+    let mut programs = vec![
         ("zoneterm", target.as_str()),
         ("n2n-server", LINUX),
         ("n2n-server", mac_server),
     ];
+    if target.starts_with("aarch64-unknown-linux") {
+        programs.push(("n2n-server", LINUX_ARM));
+    }
     let directory = profile_directory().join("licenses");
     licenses::write(&directory, &programs);
     // The static Linux build contains the C library that Rust brings for this target.
