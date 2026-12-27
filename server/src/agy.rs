@@ -135,10 +135,14 @@ mod tests {
     #[test]
     fn adds_a_status_command() {
         let added: Value = serde_json::from_str(&settings(MISSING, b"").unwrap()).unwrap();
+        #[cfg(windows)]
+        let command = "n2n-event agy state";
+        #[cfg(not(windows))]
+        let command = r#""$N2N_DIR/event" agy state >/dev/null 2>&1"#;
         assert_eq!(
             added,
             json!({"statusLine": {"type": "command", "stack_with_default": true,
-                "command": "\"$N2N_DIR/event\" agy state >/dev/null 2>&1"}})
+                "command": command}})
         );
         // An inline status line keeps its bytes. ZoneTerm adds its own as the title.
         let inline = br#"{"statusLine": {"command": "printf  'x'"}, "n": 1.50}"#;
