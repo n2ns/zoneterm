@@ -90,7 +90,6 @@ mod tests {
     /// A launcher in a terminal of its own.
     struct Launcher {
         shell: Child,
-        _terminal: OwnedFd,
     }
 
     impl Launcher {
@@ -124,10 +123,14 @@ mod tests {
                     }
                 });
             }
-            Self {
-                shell: command.spawn().unwrap(),
-                _terminal: master,
-            }
+            let shell = command.spawn().unwrap();
+            // The command holds the terminal too, and would keep the reader from ending.
+            drop(command);
+            // On macOS a process that ends waits until its terminal has been read.
+            std::thread::spawn(move || {
+                std::io::copy(&mut std::fs::File::from(master), &mut std::io::sink())
+            });
+            Self { shell }
         }
 
         fn foreground(&self) -> i64 {
