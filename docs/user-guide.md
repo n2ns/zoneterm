@@ -144,10 +144,11 @@ In split layouts, the green highlight marks the pane receiving input. Background
 | Action | How |
 | --- | --- |
 | Browse the workspace | **Explorer** lists folders first, then files. Click a folder to expand or collapse it. Click **+** in the header or beside a folder to start the selected terminal type in that directory. The other header controls go up, refresh or collapse all branches. **Show hidden files and folders** also controls dot files in this view, and **Show files and folders ignored by Git** the ignored ones. |
-| Preview a file | Click a file in **Explorer** to fill the pane area with a read-only preview. Terminals keep running. Drag the scrollbar on the right to move through a long file. Press Esc or click **×** to return to the same layout. |
+| Preview a file | Click a file in **Explorer** to fill the pane area with a preview. Terminals keep running. Drag the scrollbar on the right to move through a long file. Press Esc or click **×** to return to the same layout. |
+| Edit a file | Click the pencil next to **Close Preview**. See [Editing a file](#editing-a-file). |
 | Reference a file | Right-click a file and choose **Send to Active Terminal**. This closes the preview and inserts its absolute path into the current draft. Press Enter yourself when ready. |
 
-Previews are read-only. They show UTF-8 text and code up to 2 MiB, 50,000 lines and 8,192 bytes per line. PNG, JPEG, GIF and WebP previews show the first frame, up to 8 MiB and 4,096 pixels on each axis. In WSL and on SSH hosts, ZoneTerm reads previews through its helper [n2n-server](architecture.md#n2n-server).
+Previews show UTF-8 text and code up to 2 MiB, 50,000 lines and 8,192 bytes per line. PNG, JPEG, GIF and WebP previews show the first frame, up to 8 MiB and 4,096 pixels on each axis. In WSL and on SSH hosts, ZoneTerm reads and saves files through its helper [n2n-server](architecture.md#n2n-server).
 
 Line numbers are on by default for text, source code and formatted JSON. Use the numbered list button next to **Close Preview** or **Settings → Fonts → File preview → Show line numbers**. Both controls change the same saved preference. Rendered Markdown and images have no line numbers.
 
@@ -156,6 +157,22 @@ JSON previews use two-space indentation and color matching braces and brackets b
 Source files and Markdown code blocks share Syntect highlighting and the two-face syntax collection. Matching parentheses, brackets and braces use the same color at each nesting depth. The preview skips delimiters in recognized strings and comments. PowerShell uses shell rules and JSX uses TSX rules when dedicated grammars are unavailable. Unrecognized or excessively complex files fall back to plain text.
 
 GPUI Base renders Markdown (`.md` and `.markdown`) left-aligned with responsive margins. The first two of six heading levels have a horizontal rule. Ordered and unordered lists support nesting, and task lists are read-only. Text and code wrap to fit the window. Wide tables scroll horizontally within the preview. Supported fenced code blocks up to 16 KiB with lines up to 2,048 bytes receive syntax highlighting shortly after the document opens. Other blocks remain readable as plain code. Links are styled but inactive, and the preview does not load embedded resources.
+
+### Editing a file
+
+The pencil in the header of a text, code or Markdown preview reads the file again and opens it in an editor with syntax highlighting. The eye shows the preview again, for Markdown the rendered document. With unsaved changes, that preview has the edited text and the pencil returns to them.
+
+| Goal | Action |
+| --- | --- |
+| Save | Ctrl+S, or Cmd+S on macOS, or the disk icon. The text beside it says **Unsaved**, **Saving…** or **Saved**. |
+| Undo and redo | Ctrl+Z and Ctrl+Y, or Cmd+Z and Cmd+Shift+Z on macOS |
+| Close the editor | Esc or **×** |
+
+- **Unsaved changes.** Closing the file, opening another one, switching to a terminal or workspace and closing the window ask to save or discard the changes. A terminal that ends on its own does not interrupt the editor.
+- **Changes from outside.** Before saving, ZoneTerm compares the file with the content that it last read or saved. If an AI client or another program changed or deleted the file, nothing is written, and ZoneTerm asks whether to overwrite it, reload it or go back to the editor.
+- **What is kept.** The file is saved on its own host and written in place, so its permissions, owner and links stay. The line endings and a byte order mark stay too. New lines get the line ending of the file, or LF in a file that mixes both.
+- **Indentation.** Tab inserts a tab, two spaces or four spaces, whichever the file uses.
+- **Limits.** Formatted JSON opens in the editor as it is in the file. Files with a line of more than 8,192 bytes can only be previewed. The editor has no search, completion or language server.
 
 ### Send files to a terminal
 

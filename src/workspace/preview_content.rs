@@ -44,19 +44,51 @@ const MAX_LINES: usize = 50_000;
 const MAX_LINE_BYTES: usize = 8192;
 const MAX_EDGE: u32 = 4096;
 
-pub(crate) fn load(query: &Query, host: &Host, path: &str) -> Content {
+/// The preview of a file, and its bytes if it can be edited.
+pub(crate) fn load(query: &Query, host: &Host, path: &str) -> (Content, Option<Vec<u8>>) {
     if !path.starts_with('/') || path.starts_with("//") || path.contains('\0') {
-        return Content::Unavailable;
+        return (Content::Unavailable, None);
     }
-    match host::read_file(query, host, path, MAX_BYTES) {
-        host::FileRead::Data(data) => decode(path, &data),
+    let content = match host::read_file(query, host, path, MAX_BYTES) {
+        host::FileRead::Data(data) => {
+            let content = decode(path, &data);
+            let text = matches!(
+                content,
+                Content::Text(_) | Content::Styled(_) | Content::Markdown(_)
+            );
+            return (content, (text && editable(&data)).then_some(data));
+        }
         host::FileRead::NotFile => Content::Unsupported,
         host::FileRead::TooLarge => Content::TooLarge,
         host::FileRead::Unavailable => Content::Unavailable,
-    }
+    };
+    (content, None)
 }
 
-pub(super) fn decode(path: &str, data: &[u8]) -> Content {
+/// The preview of formatted JSON can show lines that are too long for the editor.
+fn editable(data: &[u8]) -> bool {
+    std::str::from_utf8(data).is_ok_and(|text| check_lines(text).is_ok())
+}
+
+fn check_lines(text: &str) -> Result<(), Content> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    for (index, line) in text.lines().enumerate() {
+        if line.len() > MAX_LINE_BYTES || index == MAX_LINES {
+            return Err(Content::TooLarge);
+        }
+        if line.chars().any(|c| c.is_control() && c != '\t') {
+            return Err(Content::Unsupported);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn is_markdown(path: &str) -> bool {
+    let ext = path.rsplit_once('.').map_or("", |(_, ext)| ext);
+    ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
+}
+
+pub(crate) fn decode(path: &str, data: &[u8]) -> Content {
     if let Ok(format) = image::guess_format(data)
         && preview_format(format)
     {
@@ -86,15 +118,10 @@ pub(super) fn decode(path: &str, data: &[u8]) -> Content {
     if json && let Some(lines) = json::format(text) {
         return Content::Styled(lines);
     }
-    for (index, line) in text.lines().enumerate() {
-        if line.len() > MAX_LINE_BYTES || index == MAX_LINES {
-            return Content::TooLarge;
-        }
-        if line.chars().any(|c| c.is_control() && c != '\t') {
-            return Content::Unsupported;
-        }
+    if let Err(content) = check_lines(text) {
+        return content;
     }
-    if ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown") {
+    if is_markdown(path) {
         if let Ok(document) = markdown::Document::parse(text) {
             return Content::Markdown(document);
         }
@@ -137,6 +164,7 @@ mod tests {
                 &Host::from_name(host::LOCAL),
                 path.to_str().unwrap(),
             )
+            .0
         };
         assert!(matches!(read(&file), Content::Text(lines) if lines == ["hello"]));
         assert!(matches!(read(directory), Content::Unsupported));
@@ -177,6 +205,9 @@ mod tests {
             assert_eq!(lines, [text]);
         }
         assert!(matches!(decode("a.json", b"{}\0"), Content::Unsupported));
+        // The editor shows the lines as they are in the file.
+        assert!(!editable(source.as_bytes()));
+        assert!(editable("\u{feff}[1,\r\n\t2]".as_bytes()));
     }
 
     #[test]

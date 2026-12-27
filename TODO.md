@@ -2,17 +2,6 @@
 
 This file lists all open work and known problems. The other documents describe current behavior and its limits. Remove an item when it is done and update the documents that mention the limit.
 
-## Lightweight file editing
-
-Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation that writes files (`protocol/src/frames.rs`). When work resumes, evaluate existing Rust and GPUI editor components before building a dedicated editing module. Code completion, debugging and language servers are outside the initial scope.
-
-- [ ] Add an Edit button to text and code previews with syntax highlighting.
-- [ ] Allow switching between Markdown source and rendered preview.
-- [ ] Support undo, redo and saving with Ctrl+S.
-- [ ] Prompt before closing or switching files with unsaved changes.
-- [ ] Detect external changes, including edits by AI agents, before overwriting a file.
-- [ ] Save to the host of the file (WSL, Windows, macOS or SSH) while preserving file permissions and line endings.
-
 ## Windows terminals
 
 - [ ] Show the status of AI clients in PowerShell and the Command Prompt and restore their sessions. `Session::launch` in `engine/src/session.rs` starts these shells without the integration, and `cli_state` in `src/workspace/clients.rs` reports the clients as unsupported.

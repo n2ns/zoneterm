@@ -43,7 +43,7 @@ impl Workspace {
         }
         self.clear_tab_input();
         self.overlays.context_menu = None;
-        self.overlays.preview = None;
+        self.yield_preview(cx);
         self.overlays.menu = None;
         self.overlays.launcher = None;
         if self.sidebar.tree.is_some() {
@@ -109,13 +109,13 @@ impl Workspace {
             self.alerts.notifications.dismiss(id);
         }
         if !matches!(after, AfterClose::Background) {
-            self.overlays.preview = None;
             self.clear_tab_input();
         }
         match after {
             AfterClose::Background => {}
             AfterClose::Select(next) => self.switch_project_index(next, cx),
             AfterClose::StartPage => {
+                self.yield_preview(cx);
                 self.close_find(cx);
                 if self.sidebar.tree.is_some() {
                     self.open_project_tree(cx);

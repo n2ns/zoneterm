@@ -110,12 +110,21 @@ impl Workspace {
                 }
             }
             KeyTarget::Preview => {
-                if name == "escape" {
+                let editor = self.overlays.preview.as_ref().unwrap().editor.as_ref();
+                let editing = editor.is_some_and(|editor| editor.visible);
+                if editor.is_some() && m == Modifiers::secondary_key(cx) && name == "s" {
+                    if !event.is_held {
+                        self.save_file(window, cx);
+                    }
+                } else if name == "escape" {
                     self.close_preview(window, cx);
                 } else if let Some(action) = shortcut
                     && !event.is_held
                 {
                     self.run_shortcut(action, window, cx);
+                } else if editing {
+                    // The text input of the editor gets the character.
+                    return;
                 }
             }
             KeyTarget::Find => return self.find_key(event, shortcut, window, cx),

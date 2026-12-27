@@ -111,7 +111,7 @@ impl Workspace {
             self.load_project(project, cx);
         }
         self.overlays.context_menu = None;
-        self.overlays.preview = None;
+        self.yield_preview(cx);
         if self.active() != Some(id) || self.text.edit.is_some() {
             self.text.cancel_composition();
         }

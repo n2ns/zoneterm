@@ -6,6 +6,7 @@ use super::{
     folder::FolderPicker,
     handoff::Handoff,
     preferences::page::Preferences,
+    preview::FilePreview,
     search::entries::Search,
     ssh::{HostPicker, Prompt},
 };
@@ -73,7 +74,7 @@ pub(crate) struct Overlays {
     pub search: Option<Search>,
     pub find: Option<super::find::Find>,
     pub context_menu: Option<(ContextMenu, Point<Pixels>)>,
-    pub preview: Option<super::preview::FilePreview>,
+    pub preview: Option<FilePreview>,
     pub handoff: Option<Handoff>,
     /// The settings page, which replaces the workspace view.
     pub preferences: Option<Preferences>,
@@ -101,6 +102,10 @@ impl Overlays {
         }
     }
 
+    pub(crate) fn unsaved(&self) -> bool {
+        self.preview.as_ref().is_some_and(FilePreview::unsaved)
+    }
+
     pub(super) fn protects_confirmation(&self) -> bool {
         self.pending_close.is_some()
             || self.handoff.is_some()
@@ -114,7 +119,12 @@ impl Overlays {
         if self.protects_confirmation() {
             return false;
         }
-        *self = Self::default();
+        // Unsaved changes stay until the user decides about them.
+        let preview = self.preview.take().filter(FilePreview::unsaved);
+        *self = Self {
+            preview,
+            ..Default::default()
+        };
         true
     }
 

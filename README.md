@@ -9,7 +9,7 @@ Open local shells, WSL distributions and SSH hosts in one window. ZoneTerm group
 - **Workspaces.** Each workspace has a root directory and its own tabs, selected terminal and pane layout, with side-by-side panes, stacked panes or a 2×2 grid. ZoneTerm restores them on the next start.
 - **SSH hosts.** ZoneTerm connects to the hosts in your SSH configuration and opens their folders beside local ones.
 - **AI clients.** Track Codex, Claude Code, Pi, Antigravity CLI and OpenCode in the sidebar and on tabs. Support for session restore and automatic approval [depends on the client and login shell](docs/ai-clients.md#support-by-location).
-- **Files.** Browse folders, preview code, Markdown and images, and send paths to a terminal.
+- **Files.** Browse folders, preview code, Markdown and images, edit text files, and send paths to a terminal.
 - **Customization.** Themes for the application, workspaces and single tabs, fonts and shortcuts. The interface is available in English and Simplified Chinese.
 
 **ZoneTerm asks about automatic approval at the first start** and leaves it off until you decide. With it, supported clients in new terminals may run commands, delete files or access content outside the workspace without asking. You can change the choice for each client in **Settings → AI Agents → Auto-approve**. Existing terminals [keep their original policy](docs/ai-clients.md#automatic-approval).

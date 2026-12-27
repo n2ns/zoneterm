@@ -436,6 +436,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_fullscreen(window);
         self.begin_render(cx);
+        self.style_editor(window, cx);
         let ink = self.ink();
         let root = div()
             .flex()

@@ -30,6 +30,9 @@ impl Workspace {
         if self.overlays.pending_close.is_some() {
             return false;
         }
+        if self.keep_unsaved(super::editor::Leave::Window, cx) {
+            return false;
+        }
         if !self.tabs.iter().any(Tab::protected) {
             self.save_window_state(win, cx);
             return true;
@@ -40,6 +43,7 @@ impl Workspace {
     }
     pub(crate) fn cancel_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlays.pending_close = None;
+        self.cancel_leave();
         self.focus.focus(window, cx);
         cx.notify();
     }
@@ -56,6 +60,8 @@ impl Workspace {
         }
         self.overlays.pending_close = None;
         match target {
+            CloseTarget::Unsaved => self.discard_changes(win, cx),
+            CloseTarget::Changed => self.overwrite_file(win, cx),
             CloseTarget::Project(index) => {
                 self.close_project(index, cx);
                 self.focus.focus(win, cx);

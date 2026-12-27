@@ -1,7 +1,9 @@
-//! File actions for the read-only explorer. Keep the destination bound to the
+//! File previews and the file actions of the explorer. Keep the destination bound to the
 //! foreground client that owned the terminal when the context menu opened.
 use super::{
-    ContextMenu, Workspace, paste_bytes,
+    ContextMenu, Workspace,
+    editor::{Editor, Leave},
+    paste_bytes,
     preview_content::{self, Content, markdown::Document},
 };
 use crate::session::InputTarget;
@@ -11,7 +13,7 @@ use gpui::{AppContext, Context, Pixels, Point, SharedString, Task, Window};
 use gpui_base::text::editor_host::RenderContext;
 use std::{rc::Rc, sync::Arc};
 use unicode_width::UnicodeWidthStr;
-use zoneterm_engine::host;
+use zoneterm_engine::host::{self, Host, Query};
 
 fn widest_line<'a>(lines: impl Iterator<Item = &'a str>) -> Option<usize> {
     let widths = lines.map(UnicodeWidthStr::width).enumerate();
@@ -19,13 +21,23 @@ fn widest_line<'a>(lines: impl Iterator<Item = &'a str>) -> Option<usize> {
 }
 
 pub(crate) struct FilePreview {
+    pub host: Host,
     pub path: SharedString,
+    /// The text can be edited.
+    pub editable: bool,
+    pub editor: Option<Editor>,
     pub content: Option<gpui::Entity<Content>>,
     pub widest: Option<usize>,
     pub markdown: std::cell::RefCell<Option<MarkdownLayout>>,
     pub scroll: gpui::UniformListScrollHandle,
     pub grip: crate::scroll::Grip,
-    _load: Task<()>,
+    load: Task<()>,
+}
+
+impl FilePreview {
+    pub fn unsaved(&self) -> bool {
+        self.editor.as_ref().is_some_and(|editor| editor.unsaved)
+    }
 }
 
 /// The ink, the text font and size, and the code font and size.
@@ -57,33 +69,85 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A click on the edited file itself changes nothing.
+        if self.overlays.unsaved()
+            && let Some(preview) = &self.overlays.preview
+            && preview.path == path
+            && preview.host == self.hosts.current().id
+        {
+            return;
+        }
+        if !self.keep_unsaved(Leave::Open(path.clone()), cx) {
+            self.open_preview(path, false, win, cx);
+        }
+    }
+
+    /// Read the file and show it, in an editor if `edit`. Unsaved changes are gone.
+    pub(super) fn open_preview(
+        &mut self,
+        path: SharedString,
+        edit: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_find(cx);
         self.text.cancel_composition();
         self.text.edit = None;
         self.overlays.menu = None;
         self.pointer.pressed.clear();
         self.focus.focus(win, cx);
-        let host = self.hosts.current().id.clone();
-        let source = path.clone();
-        let (owner, query) = zoneterm_engine::host::Query::cancellable();
+        // The preview can outlive a switch to a workspace on another host.
+        let host = match &self.overlays.preview {
+            Some(preview) if edit => preview.host.clone(),
+            _ => self.hosts.current().id.clone(),
+        };
+        let (source, reader) = (path.clone(), host.clone());
+        self.overlays.preview = Some(FilePreview {
+            host,
+            path,
+            editable: false,
+            editor: None,
+            content: None,
+            widest: None,
+            markdown: Default::default(),
+            scroll: Default::default(),
+            grip: Default::default(),
+            load: Task::ready(()),
+        });
+        let (owner, query) = Query::cancellable();
+        let read =
+            cx.background_spawn(async move { preview_content::load(&query, &reader, &source) });
+        self.show_content(read, Some(owner), edit, win, cx);
+        cx.notify();
+    }
+
+    /// Show the content once it is read, together with the bytes of a file that can be edited.
+    /// Replacing the task cancels the query of `owner`, even on a rapid A-B-A switch.
+    pub(super) fn show_content(
+        &mut self,
+        read: Task<(Content, Option<Vec<u8>>)>,
+        owner: Option<Arc<()>>,
+        edit: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let read = cx.background_spawn(async move {
-            let content = preview_content::load(&query, &host, &source);
+            let (content, data) = read.await;
             let widest = match &content {
                 Content::Text(lines) => widest_line(lines.iter().map(String::as_str)),
                 Content::Styled(lines) => widest_line(lines.iter().map(|line| line.text.as_ref())),
                 _ => None,
             };
-            (content, widest)
+            (content, widest, data)
         });
-        // Replacing this task cancels the previous query, even on a rapid A-B-A switch.
-        let load = cx.spawn(async move |view, cx| {
-            let (content, widest) = read.await;
+        let load = cx.spawn_in(win, async move |view, cx| {
+            let (content, widest, data) = read.await;
             drop(owner);
             let document = match &content {
                 Content::Markdown(document) => Some(Arc::downgrade(document)),
                 _ => None,
             };
-            let _ = view.update(cx, |app, cx| {
+            let _ = view.update_in(cx, |app, win, cx| {
                 if let Some(preview) = &mut app.overlays.preview {
                     preview.content = Some(cx.new(|cx: &mut Context<Content>| {
                         if matches!(content, Content::Image(_)) {
@@ -97,7 +161,11 @@ impl Workspace {
                         content
                     }));
                     preview.widest = widest;
+                    preview.editable |= data.is_some();
                     cx.notify();
+                }
+                if let Some(data) = data.filter(|_| edit) {
+                    app.start_editor(data, win, cx);
                 }
             });
             if let Some(document) = document {
@@ -106,20 +174,13 @@ impl Workspace {
                 let _ = view.update(cx, |_, cx| cx.notify());
             }
         });
-        self.overlays.preview = Some(FilePreview {
-            path,
-            content: None,
-            widest: None,
-            markdown: Default::default(),
-            scroll: Default::default(),
-            grip: Default::default(),
-            _load: load,
-        });
-        cx.notify();
+        if let Some(preview) = &mut self.overlays.preview {
+            preview.load = load;
+        }
     }
 
     pub(crate) fn close_preview(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        self.overlays.preview = None;
+        self.yield_preview(cx);
         self.focus.focus(win, cx);
         cx.notify();
     }

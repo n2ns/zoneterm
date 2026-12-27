@@ -334,3 +334,34 @@ fn helper_commands_run_the_installed_server() {
     ));
     assert!(report.starts_with(b"\x1b]7506;"), "{report:?}");
 }
+
+#[test]
+#[ignore = "requires a native host or WSL"]
+fn saves_files_through_the_server() {
+    let fixture = Fixture::new();
+    let path = format!("{}/示例.sh", fixture.0);
+    let write = |expected: Option<&[u8]>, data: &[u8]| {
+        write_file(
+            &Query::default(),
+            &test_host(),
+            &path,
+            expected.map(n2n_protocol::files::digest),
+            data,
+        )
+    };
+    let read = || match read_file(&Query::default(), &test_host(), &path, 99) {
+        FileRead::Data(data) => data,
+        _ => panic!("could not read the file"),
+    };
+    let file = r#"cd "$HOME" && printf 'one\r\n' > 示例.sh && chmod 751 示例.sh"#;
+    shell(file);
+    assert_eq!(write(Some(b"one\r\n"), b"two\r\n"), FileWritten::Done);
+    assert_eq!(read(), b"two\r\n");
+    assert!(shell(r#"ls -l "$HOME/示例.sh""#).starts_with(b"-rwxr-x--x"));
+    assert_eq!(write(Some(b"one\r\n"), b"three"), FileWritten::Changed);
+    assert_eq!(read(), b"two\r\n");
+    shell(r#"rm "$HOME/示例.sh""#);
+    assert_eq!(write(Some(b"two\r\n"), b"three"), FileWritten::Changed);
+    assert_eq!(write(None, b"three"), FileWritten::Done);
+    assert_eq!(read(), b"three");
+}

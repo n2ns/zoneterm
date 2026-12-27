@@ -1,4 +1,4 @@
-//! Read-only views sharing the terminal area's full width.
+//! File previews and their editor, sharing the terminal area's full width.
 mod palette;
 pub(super) use palette::Palette;
 
@@ -8,13 +8,57 @@ use crate::{
     workspace::{preview::FilePreview, preview_content::Content},
 };
 use gpui::{ObjectFit, StyledImage};
+use gpui_base::input::{Editor, InputEditorStyle};
 
 impl Workspace {
+    /// Give the editor the current theme and the keyboard, before each frame.
+    pub(super) fn style_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_editor_focus(window, cx);
+        let ink = self.ink();
+        let Some(editor) = self
+            .overlays()
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.editor.as_ref())
+        else {
+            return;
+        };
+        let palette = Palette::new(ink);
+        editor.paint(move |token| palette.color(token));
+        // Its scrollbars, which GPUI Base styles only for the whole application.
+        let thumb = move |opacity: f32| gpui::Hsla::from(ink.rgb(MUTED)).opacity(opacity);
+        gpui_base::Theme::global_mut(cx).scrollbar = gpui_base::ScrollbarTheme::new()
+            .with_mode(gpui_base::ScrollbarMode::Always)
+            .with_styles(
+                gpui_base::ScrollbarStyles::default()
+                    .track(|track| track.width(px(scrollbar::WIDTH)))
+                    .thumb(|bar| bar.bg(thumb(0.6)))
+                    .thumb_hover(|bar| bar.bg(thumb(0.6)))
+                    .thumb_active(|bar| bar.bg(thumb(1.))),
+            );
+        let numbers = self.settings().preview_line_numbers;
+        editor.state.update(cx, |state, cx| {
+            state.set_line_number(numbers, window, cx);
+            state.set_editor_style(InputEditorStyle {
+                foreground: ink.rgb(colors::FOREGROUND).into(),
+                muted_foreground: ink.rgb(MUTED).into(),
+                background: ink.rgb(colors::BACKGROUND).into(),
+                border: ink.rgb(BORDER).into(),
+                selection: gpui::Hsla::from(ink.rgb(MINT)).opacity(0.3),
+                caret: ink.rgb(TEXT).into(),
+                ..Default::default()
+            });
+        });
+    }
+
     pub(super) fn file_preview(&self, preview: &FilePreview, cx: &Context<Self>) -> Div {
         let ink = self.ink();
         let path = &preview.path;
         let loaded = preview.content.as_ref().map(|c| c.read(cx));
+        let editor = preview.editor.as_ref();
+        let editing = editor.is_some_and(|editor| editor.visible);
         let has_rows = match loaded {
+            _ if editing => true,
             Some(Content::Text(lines)) => !lines.is_empty(),
             Some(Content::Styled(lines)) => !lines.is_empty(),
             _ => false,
@@ -42,8 +86,37 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_color(ink.rgb(MUTED))
-                    .child(root::folder(&self.host().id, parent)),
+                    .child(root::folder(&preview.host, parent)),
             )
+            .when_some(editor, |header, editor| {
+                let hint = match (editor.unsaved, editor.saving()) {
+                    (_, true) => tr!("正在保存…", "Saving…"),
+                    (true, _) => tr!("未保存", "Unsaved"),
+                    _ => tr!("已保存", "Saved"),
+                };
+                let color = if editor.unsaved { MINT } else { MUTED };
+                header
+                    .child(div().flex_none().text_color(ink.rgb(MUTED)).child(hint))
+                    .child(
+                        ink.tool_with_color(
+                            0,
+                            "save",
+                            tr!("保存", "Save"),
+                            ink.color(color),
+                            ink.color(HOVER),
+                        )
+                        .on_click(cx.listener(|app, _, win, cx| app.save_file(win, cx))),
+                    )
+            })
+            .when(preview.editable, |header| {
+                header.child(if editing {
+                    ink.tool(0, "eye", tr!("预览", "Preview"))
+                        .on_click(cx.listener(|app, _, win, cx| app.preview_edited(win, cx)))
+                } else {
+                    ink.tool(0, "edit", tr!("编辑", "Edit"))
+                        .on_click(cx.listener(|app, _, win, cx| app.edit_file(win, cx)))
+                })
+            })
             .when(has_rows, |header| {
                 let visible = self.settings().preview_line_numbers;
                 let hint = if visible {
@@ -76,6 +149,7 @@ impl Workspace {
                 .into_any_element()
         };
         let content = match loaded {
+            _ if editing => self.source_editor(preview),
             None => message(tr!("正在读取文件…", "Loading file…")),
             Some(Content::Unavailable) => {
                 message(tr!("文件不存在或无法读取", "File missing or unavailable"))
@@ -103,6 +177,7 @@ impl Workspace {
             }
         };
         let scroller = match loaded {
+            _ if editing => None,
             Some(Content::Markdown(_)) => {
                 let layout = preview.markdown.borrow();
                 layout.as_ref().map(|l| Scroller::List(l.blocks.clone()))
@@ -137,6 +212,22 @@ impl Workspace {
                     .child(content)
                     .children(bar),
             )
+    }
+
+    fn source_editor(&self, preview: &FilePreview) -> gpui::AnyElement {
+        let size = FontTarget::Preview.preview_size(self.settings());
+        let Some(editor) = &preview.editor else {
+            return div().into_any_element();
+        };
+        div()
+            .size_full()
+            .py_2()
+            .when(!self.settings().preview_line_numbers, |s| s.pl_4())
+            .font(FontTarget::Preview.font(self.settings()))
+            .text_size(size)
+            .line_height(size * 1.55)
+            .child(Editor::new(&editor.state))
+            .into_any_element()
     }
 
     fn source_rows(

@@ -36,6 +36,10 @@ const APP_ID: &str = "zoneterm";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CloseTarget {
+    /// The preview with changes that are not saved.
+    Unsaved,
+    /// The preview, whose file was changed outside of ZoneTerm since it was read.
+    Changed,
     Tab(usize),
     Others(usize),
     Project(usize),

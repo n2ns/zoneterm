@@ -4,7 +4,39 @@ use crate::CloseTarget;
 impl Workspace {
     pub(in crate::ui) fn close_dialog(&self, target: CloseTarget, cx: &Context<Self>) -> Div {
         let ink = self.ink();
+        let alternative = match target {
+            CloseTarget::Unsaved => Some(tr!("保存", "Save")),
+            CloseTarget::Changed => Some(tr!("重新载入", "Reload")),
+            _ => None,
+        };
+        let file = || {
+            let path = self.overlays().preview.as_ref().map(|p| p.path.as_ref());
+            let path = path.unwrap_or_default();
+            path.rsplit('/').next().unwrap_or(path).to_owned()
+        };
         let (title, body, confirm) = match target {
+            CloseTarget::Unsaved => {
+                let name = file();
+                (
+                    tr!("保存修改？", "Save the changes?"),
+                    tr_fmt!(
+                        "「{name}」有未保存的修改。放弃后无法恢复。",
+                        "“{name}” has unsaved changes. Discarded changes cannot be restored."
+                    ),
+                    tr!("放弃修改", "Discard"),
+                )
+            }
+            CloseTarget::Changed => {
+                let name = file();
+                (
+                    tr!("文件已在外部改动", "The file has changed"),
+                    tr_fmt!(
+                        "「{name}」在打开后被其他程序修改或删除，还没有保存。覆盖会丢弃外部改动，重新载入会丢弃你的修改。",
+                        "Another program changed or deleted “{name}” since you opened it, so it was not saved. Overwrite discards the changes made elsewhere. Reload discards yours."
+                    ),
+                    tr!("覆盖", "Overwrite"),
+                )
+            }
             CloseTarget::Tab(id) => {
                 let name = self
                     .tabs()
@@ -108,6 +140,23 @@ impl Workspace {
                                     cx.listener(|this, _, win, cx| this.cancel_close(win, cx)),
                                 ),
                         )
+                        .when_some(alternative, |s, label| {
+                            s.child(
+                                row()
+                                    .id("close-alternative")
+                                    .cursor_pointer()
+                                    .px(px(16.))
+                                    .h(px(34.).max(self.settings().ui_px(26.)))
+                                    .rounded(px(6.))
+                                    .bg(ink.rgb(HOVER))
+                                    .hover(move |s| s.bg(ink.rgb(0x36373d)))
+                                    .text_color(ink.rgb(MINT))
+                                    .child(label)
+                                    .on_click(cx.listener(move |this, _, win, cx| {
+                                        this.close_alternative(target, win, cx)
+                                    })),
+                            )
+                        })
                         .child(
                             row()
                                 .id("confirm-close")

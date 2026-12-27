@@ -33,7 +33,7 @@ pub fn from_native(native: &str) -> Option<String> {
 }
 
 /// `path` for a program, or `None` for the list of drives.
-fn file(path: &str) -> Option<PathBuf> {
+pub(super) fn file(path: &str) -> Option<PathBuf> {
     let native = native(path);
     from_native(&native).map(|_| native.into())
 }

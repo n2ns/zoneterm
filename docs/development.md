@@ -111,7 +111,7 @@ On Linux use the same command. [linux.md](linux.md#testing) lists what it needs 
 On macOS use `cargo run --release --locked --features window-test` from the desktop session.
 Each case runs in a fresh process. The parent reports all failures after the last case.
 Set `N2N_WINDOW_CASE` to one of `launch`, `dialogs`, `navigation`, `settings`, `drag`, `alerts`, `projects`,
-`grid`, `focus`, `clipboard`, `glyphs`, `activity`, `pointer` or `exit` to run only that case.
+`grid`, `focus`, `clipboard`, `glyphs`, `activity`, `pointer`, `editing` or `exit` to run only that case.
 Unset it to restore full coverage. The ordinary suite uses a private text clipboard
 and controlled foreground processes. It does not exercise native clipboard integration
 or send prompts to AI services. Do not combine `N2N_WINDOW_CASE` with `N2N_TEST_LIVE`.

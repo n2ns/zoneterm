@@ -181,7 +181,12 @@ impl Workspace {
         if closed.was_active {
             self.clear_tab_input();
             if let Some(next) = closed.next {
+                // A shell that ends on its own does not interrupt an edit.
+                let edited = self.overlays.preview.take_if(|preview| preview.unsaved());
                 self.activate(next, cx);
+                if edited.is_some() {
+                    self.overlays.preview = edited;
+                }
             }
         }
         // A choice for a pane that is gone would do nothing.

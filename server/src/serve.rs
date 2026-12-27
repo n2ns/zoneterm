@@ -1,6 +1,6 @@
 //! The server loop and file reads.
 use crate::process;
-use n2n_protocol::frames::*;
+use n2n_protocol::{files, frames::*};
 use n2n_server::session;
 use std::ffi::OsStr;
 #[cfg(target_os = "linux")]
@@ -11,6 +11,7 @@ use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +47,13 @@ fn handle(operation: u8, payload: &[u8]) -> (u8, Vec<u8>) {
             None => (UNAVAILABLE, Vec::new()),
         },
         RUN_HELPER => run_helper(payload),
+        WRITE_FILE => {
+            let status = FileWrite::decode(payload).map_or(UNAVAILABLE, |write| {
+                let path = Path::new(OsStr::from_bytes(write.path));
+                files::write(path, write.expected.as_ref(), write.data)
+            });
+            (status, Vec::new())
+        }
         _ => (UNAVAILABLE, Vec::new()),
     }
 }
@@ -83,7 +91,7 @@ fn check_session(check: &SessionCheck) -> bool {
         return false;
     };
     cwd.starts_with('/')
-        && std::path::Path::new(cwd).is_dir()
+        && Path::new(cwd).is_dir()
         && session::saved(
             home.as_ref(),
             check.client,

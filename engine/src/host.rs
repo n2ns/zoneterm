@@ -1,7 +1,8 @@
 //! Where shells run. On Windows a local shell runs in a WSL distribution or on Windows itself.
 //! On macOS and Linux it runs on this machine. On each, a window can also have terminals on SSH servers.
+use n2n_protocol::frames;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Weak, mpsc};
 use std::time::{Duration, Instant};
@@ -47,6 +48,29 @@ pub enum FileRead {
     NotFile,
     TooLarge,
     Unavailable,
+}
+
+/// How a write of one file ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileWritten {
+    Done,
+    /// The file has other content than expected, or is gone. Nothing was written.
+    Changed,
+    /// The user may not write the file.
+    Denied,
+    /// The host did not answer, or could not write the file.
+    Failed,
+}
+
+impl FileWritten {
+    fn from_status(status: u8) -> Self {
+        match status {
+            frames::DATA => Self::Done,
+            frames::CHANGED => Self::Changed,
+            frames::DENIED => Self::Denied,
+            _ => Self::Failed,
+        }
+    }
 }
 
 /// The host that tests run their shells on.
@@ -158,6 +182,27 @@ pub fn read_file(query: &Query, host: &Host, path: &str, limit: usize) -> FileRe
         #[cfg(not(windows))]
         Host::Local => local::read_file(path, limit),
         _ => server::read_file(query, host, path, limit),
+    }
+}
+
+/// Replace the content of the regular file at `path` in place. With `expected`, only if the file
+/// still has that content. Without it, whatever the file has, and also if it is gone.
+pub fn write_file(
+    query: &Query,
+    host: &Host,
+    path: &str,
+    expected: Option<&[u8]>,
+    data: &[u8],
+) -> FileWritten {
+    let expected = expected.map(n2n_protocol::files::digest);
+    let here = |path: &Path| {
+        FileWritten::from_status(n2n_protocol::files::write(path, expected.as_ref(), data))
+    };
+    match host {
+        Host::Windows => windows::file(path).map_or(FileWritten::Failed, |path| here(&path)),
+        #[cfg(not(windows))]
+        Host::Local => here(Path::new(path)),
+        _ => server::write_file(query, host, path, expected, data),
     }
 }
 

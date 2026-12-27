@@ -27,6 +27,15 @@ fn language(token: &str) -> Option<&'static SyntaxReference> {
 }
 
 pub(super) fn file(path: &str, text: &str) -> Option<Vec<Line>> {
+    if text.contains('\t') {
+        source(path, &text.replace('\t', "    "))
+    } else {
+        source(path, text)
+    }
+}
+
+/// The lines of `text` exactly as they are, for the editor.
+pub(crate) fn source(path: &str, text: &str) -> Option<Vec<Line>> {
     let name = path.rsplit('/').next()?;
     let syntax = SYNTAXES
         .find_syntax_by_extension(name)
@@ -35,11 +44,7 @@ pub(super) fn file(path: &str, text: &str) -> Option<Vec<Line>> {
     if syntax.name == "Plain Text" {
         return None;
     }
-    if text.contains('\t') {
-        highlight(syntax, &text.replace('\t', "    "))
-    } else {
-        highlight(syntax, text)
-    }
+    highlight(syntax, text)
 }
 
 pub(crate) fn fenced(lang: &str, code: &str) -> Option<Vec<Line>> {

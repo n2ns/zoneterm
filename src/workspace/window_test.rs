@@ -57,6 +57,7 @@ mod appearance;
 mod cases;
 mod dialogs;
 mod dragging;
+mod editing;
 mod explorer;
 mod files;
 mod fullscreen;

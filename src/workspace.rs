@@ -8,6 +8,7 @@ mod close;
 mod commands;
 mod dialog_size;
 mod drop_files;
+mod editor;
 pub(crate) mod find;
 pub(crate) mod folder;
 pub(crate) mod geometry;
@@ -165,7 +166,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        gpui_base::GlobalState::init(cx);
+        // Once for all windows. It also binds the keys of the editor.
+        if !cx.has_global::<gpui_base::Theme>() {
+            gpui_base::init(cx);
+        }
         let settings = preferences::SettingsState::load(cx);
         let light = settings.theme.is_light(window.appearance());
         let metrics = Metrics::new(

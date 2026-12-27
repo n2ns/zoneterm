@@ -4,7 +4,7 @@
 //! while requests come. Launch shells run the installed copy for their helper commands, so
 //! they need no tools from the host and keep working when ZoneTerm itself is moved. In WSL the
 //! server also reads the distribution's files with Linux calls.
-use super::{FileRead, Host, Query, ssh};
+use super::{FileRead, FileWritten, Host, Query, ssh};
 use n2n_protocol::frames::*;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -592,6 +592,29 @@ pub fn read_file(query: &Query, host: &Host, path: &str, limit: usize) -> FileRe
         Ok((NOT_FILE, _)) => FileRead::NotFile,
         Ok((TOO_LARGE, _)) => FileRead::TooLarge,
         _ => FileRead::Unavailable,
+    }
+}
+
+/// See [`super::write_file`].
+pub(super) fn write_file(
+    query: &Query,
+    host: &Host,
+    path: &str,
+    expected: Option<[u8; 32]>,
+    data: &[u8],
+) -> FileWritten {
+    let write = FileWrite {
+        path: path.as_bytes(),
+        expected,
+        data,
+    };
+    let Some(payload) = write.encode() else {
+        return FileWritten::Failed;
+    };
+    // An SSH link may take a while to upload the data.
+    match request(query, host, WRITE_FILE, &payload, Duration::from_secs(120)) {
+        Ok((status, _)) => FileWritten::from_status(status),
+        Err(_) => FileWritten::Failed,
     }
 }
 

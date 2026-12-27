@@ -32,6 +32,7 @@ pub(super) enum Case {
     Glyphs,
     Activity,
     Pointer,
+    Editing,
     Exit,
 }
 
@@ -51,6 +52,7 @@ const CASES: &[(&str, Case)] = &[
     ("glyphs", Glyphs),
     ("activity", Activity),
     ("pointer", Pointer),
+    ("editing", Editing),
     ("exit", Exit),
 ];
 
@@ -110,6 +112,7 @@ impl Case {
                 explorer::scrollbar(desktop, cx).await;
                 explorer::other_scrollbars(desktop, cx).await;
             }
+            Editing => editing::exercise(desktop, cx).await,
             Navigation => {
                 files::drop_image(handle, cx).await;
                 two_tabs(desktop, cx);
