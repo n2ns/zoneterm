@@ -16,18 +16,26 @@ pub struct KeepAwake {
 }
 
 impl KeepAwake {
-    /// Ask the desktop, whose own idle timer usually suspends the computer, and logind, whose
-    /// `IdleAction` can do so without a desktop. This waits for D-Bus.
+    /// Ask the desktop, whose own idle timer usually suspends the computer, or else logind, whose
+    /// `IdleAction` can do so without a desktop. KDE keeps the display on while logind holds an
+    /// `idle` lock, so take one only when no desktop accepts the request. This waits for D-Bus.
     pub fn start(reason: &str) -> io::Result<Self> {
-        let session = ask_desktop(reason);
-        let login = ask_logind(reason);
-        if let (Err(session), Err(login)) = (&session, &login) {
-            return Err(io::Error::other(format!("{session}, {login}")));
+        let desktop = match ask_desktop(reason) {
+            Ok(session) => {
+                return Ok(Self {
+                    session: Some(session),
+                    _login: None,
+                });
+            }
+            Err(error) => error,
+        };
+        match ask_logind(reason) {
+            Ok(login) => Ok(Self {
+                session: None,
+                _login: Some(login),
+            }),
+            Err(login) => Err(io::Error::other(format!("{desktop}, {login}"))),
         }
-        Ok(Self {
-            session: session.ok(),
-            _login: login.ok(),
-        })
     }
 }
 
@@ -79,7 +87,10 @@ fn ask_logind(reason: &str) -> zbus::Result<OwnedFd> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc;
+    use std::{
+        io::{PipeWriter, Read},
+        sync::mpsc,
+    };
     use zbus::{interface, message::Header};
 
     type Calls = mpsc::Sender<(String, String)>;
@@ -113,6 +124,25 @@ mod tests {
         }
     }
 
+    struct Logind(Calls, Option<PipeWriter>);
+    #[interface(name = "org.freedesktop.login1.Manager")]
+    impl Logind {
+        fn inhibit(
+            &mut self,
+            what: &str,
+            who: &str,
+            why: &str,
+            mode: &str,
+            #[zbus(header)] header: Header<'_>,
+        ) -> OwnedFd {
+            let sender = header.sender().unwrap().to_string();
+            self.0
+                .send((sender, format!("{what} {who} {why} {mode}")))
+                .unwrap();
+            std::os::fd::OwnedFd::from(self.1.take().unwrap()).into()
+        }
+    }
+
     fn check(server: Connection, calls: mpsc::Receiver<(String, String)>, expected: &str) {
         let bus = zbus::blocking::fdo::DBusProxy::new(&server).unwrap();
         let awake = KeepAwake::start("test").unwrap();
@@ -132,7 +162,22 @@ mod tests {
     // Serves stand-ins for the desktops, so it must not run on the bus of a real one.
     #[test]
     #[ignore = "run it with dbus-run-session"]
-    fn the_desktop_is_asked_until_the_request_is_dropped() {
+    fn the_desktop_or_else_logind_is_asked_until_the_request_is_dropped() {
+        // Serve logind on the same private bus.
+        let address = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").unwrap();
+        // SAFETY: This test runs alone, before it starts any thread.
+        unsafe { std::env::set_var("DBUS_SYSTEM_BUS_ADDRESS", address) };
+        let (login_tx, login_calls) = mpsc::channel();
+        let (mut lock, writer) = io::pipe().unwrap();
+        let _logind = Builder::session()
+            .unwrap()
+            .name("org.freedesktop.login1")
+            .unwrap()
+            .serve_at("/org/freedesktop/login1", Logind(login_tx, Some(writer)))
+            .unwrap()
+            .build()
+            .unwrap();
+
         let (tx, calls) = mpsc::channel();
         let server = Builder::session()
             .unwrap()
@@ -154,6 +199,18 @@ mod tests {
             .unwrap()
             .build()
             .unwrap();
-        check(server, calls, "ZoneTerm test");
+        check(server.clone(), calls, "ZoneTerm test");
+        server.close().unwrap();
+
+        // A desktop that accepted the request leaves logind alone.
+        assert!(login_calls.try_recv().is_err());
+        let awake = KeepAwake::start("test").unwrap();
+        assert_eq!(
+            login_calls.try_recv().unwrap().1,
+            "idle ZoneTerm test block"
+        );
+        drop(awake);
+        // The lock ends when every copy of its descriptor is closed.
+        assert_eq!(lock.read(&mut [0]).unwrap(), 0);
     }
 }
