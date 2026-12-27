@@ -21,7 +21,10 @@ impl Workspace {
     pub(in crate::ui) fn prompt_dialog(&self, cx: &Context<Self>) -> Option<Div> {
         let prompt = self.overlays().prompt.as_ref()?;
         let ink = self.ink();
-        let alias = &prompt.question.alias;
+        let alias = match &prompt.question.jump {
+            Some(jump) => tr_fmt!("跳板机 {jump}", "jump host {jump}"),
+            None => prompt.question.alias.clone(),
+        };
         let muted = || div().text_color(ink.rgb(MUTED));
         let text = |text: String| muted().line_height(self.settings().ui_px(22.)).child(text);
         let key = |algorithm: &str, fingerprint: &str| {

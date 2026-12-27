@@ -19,7 +19,6 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 
 ## SSH hosts
 
-- [ ] Support `ProxyJump` and `ProxyCommand`. `engine/src/host/ssh/config.rs` refuses hosts that use them.
 - [ ] Accept files dropped on SSH terminals. `src/workspace/drop_files.rs` refuses them.
 
 ## AI clients

@@ -8,7 +8,12 @@ You can also pass `ssh:` and the host name to the program. It connects and asks 
 
 ## SSH configuration
 
-ZoneTerm connects by itself and runs the installed `ssh -G` only to read the configuration for the host. It uses the host name, port, user, identity files, agent, `known_hosts`, `StrictHostKeyChecking`, `HashKnownHosts`, `RevokedHostKeys`, `HostKeyAlias`, `UserKnownHostsFile`, `GlobalKnownHostsFile`, `IdentitiesOnly`, `IdentityAgent`, `PreferredAuthentications` and `ConnectTimeout` settings. Other options, such as port forwarding, have no effect. A list of revoked keys must be a text file, because ZoneTerm does not read the binary format of `ssh-keygen -k`. ZoneTerm refuses hosts that use `ProxyJump` or `ProxyCommand`, which are not supported yet. It does not use host certificates.
+ZoneTerm connects by itself and runs the installed `ssh -G` only to read the configuration for the host. It uses the host name, port, user, identity files, agent, `known_hosts`, `StrictHostKeyChecking`, `HashKnownHosts`, `RevokedHostKeys`, `HostKeyAlias`, `UserKnownHostsFile`, `GlobalKnownHostsFile`, `IdentitiesOnly`, `IdentityAgent`, `PreferredAuthentications`, `ConnectTimeout`, `ProxyJump` and `ProxyCommand` settings. Other options, such as port forwarding, have no effect. A list of revoked keys must be a text file, because ZoneTerm does not read the binary format of `ssh-keygen -k`. It does not use host certificates.
+
+### Jump hosts and proxy commands
+
+- **`ProxyJump`.** ZoneTerm logs in to each jump host and goes on from there, through as many as the setting and the configuration of the jump hosts name. It checks the key of every server with the settings of that server, and a question names the jump host that asks. A jump host stays connected for the other hosts behind it and for its own terminals. It must allow TCP forwarding, but needs no shell. ZoneTerm refuses jump hosts that lead back to themselves.
+- **`ProxyCommand`.** The command runs on this computer, on macOS and Linux with your `SHELL` and on Windows without a shell, as in OpenSSH. It cannot ask you anything, so give it what it needs to log in, for example through the agent. If the connection fails, ZoneTerm shows the last lines the command printed as an error. `ConnectTimeout`, 15 seconds by default, includes the time the command needs. ZoneTerm refuses `ProxyUseFdpass`, and host names with characters that a shell would interpret.
 
 ## Connect and log in
 

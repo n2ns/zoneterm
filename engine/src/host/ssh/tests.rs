@@ -2,6 +2,8 @@
 use super::test_server::{CHANNELS, CODE, PASSWORD, Policy, Relay, Server, new_key, start_agent};
 use super::*;
 use russh::keys::{Algorithm, EcdsaCurve, PrivateKey, key::safe_rng};
+#[cfg(unix)]
+use std::process::Command;
 use std::sync::MutexGuard;
 
 const SIZE: WindowSize = WindowSize {
@@ -48,8 +50,9 @@ fn answering<T: Send>(
             }
             std::thread::sleep(Duration::from_millis(2));
         }
+        let result = action.join().unwrap();
         assert!(answers.next().is_none(), "not asked: {asked:?}");
-        (action.join().unwrap(), asked)
+        (result, asked)
     })
 }
 
@@ -641,6 +644,205 @@ fn a_lost_connection_is_not_an_exit_and_can_be_opened_again() {
     assert_eq!(result, Ok(()));
     text(&mut open(&host, "/", "", SIZE, None).unwrap().1, "ready");
     assert_eq!(server.log.lock().unwrap().connections, 2);
+}
+
+fn jump_server(policy: Policy) -> Server {
+    let server = Server::start(Policy {
+        forwards: true,
+        ..policy
+    });
+    server.configure("stricthostkeychecking accept-new");
+    server
+}
+
+#[test]
+fn a_jump_host_checks_keys_and_logs_in_at_every_hop() {
+    let _turn = turn();
+    let policy = || Policy {
+        password: true,
+        ..Default::default()
+    };
+    let (gate, target) = (jump_server(policy()), password_server());
+    gate.configure("");
+    target.configure(&format!("proxyjump {}", gate.alias()));
+    let host = target.alias();
+    let key = |server: &Server| format!("key of [127.0.0.1]:{}", server.port());
+
+    // Refusing the key of the jump host leaves the target alone.
+    let (result, asked) = answering(&[None], || connect(&host));
+    assert!(result.unwrap_err().contains(&gate.alias()));
+    assert_eq!(asked, [key(&gate)]);
+    assert_eq!(target.log.lock().unwrap().connections, 0);
+
+    let answers = [Some(""), Some(PASSWORD), Some(""), Some(PASSWORD)];
+    let (result, asked) = answering(&answers, || connect(&host));
+    assert_eq!(result, Ok(()));
+    assert_eq!([&asked[0], &asked[2]], [&key(&gate), &key(&target)]);
+    for server in [&gate, &target] {
+        let recorded = std::fs::read_to_string(server.known_hosts()).unwrap();
+        assert_eq!(recorded.lines().count(), 1);
+        assert!(recorded.contains(&server.port().to_string()));
+    }
+
+    // Terminals run on the target. Those that need another connection share the jump host's.
+    let (terminals, _) = answering(&[], || {
+        [(); CHANNELS + 1].map(|()| open(&host, "/", "", SIZE, None).unwrap())
+    });
+    for (_, mut reader) in terminals {
+        text(&mut reader, "ready");
+    }
+    // The jump host is connected as a host of its own too.
+    assert!(connected(&gate.alias()));
+    assert_eq!(answering(&[], || connect(&gate.alias())).0, Ok(()));
+    assert_eq!(gate.log.lock().unwrap().connections, 2);
+    assert_eq!(gate.log.lock().unwrap().forwarded.len(), 2);
+    assert_eq!(target.log.lock().unwrap().connections, 2);
+}
+
+#[test]
+fn a_changed_key_behind_a_jump_host_receives_no_password() {
+    let _turn = turn();
+    let gate = jump_server(Policy {
+        password: true,
+        ..Default::default()
+    });
+    let target = password_server();
+    target.configure(&format!(
+        "stricthostkeychecking yes\nproxyjump {}",
+        gate.alias()
+    ));
+    let other = new_key().public_key().to_openssh().unwrap();
+    let line = format!("[127.0.0.1]:{} {other}\n", target.port());
+    std::fs::write(target.known_hosts(), line).unwrap();
+    let (result, _) = answering(&[Some(PASSWORD)], || connect(&target.alias()));
+    assert!(result.unwrap_err().contains("known_hosts:1"));
+    assert!(target.log.lock().unwrap().passwords.is_empty());
+}
+
+#[test]
+fn jump_hosts_form_a_chain_and_a_loop_is_refused() {
+    let _turn = turn();
+    let policy = || Policy {
+        password: true,
+        ..Default::default()
+    };
+    let (first, second) = (jump_server(policy()), jump_server(policy()));
+    let target = password_server();
+    let accept = "stricthostkeychecking accept-new";
+    let list = format!("{},me@{}", first.alias(), second.alias());
+    target.configure(&format!("{accept}\nproxyjump {list}"));
+    let passwords = [Some(PASSWORD); 3];
+    let (result, asked) = answering(&passwords, || connect(&target.alias()));
+    assert_eq!(result, Ok(()));
+    assert!(asked[1].contains("me@127.0.0.1"), "{asked:?}");
+    let to = |server: &Server| vec![format!("127.0.0.1:{}", server.port())];
+    assert_eq!(first.log.lock().unwrap().forwarded, to(&second));
+    assert_eq!(second.log.lock().unwrap().forwarded, to(&target));
+
+    // Losing the first connection loses all, and one login brings them back.
+    let (_input, mut reader) = open(&target.alias(), "/", "", SIZE, None).unwrap();
+    text(&mut reader, "ready");
+    let (input, _reader) = open(&first.alias(), "/", "", SIZE, None).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    input.send("cut\r".into());
+    assert!(matches!(
+        reader.next(Some(Duration::from_secs(5))),
+        Some(None)
+    ));
+    let (result, _) = answering(&[], || connect(&target.alias()));
+    assert_eq!(result, Ok(()));
+
+    first.configure(&format!("{accept}\nproxyjump {}", second.alias()));
+    second.configure(&format!("{accept}\nproxyjump {}", first.alias()));
+    let error = connect(&second.alias()).unwrap_err();
+    assert!(error.contains(&second.alias()), "{error}");
+}
+
+#[test]
+fn a_jump_host_reports_why_it_cannot_connect() {
+    let _turn = turn();
+    let target = password_server();
+    let accept = "stricthostkeychecking accept-new";
+    for (forwards, expected) in [(false, "TCP"), (true, "127.0.0.1:1")] {
+        let gate = Server::start(Policy {
+            password: true,
+            forwards,
+            ..Default::default()
+        });
+        gate.configure(accept);
+        target.configure(&format!("{accept}\nport 1\nproxyjump {}", gate.alias()));
+        let (result, _) = answering(&[Some(PASSWORD)], || connect(&target.alias()));
+        let error = result.unwrap_err();
+        assert!(
+            error.contains(&gate.alias()) && error.contains(expected),
+            "{error}"
+        );
+    }
+}
+
+/// The command moves bytes with Python, like `nc`.
+#[cfg(unix)]
+#[test]
+fn a_proxy_command_carries_the_connection() {
+    let _turn = turn();
+    let server = password_server();
+    let script = server.directory.join("connect.py");
+    std::fs::write(
+        &script,
+        r#"import os, socket, sys, threading
+s = socket.create_connection((sys.argv[1], int(sys.argv[2])))
+def send():
+    while data := os.read(0, 65536):
+        s.sendall(data)
+    s.shutdown(socket.SHUT_WR)
+threading.Thread(target=send, daemon=True).start()
+while data := s.recv(65536):
+    os.write(1, data)
+open(sys.argv[0] + ".ended", "w").close()
+"#,
+    )
+    .unwrap();
+    let accept = "stricthostkeychecking accept-new";
+    let command = format!("proxycommand python3 '{}' %h %p", script.display());
+    server.configure(&format!("{accept}\n{command}"));
+    let host = server.alias();
+    let (result, _) = answering(&[Some(PASSWORD)], || connect(&host));
+    assert_eq!(result, Ok(()));
+    let (input, mut reader) = open(&host, "/", "", SIZE, None).unwrap();
+    text(&mut reader, "ready");
+    input.send(format!("{}!", "x".repeat(4 << 20)).into());
+    assert_eq!(text(&mut reader, "!"), format!("pasted {}!", (4 << 20) + 1));
+    // The command ends with its connection.
+    input.send("cut\r".into());
+    assert!(matches!(reader.next(None), Some(None)));
+    let start = std::time::Instant::now();
+    while !server.directory.join("connect.py.ended").exists() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    // What the command complains about says why it failed.
+    server.configure("proxycommand echo no route to %h >&2; exit 1");
+    let error = connect(&host).unwrap_err();
+    assert!(error.ends_with("no route to 127.0.0.1"), "{error}");
+    // One that does nothing times out and is not left behind.
+    let pid = server.directory.join("pid");
+    server.configure(&format!(
+        "connecttimeout 1\nproxycommand sh -c 'echo $$ > {}; exec sleep 60'",
+        pid.display()
+    ));
+    assert!(connect(&host).is_err());
+    let pid = std::fs::read_to_string(pid).unwrap();
+    let start = std::time::Instant::now();
+    while Command::new("kill")
+        .args(["-0", pid.trim()])
+        .status()
+        .unwrap()
+        .success()
+    {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// A background command. It gets no output from this server, only a channel.

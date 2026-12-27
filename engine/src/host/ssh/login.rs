@@ -1,6 +1,7 @@
 //! Connecting to an SSH server: checking its key and logging in as the user.
-use super::config::{Config, Unknown};
+use super::config::{Config, Target, Unknown};
 use super::known_hosts::{self, Records, Trust};
+use super::proxy::{self, Complaint, Proxy};
 use super::question::{Kind, ask};
 use russh::client::{self, AuthResult, KeyboardInteractiveAuthResponse as Interactive};
 use russh::keys::agent::AgentIdentity;
@@ -12,8 +13,10 @@ use russh::keys::{
 use russh::{MethodKind, MethodSet};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
@@ -202,7 +205,7 @@ impl client::Handler for Client {
                     algorithm: key.algorithm().to_string(),
                     fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
                 };
-                if waiting(&self.asking, ask(&self.config.alias, kind, None))
+                if waiting(&self.asking, ask(&self.config, kind, None))
                     .await
                     .is_none()
                 {
@@ -232,7 +235,7 @@ impl Client {
             old: describe(old),
             new: describe(key),
         };
-        let answer = waiting(&self.asking, ask(&self.config.alias, kind, None)).await;
+        let answer = waiting(&self.asking, ask(&self.config, kind, None)).await;
         answer.map(drop).ok_or_else(|| Failure(cancelled()))
     }
 
@@ -279,32 +282,28 @@ pub(super) async fn connect_any(
     last
 }
 
-/// Connect to the server that the user's configuration names `alias` and log in.
-pub(super) async fn connect(
-    alias: &str,
-    secrets: &mut Secrets,
-) -> Result<client::Handle<Client>, String> {
-    let name = alias.to_owned();
-    let config = tokio::task::spawn_blocking(move || super::config::resolve(&name))
-        .await
-        .map_err(|error| error.to_string())??;
-    let config = Arc::new(config);
-    let timed_out = || {
-        tr_fmt!(
-            "连接 {}:{} 超时",
-            "Connecting to {}:{} timed out.",
-            config.host,
-            config.port
-        )
-    };
+/// The way to a server: a connection of its own, a jump host's or a command's.
+trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
+
+fn timed_out(config: &Config) -> String {
+    tr_fmt!(
+        "连接 {}:{} 超时",
+        "Connecting to {}:{} timed out.",
+        config.host,
+        config.port
+    )
+}
+
+async fn connect_directly(config: &Config) -> Result<tokio::net::TcpStream, String> {
     let address = (config.host.as_str(), config.port);
     let addresses = tokio::time::timeout(config.timeout, tokio::net::lookup_host(address))
         .await
-        .map_err(|_| timed_out())?;
+        .map_err(|_| timed_out(config))?;
     let stream = match addresses {
         Ok(addresses) => connect_any(addresses, config.timeout)
             .await
-            .ok_or_else(timed_out)?,
+            .ok_or_else(|| timed_out(config))?,
         Err(error) => Err(error),
     };
     let stream = stream.map_err(|error| {
@@ -316,7 +315,58 @@ pub(super) async fn connect(
         )
     })?;
     let _ = stream.set_nodelay(true);
+    Ok(stream)
+}
 
+/// Connect to the server at the start of `route` through those that follow it.
+async fn reach(route: &[Arc<Config>]) -> Result<(Box<dyn Stream>, Option<Complaint>), String> {
+    let config = &route[0];
+    Ok(match &config.proxy {
+        None => (Box::new(connect_directly(config).await?), None),
+        Some(Proxy::Jump(_)) => {
+            let limit = config.timeout;
+            let tunnel = super::tunnel(&route[1..], &config.host, config.port, limit).await?;
+            (Box::new(tunnel), None)
+        }
+        Some(Proxy::Command(line)) => {
+            let (tunnel, complaint) = proxy::run(line).map_err(|error| {
+                tr_fmt!(
+                    "无法运行 ProxyCommand · {error}",
+                    "Could not run the ProxyCommand · {error}"
+                )
+            })?;
+            (Box::new(tunnel), Some(complaint))
+        }
+    })
+}
+
+/// Connect to the server that the user's configuration names `alias` and log in.
+pub(super) async fn connect(
+    alias: &str,
+    secrets: &mut Secrets,
+) -> Result<client::Handle<Client>, String> {
+    let target = Target::new(alias);
+    let route = tokio::task::spawn_blocking(move || super::config::route(target))
+        .await
+        .map_err(|error| error.to_string())??;
+    connect_along(&route, secrets).await
+}
+
+/// Log in to the server at the start of `route`, and before that to the jump hosts that follow
+/// it unless they are connected.
+pub(super) fn connect_along<'a>(
+    route: &'a [Arc<Config>],
+    secrets: &'a mut Secrets,
+) -> Pin<Box<dyn Future<Output = Result<client::Handle<Client>, String>> + Send + 'a>> {
+    Box::pin(connect_once(route, secrets))
+}
+
+async fn connect_once(
+    route: &[Arc<Config>],
+    secrets: &mut Secrets,
+) -> Result<client::Handle<Client>, String> {
+    let config = route[0].clone();
+    let (stream, complaint) = reach(route).await?;
     let records = Records::read(&config.known_hosts, &config.known_name);
     // SHA-1 signatures are not accepted, as in OpenSSH.
     let mut preferred = russh::Preferred::DEFAULT;
@@ -354,7 +404,7 @@ pub(super) async fn connect(
     let handshake = client::connect_stream(settings.into(), stream, client);
     let handshake = limited(config.timeout, &mut open, handshake)
         .await
-        .ok_or_else(timed_out)?;
+        .unwrap_or_else(|| Err(Failure(timed_out(&config))));
     let accepted = accepted.lock().unwrap().clone();
     let decided = accepted != secrets.accepted;
     secrets.accepted = accepted;
@@ -373,8 +423,18 @@ pub(super) async fn connect(
     let (mut handle, result) = match started {
         Ok(started) => started,
         // The server did not wait for the user to decide about its key. That is settled now.
-        Err(_) if decided => return Box::pin(connect(alias, secrets)).await,
-        Err(message) => return Err(message),
+        Err(_) if decided => return connect_along(route, secrets).await,
+        Err(mut message) => {
+            // Only the command knows why it brought no connection.
+            if let Some(complaint) = complaint {
+                let text = printable(&complaint.text().await);
+                if !text.is_empty() {
+                    message.push_str(" · ");
+                    message.push_str(&text);
+                }
+            }
+            return Err(message);
+        }
     };
     log_in(&mut handle, result, &config, secrets, &asking, &mut open).await?;
     Ok(handle)
@@ -463,7 +523,7 @@ async fn log_in(
                             *attempts += 1;
                             let label =
                                 tr_fmt!("{user}@{} 的密码", "Password for {user}@{}", config.host);
-                            ask(&config.alias, Kind::Secret { label, echo: false }, retry)
+                            ask(config, Kind::Secret { label, echo: false }, retry)
                                 .await
                                 .ok_or_else(cancelled)?
                         }
@@ -514,7 +574,7 @@ async fn interactive(
     config: &Config,
     mut note: Option<&'static str>,
 ) -> Result<(AuthResult, bool), String> {
-    let (alias, user) = (config.alias.as_str(), config.user.as_str());
+    let user = config.user.as_str();
     let mut asked = false;
     let mut step = verdict(handle.authenticate_keyboard_interactive_start(user, None)).await?;
     loop {
@@ -540,14 +600,14 @@ async fn interactive(
         let mut answers = Vec::new();
         let notice = printable(&instructions);
         if prompts.is_empty() && !notice.is_empty() {
-            ask(alias, Kind::Notice(notice), None)
+            ask(config, Kind::Notice(notice), None)
                 .await
                 .ok_or_else(cancelled)?;
         }
         for prompt in prompts {
             let label = printable(&format!("{instructions}\n{}", prompt.prompt));
             let echo = prompt.echo;
-            let answer = ask(alias, Kind::Secret { label, echo }, note.take()).await;
+            let answer = ask(config, Kind::Secret { label, echo }, note.take()).await;
             answers.push(answer.ok_or_else(cancelled)?);
         }
         let answers = answers.iter_mut().map(|a| std::mem::take(&mut **a));
@@ -786,7 +846,7 @@ impl Offer<'_> {
             }
             Key::Locked { path, text, public } => {
                 let mut locked = Locked {
-                    alias: &config.alias,
+                    config,
                     path: &path,
                     text,
                     key: None,
@@ -830,7 +890,7 @@ impl<S: russh::Signer + Send> russh::Signer for Unhurried<'_, S> {
 
 /// Signs with an encrypted key after asking for its passphrase.
 struct Locked<'a> {
-    alias: &'a str,
+    config: &'a Config,
     path: &'a Path,
     text: Zeroizing<String>,
     key: Option<Arc<PrivateKey>>,
@@ -873,7 +933,7 @@ impl Locked<'_> {
                 "Passphrase for the key {}",
                 self.path.display()
             );
-            let passphrase = ask(self.alias, Kind::Secret { label, echo: false }, note)
+            let passphrase = ask(self.config, Kind::Secret { label, echo: false }, note)
                 .await
                 .ok_or_else(|| Refusal::Failed(cancelled()))?;
             let text = self.text.clone();

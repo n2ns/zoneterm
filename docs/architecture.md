@@ -20,7 +20,7 @@ The application depends on the engine, and the engine and n2n-server on the shar
 | Path in `engine/src/` | Responsibility |
 | --- | --- |
 | `session.rs`, `session/` | One terminal: launch, connect, input queue, protocol replies, output updates, reading position, find, SSH terminals (`remote.rs`) |
-| `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS and Linux), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login), `server.rs` (n2n-server) |
+| `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS and Linux), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login, jump hosts and proxy commands), `server.rs` (n2n-server) |
 | `platform.rs`, `platform/` | Operating system services without a window: clipboard, locale, paths, holding off idle sleep, file watching on Windows and Linux, on Linux inherited descriptors, and on Windows job objects and memory |
 | `ai/` | Client registry, one adapter per client, launch scripts, event protocol, activity, identity and recovery |
 | `foreground.sh`, `integration/` | Scripts that ZoneTerm puts into the user's shell |
@@ -61,7 +61,7 @@ Each window has one `Workspace`. Views read its state and call the same actions 
 - **WSL.** `engine/src/host/wsl.rs` is the only file that starts `wsl.exe`. It finds the default distribution, builds interactive and background commands, lists folders with GNU `find` and Git, and limits the command line length.
 - **Windows.** `engine/src/host/windows.rs` starts PowerShell or the Command Prompt, whose prompts report the folder with OSC 9;9, and lists and reads Windows folders directly. Paths are kept as `/D:/folder`. No n2n-server runs there.
 - **macOS and Linux.** `engine/src/host/local.rs` runs `/usr/bin/env` in the directory, and Alacritty creates a Unix PTY. Previews are read directly.
-- **SSH.** `engine/src/host/ssh.rs` connects with russh. `engine/src/platform/*/paths.rs` names the installed `ssh`, which only reads the configuration, and the agent: the `openssh-ssh-agent` pipe on Windows, or `SSH_AUTH_SOCK` on macOS and Linux.
+- **SSH.** `engine/src/host/ssh.rs` connects with russh. A jump host is a connection like any other, shared by the hosts behind it. `config::route` resolves all jump hosts before the first login and refuses loops, so logins that wait for each other's jump host cannot deadlock. `engine/src/platform/*/paths.rs` names the installed `ssh`, which only reads the configuration, and the agent: the `openssh-ssh-agent` pipe on Windows, or `SSH_AUTH_SOCK` on macOS and Linux.
 
 ## Platform code
 

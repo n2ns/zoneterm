@@ -11,6 +11,7 @@ mod config;
 mod known_hosts;
 mod login;
 mod process;
+mod proxy;
 mod question;
 #[cfg(test)]
 pub(crate) mod test_server;
@@ -41,6 +42,7 @@ static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
 
 type Connection = client::Handle<login::Client>;
 type Channel = russh::Channel<client::Msg>;
+type Opened = Result<Channel, russh::Error>;
 
 /// One server and what is needed to connect to it again.
 #[derive(Default)]
@@ -103,18 +105,75 @@ impl Remote {
 }
 
 /// Closes a channel that opens only after the wait for it has ended.
-async fn open_channel(
-    connection: &Arc<Connection>,
-) -> Result<Result<Channel, russh::Error>, String> {
-    let connection = connection.clone();
+async fn opened(opening: impl Future<Output = Opened> + Send + 'static) -> Opened {
     let (sender, opened) = oneshot::channel();
     RUNTIME.spawn(async move {
-        let channel = connection.channel_open_session().await;
-        if let Err(Ok(channel)) = sender.send(channel) {
+        if let Err(Ok(channel)) = sender.send(opening.await) {
             let _ = channel.close().await;
         }
     });
-    reply(async { opened.await.expect("the task sends its result") }).await
+    opened.await.expect("the task sends its result")
+}
+
+async fn open_channel(connection: &Arc<Connection>) -> Result<Opened, String> {
+    let connection = connection.clone();
+    reply(opened(
+        async move { connection.channel_open_session().await },
+    ))
+    .await
+}
+
+/// A connection to `host` that the jump host at the start of `route` opens. It logs in to that
+/// one first unless it is connected.
+async fn tunnel(
+    route: &[Arc<config::Config>],
+    host: &str,
+    port: u16,
+    limit: Duration,
+) -> Result<russh::ChannelStream<client::Msg>, String> {
+    let jump = &route[0].target;
+    let failed = |reason: String| {
+        tr_fmt!(
+            "跳板机 {} · {reason}",
+            "Jump host {} · {reason}",
+            jump.alias
+        )
+    };
+    let remote = remote(&jump.key());
+    let connection = {
+        let mut remote = remote.lock().await;
+        remote.drop_closed();
+        if remote.connections.is_empty() {
+            let login = login::connect_along(route, &mut remote.secrets).await;
+            remote.connections.push(login.map_err(failed)?.into());
+        }
+        remote.connections.last().expect("a connection").clone()
+    };
+    let to = host.to_owned();
+    let opening = opened(async move {
+        connection
+            .channel_open_direct_tcpip(to, port.into(), "127.0.0.1", 0)
+            .await
+    });
+    let reason = match tokio::time::timeout(limit, opening).await {
+        Ok(Ok(channel)) => return Ok(channel.into_stream()),
+        Ok(Err(russh::Error::ChannelOpenFailure(reason))) => {
+            if reason == russh::ChannelOpenFailure::AdministrativelyProhibited {
+                tr!("不允许 TCP 转发", "TCP forwarding is not allowed").into()
+            } else {
+                tr_fmt!(
+                    "无法连接 {host}:{port}",
+                    "Could not connect to {host}:{port}"
+                )
+            }
+        }
+        Ok(Err(error)) => login::message(&error),
+        Err(_) => tr_fmt!(
+            "连接 {host}:{port} 超时",
+            "Connecting to {host}:{port} timed out."
+        ),
+    };
+    Err(failed(reason))
 }
 
 fn remote(alias: &str) -> Arc<tokio::sync::Mutex<Remote>> {

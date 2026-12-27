@@ -10,9 +10,20 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 static CONFIGURATIONS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
 
-/// What `ssh -G` would print for the server of a test.
-pub(super) fn configuration(alias: &str) -> Option<String> {
-    CONFIGURATIONS.lock().unwrap().get(alias).cloned()
+/// What `ssh -G` would print for the server of a test. Options come before the configuration.
+pub(super) fn configuration(target: &super::config::Target) -> Option<String> {
+    let mut text = String::new();
+    let arguments = target.arguments();
+    for option in arguments[1..arguments.len() - 1].chunks(2) {
+        let name = match option[0].as_str() {
+            "-l" => "user",
+            "-p" => "port",
+            _ => "proxyjump",
+        };
+        text.push_str(&format!("{name} {}\n", option[1]));
+    }
+    text.push_str(CONFIGURATIONS.lock().unwrap().get(&target.alias)?);
+    Some(text)
 }
 
 pub(crate) const PASSWORD: &str = "correct horse";
@@ -36,6 +47,8 @@ pub(crate) struct Policy {
     pub key_and_password: bool,
     /// The interactive login only tells the user something.
     pub notice: bool,
+    /// Connect clients to other servers.
+    pub forwards: bool,
     /// How much the client may send before the server has read it.
     pub window: Option<u32>,
     /// Commands run in WSL with this home, or with the user's own when it is empty.
@@ -64,6 +77,8 @@ impl Policy {
 pub(super) struct Log {
     pub connections: usize,
     pub passwords: Vec<String>,
+    /// Where clients asked to be connected to.
+    pub forwarded: Vec<String>,
 }
 
 pub(crate) struct Server {
@@ -184,6 +199,8 @@ struct Handler {
     log: Arc<Mutex<Log>>,
     key_accepted: bool,
     channels: usize,
+    /// Channels that are connections to other servers, which have no limit.
+    forwards: std::collections::HashSet<ChannelId>,
     size: (u32, u32),
     pasted: usize,
     /// What terminals have received of their scripts so far.
@@ -359,12 +376,46 @@ impl server::Handler for Handler {
         Ok(())
     }
 
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host: &str,
+        port: u32,
+        _: &str,
+        _: u32,
+        reply: ChannelOpenHandle,
+        _: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if !self.policy.forwards {
+            return Ok(());
+        }
+        let address = format!("{host}:{port}");
+        self.log.lock().unwrap().forwarded.push(address.clone());
+        match tokio::net::TcpStream::connect(address).await {
+            Ok(mut stream) => {
+                self.forwards.insert(channel.id());
+                reply.accept().await;
+                let mut channel = channel.into_stream();
+                tokio::spawn(async move {
+                    let _ = tokio::io::copy_bidirectional(&mut channel, &mut stream).await;
+                });
+            }
+            Err(_) => {
+                let reason = russh::ChannelOpenFailure::ConnectFailed;
+                reply.reject(reason).await;
+            }
+        }
+        Ok(())
+    }
+
     async fn channel_close(
         &mut self,
         channel: ChannelId,
         _: &mut Session,
     ) -> Result<(), Self::Error> {
-        self.channels -= 1;
+        if !self.forwards.remove(&channel) {
+            self.channels -= 1;
+        }
         self.end_input(channel);
         Ok(())
     }
@@ -450,6 +501,9 @@ impl server::Handler for Handler {
         #[cfg(windows)]
         if let Some(input) = self.commands.get(&channel) {
             let _ = input.send(data.to_vec());
+            return Ok(());
+        }
+        if self.forwards.contains(&channel) {
             return Ok(());
         }
         if let Some(script) = self.scripts.get_mut(&channel) {

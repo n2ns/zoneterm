@@ -1,8 +1,10 @@
 //! The user's OpenSSH client configuration. The system `ssh` evaluates it for one host without
 //! connecting, so `Include`, `Match` and defaults mean the same here as in OpenSSH.
+use super::proxy::{self, Proxy};
 use russh::MethodKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Files may include each other. OpenSSH stops at the same depth.
@@ -17,10 +19,82 @@ pub(super) enum Unknown {
     Refuse,
 }
 
+/// What `ssh` would be told to connect to: a name of the configuration, and for a jump host
+/// what its user's `ProxyJump` sets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Target {
+    pub alias: String,
+    user: Option<String>,
+    port: Option<u16>,
+    /// The jump hosts before this one, which replace those that the configuration names.
+    jump: Option<String>,
+}
+
+impl Target {
+    pub fn new(alias: &str) -> Self {
+        Self {
+            alias: alias.to_owned(),
+            user: None,
+            port: None,
+            jump: None,
+        }
+    }
+
+    /// The last host of a `ProxyJump` list, which is reached through the others.
+    fn last_jump(list: &str) -> Option<Self> {
+        let (jump, last) = match list.rsplit_once(',') {
+            Some((jump, last)) => (Some(jump.to_owned()), last),
+            None => (None, list),
+        };
+        let last = last.trim_start_matches("ssh://").trim_end_matches('/');
+        let (user, address) = match last.rsplit_once('@') {
+            Some((user, address)) => (Some(user.to_owned()), address),
+            None => (None, last),
+        };
+        let (host, port) = if let Some(rest) = address.strip_prefix('[') {
+            let (host, port) = rest.split_once(']')?;
+            (host, port.strip_prefix(':'))
+        } else {
+            match address.split_once(':') {
+                // An address of IPv6 without brackets has no port.
+                Some((host, port)) if !port.contains(':') => (host, Some(port)),
+                _ => (address, None),
+            }
+        };
+        let port = port.map(str::parse).transpose().ok()?;
+        super::valid_alias(host).then(|| Self {
+            alias: host.to_owned(),
+            user,
+            port,
+            jump,
+        })
+    }
+
+    pub fn arguments(&self) -> Vec<String> {
+        let mut arguments = vec!["-G".to_owned()];
+        let port = self.port.map(|port| port.to_string());
+        for (option, value) in [("-l", &self.user), ("-p", &port), ("-J", &self.jump)] {
+            if let Some(value) = value {
+                arguments.extend([option.to_owned(), value.clone()]);
+            }
+        }
+        arguments.push(self.alias.clone());
+        arguments
+    }
+
+    /// Tells this server and login from others. A jump host that nothing sets apart from the
+    /// host of that name shares its connections.
+    pub fn key(&self) -> String {
+        self.arguments()[1..].join(" ")
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Config {
-    /// The configuration entry this comes from.
-    pub alias: String,
+    pub target: Target,
+    /// The host that the user opens. It differs from the target for a jump host.
+    pub opens: String,
+    pub proxy: Option<Proxy>,
     pub host: String,
     pub port: u16,
     pub user: String,
@@ -251,11 +325,36 @@ pub(super) fn matches_pattern(pattern: &str, text: &str) -> bool {
     pattern[p..].iter().all(|c| *c == '*')
 }
 
-/// Ask the system `ssh` for the configuration of `alias`. It prints it without connecting.
-pub(super) fn resolve(alias: &str) -> Result<Config, String> {
+/// The configuration of `target`, followed by those of the jump hosts on the way to it, the
+/// nearest to it first. Finding a loop here keeps logins from waiting for each other.
+pub(super) fn route(target: Target) -> Result<Vec<Arc<Config>>, String> {
+    let opens = target.alias.clone();
+    let mut route: Vec<Arc<Config>> = Vec::new();
+    let mut next = Some(target);
+    while let Some(target) = next {
+        if route.iter().any(|config| config.target == target) {
+            return Err(tr_fmt!(
+                "SSH 配置有误 · 跳板机 {} 又要经过自己连接",
+                "Invalid SSH configuration · the jump host {} is reached through itself",
+                target.alias
+            ));
+        }
+        let mut config = resolve(&target)?;
+        config.opens = opens.clone();
+        next = match &config.proxy {
+            Some(Proxy::Jump(jump)) => Some(jump.clone()),
+            _ => None,
+        };
+        route.push(config.into());
+    }
+    Ok(route)
+}
+
+/// Ask the system `ssh` for the configuration of `target`. It prints it without connecting.
+fn resolve(target: &Target) -> Result<Config, String> {
     #[cfg(test)]
-    if let Some(text) = super::test_server::configuration(alias) {
-        return parse(alias, &text, &std::env::temp_dir());
+    if let Some(text) = super::test_server::configuration(target) {
+        return parse(target, &text, &std::env::temp_dir());
     }
     let mut command = Command::new(crate::platform::paths::ssh());
     #[cfg(windows)]
@@ -264,7 +363,7 @@ pub(super) fn resolve(alias: &str) -> Result<Config, String> {
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let output = command
-        .args(["-G", alias])
+        .args(target.arguments())
         .stdin(Stdio::null())
         .output()
         .map_err(|error| {
@@ -282,10 +381,11 @@ pub(super) fn resolve(alias: &str) -> Result<Config, String> {
         ));
     }
     let home = std::env::home_dir().unwrap_or_default();
-    parse(alias, &String::from_utf8_lossy(&output.stdout), &home)
+    parse(target, &String::from_utf8_lossy(&output.stdout), &home)
 }
 
-fn parse(alias: &str, text: &str, home: &Path) -> Result<Config, String> {
+fn parse(target: &Target, text: &str, home: &Path) -> Result<Config, String> {
+    let alias = target.alias.as_str();
     let values = |key: &str| {
         text.lines()
             .filter_map(|line| line.trim_end().split_once(' '))
@@ -295,16 +395,6 @@ fn parse(alias: &str, text: &str, home: &Path) -> Result<Config, String> {
     };
     let value = |key| values(key).first().copied();
     let enabled = |key| value(key).is_none_or(|v| !matches!(v, "no" | "false"));
-    if ["proxyjump", "proxycommand"]
-        .iter()
-        .any(|key| value(key).is_some_and(|v| v != "none"))
-    {
-        return Err(tr!(
-            "这台主机要经过跳板机或代理命令连接，ZoneTerm 暂不支持",
-            "This host connects through a jump host or proxy command, which ZoneTerm does not support yet."
-        )
-        .into());
-    }
     let host = value("hostname").unwrap_or(alias).to_owned();
     let port = value("port").and_then(|p| p.parse().ok()).unwrap_or(22);
     let user = value("user").unwrap_or_default().to_owned();
@@ -327,6 +417,28 @@ fn parse(alias: &str, text: &str, home: &Path) -> Result<Config, String> {
             'L' => local_name()?.split('.').next()?.to_owned(),
             _ => return None,
         })
+    };
+    // Of the two, `ssh` prints only the one that counts.
+    let proxy = if let Some(list) = value("proxyjump").filter(|list| *list != "none") {
+        let list = proxy::expand(list, token)?;
+        let jump = Target::last_jump(&list).ok_or_else(|| {
+            tr_fmt!(
+                "SSH 配置有误 · 无法识别跳板机 {list}",
+                "Invalid SSH configuration · unknown jump host {list}"
+            )
+        })?;
+        Some(Proxy::Jump(jump))
+    } else if let Some(command) = value("proxycommand").filter(|command| *command != "none") {
+        if value("proxyusefdpass").is_some_and(|v| matches!(v, "yes" | "true")) {
+            return Err(tr!(
+                "ZoneTerm 不支持 ProxyUseFdpass",
+                "ZoneTerm does not support ProxyUseFdpass."
+            )
+            .into());
+        }
+        Some(Proxy::Command(proxy::expand(command, token)?))
+    } else {
+        None
     };
     let expand = |path: &str| {
         let path = path.replace(
@@ -391,7 +503,9 @@ fn parse(alias: &str, text: &str, home: &Path) -> Result<Config, String> {
         },
     };
     Ok(Config {
-        alias: alias.to_owned(),
+        target: target.clone(),
+        opens: alias.to_owned(),
+        proxy,
         unknown: match value("stricthostkeychecking") {
             Some("yes" | "true") => Unknown::Refuse,
             Some("accept-new" | "no" | "off" | "false") => Unknown::Accept,
@@ -589,7 +703,7 @@ mod tests {
     fn reads_the_printed_configuration() {
         let home = Path::new("/home/me");
         let config = parse(
-            "box",
+            &Target::new("box"),
             "user root\r\nhostname 192.0.2.9\r\nport 2200\r\nstricthostkeychecking ask\r\n\
              passwordauthentication no\r\npubkeyauthentication true\r\nidentitiesonly yes\r\n\
              identityagent none\r\nconnecttimeout 4\r\nproxycommand none\r\n\
@@ -642,7 +756,7 @@ mod tests {
     fn uses_the_recorded_name_and_policy() {
         let home = Path::new("/home/me");
         let config = parse(
-            "box",
+            &Target::new("box"),
             "hostname h\nport 2200\nhostkeyalias Lab\nstricthostkeychecking accept-new\n",
             home,
         )
@@ -650,7 +764,10 @@ mod tests {
         assert_eq!(config.known_name, "Lab");
         let key = |text: &str| {
             let text = format!("hostname h\nport 2200\nidentityfile /keys/%k\n{text}");
-            parse("box", &text, home).unwrap().identities.remove(0)
+            parse(&Target::new("box"), &text, home)
+                .unwrap()
+                .identities
+                .remove(0)
         };
         assert_eq!(key("hostkeyalias Lab\n"), PathBuf::from("/keys/Lab"));
         // OpenSSH uses the name on the command line here, not the one it connects to.
@@ -658,7 +775,7 @@ mod tests {
         assert!(config.revoked.is_empty());
         let revoked = |list: &str| {
             let text = format!("revokedhostkeys {list}\n");
-            parse("box", &text, home).unwrap().revoked
+            parse(&Target::new("box"), &text, home).unwrap().revoked
         };
         assert!(revoked("none").is_empty());
         assert_eq!(revoked("keys"), [PathBuf::from("keys")]);
@@ -669,27 +786,69 @@ mod tests {
         let both = [PathBuf::from("/etc/revoked"), "my keys".into()];
         assert_eq!(revoked("my keys /etc/revoked"), both);
         assert_eq!(config.unknown, Unknown::Accept);
-        assert_eq!(parse("box", "hostname h\n", home).unwrap().known_name, "h");
-        let strict = parse("box", "stricthostkeychecking true\n", home).unwrap();
+        assert_eq!(
+            parse(&Target::new("box"), "hostname h\n", home)
+                .unwrap()
+                .known_name,
+            "h"
+        );
+        let strict = parse(&Target::new("box"), "stricthostkeychecking true\n", home).unwrap();
         assert_eq!(strict.unknown, Unknown::Refuse);
         assert_eq!(
-            parse("box", "connecttimeout 0\n", home).unwrap().timeout,
+            parse(&Target::new("box"), "connecttimeout 0\n", home)
+                .unwrap()
+                .timeout,
             CONNECT_TIMEOUT
         );
         let ordered = "preferredauthentications gssapi-with-mic,password,publickey\n";
         assert_eq!(
-            parse("box", ordered, home).unwrap().methods,
+            parse(&Target::new("box"), ordered, home).unwrap().methods,
             [MethodKind::Password, MethodKind::PublicKey]
         );
         // Keys are not recorded in the system's file when the user's file is disabled.
         for discard in ["nul", "none", "/dev/null", "NUL /b"] {
             let text = format!("userknownhostsfile {discard}\nglobalknownhostsfile /etc/known\n");
-            let config = parse("box", &text, home).unwrap();
+            let config = parse(&Target::new("box"), &text, home).unwrap();
             assert_eq!(config.record, None);
             assert_eq!(config.known_hosts.last().unwrap(), Path::new("/etc/known"));
         }
-        for proxy in ["proxyjump gate", "proxycommand nc %h %p"] {
-            assert!(parse("box", proxy, home).is_err());
+    }
+
+    #[test]
+    fn reads_jump_hosts_and_proxy_commands() {
+        let read = |text: &str| {
+            let text = format!("hostname 192.0.2.9\nuser me\nport 2200\n{text}\n");
+            parse(&Target::new("box"), &text, Path::new("/home/me")).map(|config| config.proxy)
+        };
+        let jump = |list: &str| match read(&format!("proxyjump {list}")) {
+            Ok(Some(Proxy::Jump(target))) => target.arguments().join(" "),
+            other => panic!("{list}: {other:?}"),
+        };
+        for (list, arguments) in [
+            ("gate", "-G gate"),
+            ("me@gate:2222", "-G -l me -p 2222 gate"),
+            ("ssh://me@gate:2222/", "-G -l me -p 2222 gate"),
+            ("a,b@c:1,gate", "-G -J a,b@c:1 gate"),
+            ("me@[::1]:23", "-G -l me -p 23 ::1"),
+            ("[2001:db8::1]", "-G 2001:db8::1"),
+            ("%r@gate-%h", "-G -l me gate-192.0.2.9"),
+            (r"corp\me@corp@gate", r"-G -l corp\me@corp gate"),
+        ] {
+            assert_eq!(jump(list), arguments, "{list}");
         }
+        for list in ["-oProxyCommand=x", "me@", "gate:port", "[::1", "%x", "%"] {
+            assert!(read(&format!("proxyjump {list}")).is_err(), "{list}");
+        }
+        assert_eq!(
+            read("proxycommand nc -X 5 '%h' %p %r %n 100%% $HOME"),
+            Ok(Some(Proxy::Command(
+                "nc -X 5 '192.0.2.9' 2200 me box 100% $HOME".into()
+            )))
+        );
+        assert_eq!(read("proxyjump none\nproxycommand none"), Ok(None));
+        assert!(read("proxycommand nc %h\nproxyusefdpass yes").is_err());
+        // A host name must not add to the command.
+        let host = Target::new("box$(id)");
+        assert!(parse(&host, "proxycommand nc %h %p\n", Path::new("/")).is_err());
     }
 }

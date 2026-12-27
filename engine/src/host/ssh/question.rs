@@ -1,4 +1,5 @@
 //! Questions that logging in asks the user.
+use super::config::Config;
 use std::sync::LazyLock;
 use zeroize::Zeroizing;
 
@@ -26,6 +27,8 @@ pub enum Kind {
 pub struct Question {
     /// The configuration entry that is being logged in to.
     pub alias: String,
+    /// The jump host on the way to it that asks, if it is not the host itself.
+    pub jump: Option<String>,
     pub kind: Kind,
     /// Why the previous answer to the same question did not work.
     pub note: Option<&'static str>,
@@ -54,6 +57,7 @@ impl Question {
         let alias = alias.to_owned();
         let question = Self {
             alias,
+            jump: None,
             kind,
             note,
             reply,
@@ -68,11 +72,13 @@ impl Question {
 
 /// The user's answer, or `None` when they cancel.
 pub(super) async fn ask(
-    alias: &str,
+    config: &Config,
     kind: Kind,
     note: Option<&'static str>,
 ) -> Option<Zeroizing<String>> {
-    let (question, answer) = Question::new(alias, kind, note);
+    let (mut question, answer) = Question::new(&config.opens, kind, note);
+    let asks = &config.target.alias;
+    question.jump = (*asks != config.opens).then(|| asks.clone());
     QUESTIONS.0.send(question).await.ok()?;
     answer.recv().await.ok()
 }
