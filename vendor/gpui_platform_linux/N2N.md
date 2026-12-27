@@ -25,3 +25,13 @@ notification service through `zbus` instead, and `Cargo.toml` names that crate.
 
 To check a replacement, install a desktop entry whose name is the application ID, cover the window
 with another one under `linux/desktop.sh gnome`, and click a notification.
+
+## Display sizes on Wayland
+
+`src/linux/wayland/client.rs` asks for the logical position and size of each display through
+`xdg-output`. Upstream divides the pixels by the scale of `wl_output`, which is the next whole
+factor when the real one is fractional. At 1.5, displays then seem smaller than they are, and
+ZoneTerm restored large windows at a smaller size.
+
+To check a replacement, run the window test under `SCALE=1.5 linux/desktop.sh gnome`. Its
+`navigation` case compares the display with a full-screen window.

@@ -18,15 +18,9 @@ pub(super) async fn round_trip(
         .update(cx, |app, win, cx| {
             let monitor = win.display(cx).unwrap();
             assert!(!win.is_fullscreen() && !app.fullscreen());
-            let mut screen = monitor.bounds().size;
-            // On Wayland, GPUI measures displays with the next whole scale factor.
-            if cx.compositor_name() == "Wayland" {
-                let scale = win.scale_factor();
-                screen = screen.map(|length| (length * (scale.ceil() / scale)).round());
-            }
             (
                 monitor.id(),
-                screen,
+                monitor.bounds().size,
                 win.viewport_size(),
                 app.current().unwrap().view.bounds,
             )

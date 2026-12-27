@@ -19,7 +19,7 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 
 - **Graphics.** GPUI draws with Vulkan or OpenGL. Without a GPU driver it needs a software one such as Mesa's lavapipe.
 - **Notification clicks in GNOME.** On Wayland, a click raises the window only if the application menu has an entry for ZoneTerm (`zoneterm.desktop`, see [AppImage](#appimage)). Without one, GNOME sends no activation token. The click then opens the terminal, but GNOME only says that ZoneTerm is ready.
-- **Fractional scaling on Wayland.** GPUI measures displays with the next whole scale factor, so a large window can come back smaller after a restart. In Plasma 5 it also draws with that factor, and KWin scales the picture down.
+- **Fractional scaling in Plasma 5.** GPUI draws with the next whole scale factor, and KWin scales the picture down.
 - **Process cleanup.** Closing a terminal sends SIGHUP to its shell. Bash and zsh pass it to their background jobs. dash, the `/bin/sh` of Debian and Ubuntu, does not, so its background jobs survive (tested). So does a process started with `nohup` or `setsid`.
 - **Shared settings.** Open windows see the changes of others through inotify (`engine/src/platform/linux/watch.rs`). If the configuration directory is removed or renamed, or the system has no inotify instance or watch left, they see them only after a restart.
 - **SSH.** Reading the SSH configuration needs the OpenSSH client on `PATH`.
@@ -59,7 +59,7 @@ The test of the requests that keep the computer awake serves stand-ins for the d
 dbus-run-session -- cargo test --locked -p zoneterm-engine --lib awake -- --ignored
 ```
 
-All cases of the [window test](development.md#window-test) pass in GNOME, in KDE and on X11 under xfwm4 with Mesa's lavapipe, in GNOME also at a scale factor of 1.5 and in KDE with two monitors. In Plasma 5 the `navigation` case fails at 1.5, see [Limits](#limits). Under Weston it fails too: after full screen, Weston leaves the size to the window, and GPUI keeps the large one. The test needs:
+All cases of the [window test](development.md#window-test) pass in GNOME, in KDE and on X11 under xfwm4 with Mesa's lavapipe, in GNOME also at a scale factor of 1.5 and in KDE with two monitors. In KDE they also pass at 1.5. Under Weston the `navigation` case fails: after full screen, Weston leaves the size to the window, and GPUI keeps the large one. The test needs:
 
 - A display of at least 1920x1200 and a window manager that supports full screen. On X11, set `GPUI_X11_SCALE_FACTOR` to test another scale factor on a larger display.
 - `~/_projects` with at least one directory in it.
