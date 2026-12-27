@@ -8,10 +8,6 @@ This file lists all open work and known problems. The other documents describe c
 - [ ] Install missing AI clients. Settings only offers **Recheck** there (`cli_state` in `src/workspace/clients.rs`).
 - [ ] Hibernate AI sessions. `host::check_session` refuses it, because nothing checks the processes of the terminal.
 
-## SSH hosts
-
-- [ ] Accept files dropped on SSH terminals. `src/workspace/drop_files.rs` refuses them.
-
 ## AI clients
 
 - [ ] Check whether the npm version of Codex can hibernate. It starts through `codex.js`, and `server/src/process.rs` requires the foreground process to be named `codex` and to have no child process. Not verified with that version.

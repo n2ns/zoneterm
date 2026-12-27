@@ -365,3 +365,24 @@ fn saves_files_through_the_server() {
     assert_eq!(write(None, b"three"), FileWritten::Done);
     assert_eq!(read(), b"three");
 }
+
+#[test]
+#[ignore = "requires a native host or WSL"]
+fn uploads_a_file_in_parts() {
+    let fixture = Fixture::new();
+    let data: Vec<u8> = (0..(2 << 20) + 7).map(|i| (i % 251) as u8).collect();
+    let send = |name: &str, mut data: &[u8]| {
+        upload(&Query::default(), &test_host(), name, &mut data).unwrap()
+    };
+    let path = send("图 1.bin", &data);
+    let folder = format!("{}/.cache/zoneterm/drops/", fixture.0);
+    assert!(path.starts_with(&folder) && path.ends_with("/图 1.bin"));
+    let read = |path: &str| match read_file(&Query::default(), &test_host(), path, 4 << 20) {
+        FileRead::Data(data) => data,
+        _ => panic!("could not read {path}"),
+    };
+    assert!(read(&path) == data);
+    let empty = send("图 1.bin", &[]);
+    assert_ne!(empty, path);
+    assert_eq!(read(&empty), b"");
+}

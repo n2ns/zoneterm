@@ -3,6 +3,8 @@
 //! their helper commands. Except on Windows, ZoneTerm also talks to it over standard input and
 //! output, so ZoneTerm needs no tools from the host, and it exits when ZoneTerm closes its input.
 #[cfg(unix)]
+mod drops;
+#[cfg(unix)]
 mod process;
 #[cfg(unix)]
 mod serve;

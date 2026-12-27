@@ -1,4 +1,4 @@
-//! Dropping Windows files onto a terminal.
+//! Dropping files of this computer onto a terminal.
 
 use super::*;
 use crate::tabs::images::{LIMIT, Preview};
@@ -26,17 +26,6 @@ impl Workspace {
             return;
         };
         let host = self.hosts.host_of(&tab.directory).to_owned();
-        if host.is_ssh() {
-            self.error = Some(
-                tr!(
-                    "SSH 终端暂不支持拖入文件",
-                    "Dropping files is not supported in SSH terminals yet."
-                )
-                .into(),
-            );
-            cx.notify();
-            return;
-        }
         let Some(tab) = self.tabs.live_mut(id) else {
             return;
         };

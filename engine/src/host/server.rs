@@ -618,6 +618,37 @@ pub(super) fn write_file(
     }
 }
 
+/// Copy `file`, called `name`, to the host as a file dropped there. Returns its path on the host.
+pub(super) fn upload(
+    query: &Query,
+    host: &Host,
+    name: &str,
+    file: &mut impl Read,
+) -> io::Result<String> {
+    // Other requests get their turn between the parts. A slow link has time for one.
+    const PART: u64 = 1 << 20;
+    let mut path: Option<String> = None;
+    loop {
+        let (operation, target) = match &path {
+            None => (START_DROP, name),
+            Some(path) => (APPEND_DROP, path.as_str()),
+        };
+        let mut payload = [target.as_bytes(), b"\0"].concat();
+        if file.take(PART).read_to_end(&mut payload)? == 0
+            && let Some(path) = path
+        {
+            return Ok(path);
+        }
+        let (status, reply) = request(query, host, operation, &payload, Duration::from_secs(120))?;
+        if status != DATA {
+            return Err(io::Error::other("the host could not store the file"));
+        }
+        if path.is_none() {
+            path = Some(String::from_utf8(reply).map_err(io::Error::other)?);
+        }
+    }
+}
+
 /// Whether `client` can resume session `id` in `cwd` on the host, and with a
 /// `launcher`, whether that launcher's foreground process is the idle client. An error means that the host did not answer, or with `NotFound` or `Unsupported` that
 /// it cannot run n2n-server.

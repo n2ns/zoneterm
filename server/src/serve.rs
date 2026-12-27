@@ -1,5 +1,5 @@
 //! The server loop and file reads.
-use crate::process;
+use crate::{drops, process};
 use n2n_protocol::{files, frames::*};
 use n2n_server::session;
 use std::ffi::OsStr;
@@ -54,6 +54,8 @@ fn handle(operation: u8, payload: &[u8]) -> (u8, Vec<u8>) {
             });
             (status, Vec::new())
         }
+        START_DROP => drops::start(payload),
+        APPEND_DROP => (drops::append(payload), Vec::new()),
         _ => (UNAVAILABLE, Vec::new()),
     }
 }

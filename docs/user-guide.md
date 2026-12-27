@@ -178,7 +178,7 @@ The pencil in the header of a text, code or Markdown preview reads the file agai
 
 **Send to Active Terminal** quotes the path for the shell of that terminal and inserts an `@path` reference for AI clients. Each CLI decides how to interpret pasted references. Some require selecting a completion to attach a file. ZoneTerm sends neither the contents nor a newline.
 
-Drag files or folders onto a local terminal to insert their quoted paths: WSL paths in a WSL terminal, local paths in a terminal of the local system. A WSL terminal also accepts share paths of its own distribution, but no other network paths. SSH terminals do not accept dropped files yet. For dropped images, ZoneTerm shows up to four thumbnails. Clicking a thumbnail removes only the preview. You press Enter yourself.
+Drag files or folders onto a local terminal to insert their quoted paths: WSL paths in a WSL terminal, local paths in a terminal of the local system. A WSL terminal also accepts share paths of its own distribution, but no other network paths. Files dropped on an SSH terminal are [copied to the host](ssh.md#dropped-files) first. For dropped images, ZoneTerm shows up to four thumbnails. Clicking a thumbnail removes only the preview. You press Enter yourself.
 
 ## Appearance
 

@@ -84,12 +84,51 @@ pub fn dropped_files(
 ) -> Result<String, &'static str> {
     match host {
         Host::Windows => windows_words(files, cmd),
-        Host::Ssh(_) => Err(tr!(
-            "SSH 终端暂不支持拖入文件",
-            "Dropping files is not supported in SSH terminals yet."
-        )),
+        Host::Ssh(_) => upload(query, host, files),
         _ => convert(query, host, files),
     }
+}
+
+/// The most that one drop uploads. Larger files are better copied with a tool that shows progress.
+const MAX_UPLOAD: u64 = 100 << 20;
+
+/// Copy the files to the host, whose shells cannot read this computer.
+fn upload(query: &Query, host: &Host, files: &[PathBuf]) -> Result<String, &'static str> {
+    let unreadable = tr!("无法读取拖入的文件", "Could not read the dropped files.");
+    let mut total = 0;
+    let mut sources = Vec::new();
+    for path in files {
+        let info = std::fs::metadata(path).map_err(|_| unreadable)?;
+        if !info.is_file() {
+            return Err(tr!(
+                "SSH 终端只接受文件，不接受文件夹",
+                "SSH terminals accept files, but not folders."
+            ));
+        }
+        total += info.len();
+        let name = path.file_name().and_then(|name| name.to_str());
+        let name = name.filter(|name| !name.contains(char::is_control));
+        sources.push((path, name.ok_or(unreadable)?));
+    }
+    if total > MAX_UPLOAD {
+        return Err(tr!(
+            "拖入的文件超过 100 MiB，请用 scp 等工具传输",
+            "The dropped files exceed 100 MiB. Use a tool such as scp to copy them."
+        ));
+    }
+    let mut words = Vec::new();
+    for (path, name) in sources {
+        let mut file = std::fs::File::open(path).map_err(|_| unreadable)?;
+        let path = super::server::upload(query, host, name, &mut file)
+            .ok()
+            .filter(|path| valid_path(path))
+            .ok_or(tr!(
+                "无法将文件上传到 SSH 主机",
+                "Could not upload the files to the SSH host."
+            ))?;
+        words.push(shell_word(&path));
+    }
+    Ok(words.join(" "))
 }
 
 /// Insert a file of Windows itself into one of its shells as a draft.

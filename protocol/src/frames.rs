@@ -19,6 +19,14 @@ pub const RUN_HELPER: u8 = 3;
 /// Save one regular file. Payload: see [`FileWrite`]. The reply is empty.
 pub const WRITE_FILE: u8 = 4;
 
+/// Store the start of a file that was dropped on a terminal. Payload: its name, a NUL and the
+/// first bytes. The reply holds the path of the new file.
+pub const START_DROP: u8 = 5;
+
+/// Add to a file that `START_DROP` made. Payload: its path, a NUL and the next bytes. The reply
+/// is empty.
+pub const APPEND_DROP: u8 = 6;
+
 /// The response payload holds the requested data.
 pub const DATA: u8 = 0;
 /// The path names a directory, device, FIFO or another file that is not regular.
