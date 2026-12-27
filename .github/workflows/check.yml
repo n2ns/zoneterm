@@ -42,7 +42,6 @@ jobs:
       - run: cargo test --locked
       # Apart from the others, whose features would change its JSON.
       - run: cargo test --locked -p n2n-server
-        if: runner.os != 'Windows'
       # Needs Node.js, which the runners have.
       - run: cargo test --locked -p zoneterm-engine --lib -- --ignored extensions_sign
         if: runner.os == 'Linux'

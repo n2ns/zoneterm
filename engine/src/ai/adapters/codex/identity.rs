@@ -82,7 +82,7 @@ impl Reports {
             argv => {
                 let id = thread_id(argv.strip_prefix("argv=")?)?;
                 if let Some(cwd) = fields.next()
-                    && !argument(cwd.strip_prefix("cwd=")?)?.starts_with('/')
+                    && !absolute(&argument(cwd.strip_prefix("cwd=")?)?)
                 {
                     return None;
                 }
@@ -97,11 +97,17 @@ impl Reports {
     }
 }
 
+/// A path of Linux or macOS, or one on a Windows drive.
+fn absolute(path: &str) -> bool {
+    path.starts_with('/') || crate::host::windows::from_native(path).is_some()
+}
+
 fn thread_id(argv: &str) -> Option<String> {
     let mut args = argv.split(',');
     let executable = argument(args.next()?)?;
-    let name = executable.rsplit('/').next()?;
-    if !executable.starts_with('/')
+    let name = executable.rsplit(['/', '\\']).next()?;
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    if !absolute(&executable)
         || !(name == "codex" || name.starts_with("codex-"))
         || argument(args.next()?)? != "resume"
     {

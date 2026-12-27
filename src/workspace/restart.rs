@@ -41,7 +41,7 @@ impl Workspace {
         self.activate(id, cx);
         self.close_find(cx);
         self.focus.focus(window, cx);
-        if !self.hosts.current().agents.contains(&agent) {
+        if self.hosts.current().lacks(agent) {
             self.error = Some(self.missing_client(agent));
             return;
         }

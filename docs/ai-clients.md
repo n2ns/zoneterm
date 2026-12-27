@@ -6,21 +6,22 @@ ZoneTerm works with Codex, Claude Code, Pi, Antigravity CLI (`agy`) and OpenCode
 
 What works depends on the system and the login shell. An SSH host behaves like WSL if it runs Linux, and like macOS if it is a Mac. The Linux columns also apply to a Linux desktop.
 
-| Client | Linux, Bash or zsh | macOS, zsh or Bash | Windows |
+| Client | Linux, Bash or zsh | macOS, zsh or Bash | Windows, PowerShell or Command Prompt |
 | --- | --- | --- | --- |
-| Codex, Claude Code, Antigravity | Full | Full | – |
-| Pi | Full | Status and auto-approval | – |
-| OpenCode | Full | Auto-approval and basic status | – |
+| Codex, Claude Code, Antigravity | Full | Full | Full, no hibernation |
+| Pi | Full | Status and auto-approval | Full, no hibernation |
+| OpenCode | Full | Auto-approval and basic status | Full, no hibernation |
 
 - **Full**: status events, session ID, restore, automatic approval and hibernation.
 - **Basic status**: the icon, the title sent by the client and a status inferred from the terminal.
-- **–**: the client runs as an ordinary program. Settings shows **Not supported in Windows terminals yet**.
 
 Other login shells, such as fish, have only the basic status. There, the auto-approval switch is off and disabled, and Settings shows **Not supported in this login shell yet**.
 
 ## Launch integration
 
-Launch a client from the menu, or type its command in an interactive Bash or zsh login shell in WSL, on macOS or on an SSH host. ZoneTerm places adapter scripts in a private temporary directory for that terminal and removes them when it exits. Your shell startup files and AI configuration stay unchanged. When ZoneTerm launches a client, it checks the working directory before and after loading the login profile. If the selected folder is missing or the profile switches folders, the client does not start. Launches through an absolute path, `command`, another shell, or custom arguments may rely solely on terminal protocols and fallback detection.
+Launch a client from the menu, or type its command in an interactive Bash or zsh login shell in WSL, on macOS or on an SSH host, or in a Windows terminal. ZoneTerm starts clients from the menu in PowerShell. ZoneTerm places adapter scripts in a private temporary directory for that terminal and removes them when it exits. Your shell startup files and AI configuration stay unchanged. When ZoneTerm launches a client, it checks the working directory before and after loading the login profile. If the selected folder is missing or the profile switches folders, the client does not start. Launches through an absolute path, `command`, another shell, or custom arguments may rely solely on terminal protocols and fallback detection.
+
+In a Windows terminal, ZoneTerm puts a folder with programs named after the clients first on `PATH`, in PowerShell again after your profile. They start the client that your own `PATH` finds, or the one in `~/.local/bin` or `~/.opencode/bin`. An alias or function of the same name bypasses them. For a client that npm installed, they run its script directly instead of through the `.cmd` file.
 
 OpenCode integration targets [OpenCode CLI V2](https://opencode.ai/docs/cli/) (tested with `@opencode/cli` 2.6.4). For a standard local launch ZoneTerm uses `--standalone` and adds its plugin through a process-local CLI configuration overlay. ZoneTerm hides OpenCode's shared tab strip unless a tab preference is configured. Existing plugin entries are retained. If the overlay cannot be merged safely, ZoneTerm skips the plugin and session tracking is unavailable. Startup recovery checks the exact `ses_` key in the default local database before using `--session`. It excludes child sessions, remote workspaces and archived records.
 
@@ -28,7 +29,7 @@ OpenCode integration targets [OpenCode CLI V2](https://opencode.ai/docs/cli/) (t
 
 At the first start, ZoneTerm asks whether AI clients may act without asking, and opens no terminal before the answer. The answer applies to every client without a saved choice. Choices saved by an earlier version are kept, and ZoneTerm asks only about the other clients. If you close the dialog, automatic approval stays off and ZoneTerm asks again at the next start.
 
-**Settings → AI Agents → Auto-approve** has a separate switch for each CLI. When a CLI is missing, its switch is disabled and shown as off. Select **Install** to run the official installer in WSL, on macOS or on the SSH host. Pi uses the standalone release and OpenCode receives a local binary through its installer. Both archives are checked against the publisher's SHA-256 checksums. ZoneTerm checks for the executable again before enabling the switch. The saved preference survives a missing CLI or failed installation. Each terminal retains the policy it started with, including after hibernation. After changing it, start the AI client in a new terminal. Turning a switch off leaves approval decisions to the CLI's own rules. ZoneTerm leaves CLI configuration files unchanged. It applies to plain launches and simple resume or continue commands. Other arguments generally run the CLI unchanged. An explicit Claude `--settings` argument also takes precedence over ZoneTerm's auto-approval switch.
+**Settings → AI Agents → Auto-approve** has a separate switch for each CLI. When a CLI is missing, its switch is disabled and shown as off. Select **Install** to run the official installer in WSL, on macOS or on the SSH host. On this PC, install the client yourself and select **Recheck**. Pi uses the standalone release and OpenCode receives a local binary through its installer. Both archives are checked against the publisher's SHA-256 checksums. ZoneTerm checks for the executable again before enabling the switch. The saved preference survives a missing CLI or failed installation. Each terminal retains the policy it started with, including after hibernation. After changing it, start the AI client in a new terminal. Turning a switch off leaves approval decisions to the CLI's own rules. ZoneTerm leaves CLI configuration files unchanged. It applies to plain launches and simple resume or continue commands. Other arguments generally run the CLI unchanged. An explicit Claude `--settings` argument also takes precedence over ZoneTerm's auto-approval switch.
 
 **Use automatic approval only in trusted directories and sessions.** Codex bypasses approvals and sandboxing. Claude Code and agy skip tool permission prompts. OpenCode uses `--auto` and respects explicit denials. Clients may execute commands, delete files, or access content outside the workspace without asking. Explicit permission modes take precedence. Operating system permissions, account sign-in requirements, and organization policies still apply.
 
@@ -50,15 +51,15 @@ Each terminal processes its own events. ZoneTerm uses status events from the cli
 
 ### Codex session IDs
 
-On Codex versions that support `--no-daemon`, each terminal runs its own Codex instance when you launch `codex`, `codex resume`, or `codex fork` from the menu or interactive Bash or zsh. These terminals may be absent from the shared service's live list. `command codex` preserves the original launch behavior, which can prevent ID detection.
+On Codex versions that support `--no-daemon`, each terminal runs its own Codex instance when you launch `codex`, `codex resume`, or `codex fork` from the menu or an interactive shell that ZoneTerm supports. These terminals may be absent from the shared service's live list. `command codex` preserves the original launch behavior, which can prevent ID detection.
 
-ZoneTerm matches only thread locks held by this terminal's foreground process. On macOS, which cannot list the owners of locks, it matches the lock files that process has open. It never guesses from directory names or timestamps. An existing trusted Codex hook can forward `SessionStart` or `UserPromptSubmit` JSON to `"$N2N_DIR/event" codex` in the same terminal. ZoneTerm does not install Codex hooks or trust them automatically. If several threads hold locks and no reliable signal identifies one, ZoneTerm leaves the ID blank. It clears the binding when the client exits and never executes commands embedded in resume messages.
+ZoneTerm matches only thread locks held by this terminal's foreground process. On macOS and in Windows terminals, where it cannot list the owners of locks, it matches the lock files that process has open. It never guesses from directory names or timestamps. An existing trusted Codex hook can forward `SessionStart` or `UserPromptSubmit` JSON to `"$N2N_DIR/event" codex` in the same terminal, except in a Windows terminal. ZoneTerm does not install Codex hooks or trust them automatically. If several threads hold locks and no reliable signal identifies one, ZoneTerm leaves the ID blank. It clears the binding when the client exits and never executes commands embedded in resume messages.
 
 ## Titles and icons
 
 Manual names take precedence in the sidebar and tabs. If no manual name is set, ZoneTerm uses a Pi, agy or OpenCode title that matches the current terminal and session ID. Otherwise, it uses the title sent by the terminal application (OSC 0 or 2). Automatic titles may appear only after the first turn. A short Pi title can include part of your prompt and is saved in the local AI history index. Keep sensitive information out of the first line.
 
-Each sidebar and tab icon follows the foreground application in its own terminal. On a location with n2n-server, each terminal starts a monitor from it that exits with the shell. It checks the foreground process group and the shell's current directory every 350 milliseconds. It checks the program name less often while a recognized AI process group stays the same. Once it detects a directory change, new terminals, right-hand splits, and the directory picker use the new path.
+Each sidebar and tab icon follows the foreground application in its own terminal. On a location with n2n-server, each terminal starts a monitor from it that exits with the shell. It checks the foreground process group and the shell's current directory every 350 milliseconds. It checks the program name less often while a recognized AI process group stays the same. In a Windows terminal, the program that starts a client reports it, and the prompt reports the directory. Once ZoneTerm detects a directory change, new terminals, right-hand splits, and the directory picker use the new path.
 
 Codex, Claude Code, Pi, Antigravity CLI (`agy`) and OpenCode each have a distinct icon. The shell icon `>_` returns when the application exits or you switch back to the shell. Until the application sends a title, ZoneTerm displays its name. Manual names always take precedence. Detection may fail if you run the program indirectly through a multiplexer such as tmux. No shell configuration changes are required.
 
@@ -93,7 +94,7 @@ Missing clients, invalid or duplicate references and unverified records fall bac
 
 ### Hibernation
 
-**Settings → AI Agents → Hibernate AI** is off by default. When enabled, only hidden AI terminals launched directly by ZoneTerm qualify. Each must have received an explicit completion event and remained idle for at least 30 minutes. ZoneTerm verifies the local session record, launcher process, foreground application, and child processes through n2n-server. It keeps the terminal running if it finds unsent input or a tool subprocess, or if verification fails. Select a tab marked with a moon to resume the session. Hibernation discards the original terminal scrollback. Programs started manually from a shell are exempt.
+**Settings → AI Agents → Hibernate AI** is off by default. When enabled, only hidden AI terminals launched directly by ZoneTerm qualify. Each must have received an explicit completion event and remained idle for at least 30 minutes. ZoneTerm verifies the local session record, launcher process, foreground application, and child processes through n2n-server. It keeps the terminal running if it finds unsent input or a tool subprocess, or if verification fails. Select a tab marked with a moon to resume the session. Hibernation discards the original terminal scrollback. Programs started manually from a shell are exempt, and so are all clients in Windows terminals.
 
 ## Hand off text to another client
 

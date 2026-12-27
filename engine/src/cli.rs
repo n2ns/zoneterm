@@ -34,6 +34,13 @@ pub struct Probe {
 
 /// A failed login must never look like a distribution with no CLIs.
 pub fn probe(host: &Host) -> Option<Probe> {
+    #[cfg(windows)]
+    if *host == Host::Windows {
+        return host::windows::clients::installed().map(|agents| Probe {
+            agents,
+            wrapped: Agent::ALL.into(),
+        });
+    }
     let check = CHECK.replace("@CLIENT_PATH@", CLIENT_PATH);
     let mut login = vec!["/bin/sh", "-c", LOGIN, "n2n-lookup", &check, "n2n-lookup"];
     login.extend(Agent::ALL.map(Agent::command));

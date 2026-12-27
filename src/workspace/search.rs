@@ -163,9 +163,7 @@ impl Workspace {
                     .into(),
                 )
             }
-            _ if !self.hosts.current().agents.contains(&agent) => {
-                self.error = Some(self.missing_client(agent))
-            }
+            _ if self.hosts.current().lacks(agent) => self.error = Some(self.missing_client(agent)),
             _ => {
                 let root = self
                     .hosts

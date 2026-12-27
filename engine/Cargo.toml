@@ -26,6 +26,7 @@ uuid = { version = "1.29.3", features = ["serde"] }
 zeroize = "1.9.2"
 
 [target.'cfg(windows)'.dependencies]
+flate2 = "1.1.11"
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Power", "Win32_System_SystemServices", "Win32_System_Threading"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

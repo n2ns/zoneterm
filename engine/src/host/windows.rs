@@ -3,6 +3,9 @@
 use super::{FileRead, Shell};
 use std::path::PathBuf;
 
+#[cfg(windows)]
+pub(crate) mod clients;
+
 /// The name of this host in saved settings and workspace roots. No WSL distribution can have it.
 pub(super) const NAME: &str = "windows:local";
 
@@ -144,13 +147,38 @@ $text = & $global:N2NPrompt; \
 $folder = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath; \
 [char]27 + ']9;9;' + $folder + [char]27 + '\\' + $text }";
 
-/// PowerShell, or the Command Prompt if `cmd`, in `path`.
-pub(crate) fn shell(path: &str, cmd: bool) -> Shell {
+/// Put the wrappers of the AI clients first again after the profile, before the clients it added.
+const CLIENT_PATH: &str = "if ($env:N2N_BIN) { $env:PATH = (@($env:N2N_BIN) + \
+@($env:PATH -split ';' | Where-Object { $_ -ne $env:N2N_BIN })) -join ';' }";
+
+/// PowerShell 7 if it is installed.
+fn powershell() -> &'static str {
+    // The Store installs it as a link that cannot be opened.
+    let newer = std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|dir| dir.join("pwsh.exe").symlink_metadata().is_ok())
+    });
+    if newer { "pwsh.exe" } else { "powershell.exe" }
+}
+
+/// What a shell runs when it starts.
+pub(crate) enum Start {
+    PowerShell,
+    CommandPrompt,
+    /// PowerShell with these arguments for n2n-server, which starts an AI client. An `overlay`
+    /// ends with the client.
+    Client {
+        args: Vec<String>,
+        overlay: bool,
+    },
+}
+
+/// A shell in `path`.
+pub(crate) fn shell(path: &str, start: Start) -> Shell {
     let directory = file(path)
         // This can take as long as a disk needs to start up.
         .filter(|path| path.is_dir())
         .or_else(std::env::home_dir);
-    if cmd {
+    if matches!(start, Start::CommandPrompt) {
         let prompt = std::env::var("PROMPT").unwrap_or_else(|_| "$P$G".into());
         return Shell {
             program: "cmd.exe",
@@ -160,17 +188,32 @@ pub(crate) fn shell(path: &str, cmd: bool) -> Shell {
             env: vec![("PROMPT".into(), format!(r"$e]9;9;$P$e\{prompt}"))],
         };
     }
-    // PowerShell 7 if it is installed. The Store installs it as a link that cannot be opened.
-    let newer = std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|dir| dir.join("pwsh.exe").symlink_metadata().is_ok())
-    });
+    let mut args = vec!["-NoLogo".to_owned()];
+    let mut command = format!("{PROMPT}; {CLIENT_PATH}");
+    let mut env = Vec::new();
+    let mut stay = true;
+    if let Start::Client {
+        args: client,
+        overlay,
+    } = start
+    {
+        stay = !overlay;
+        command.push_str("; & $env:N2N_HELPER");
+        for arg in client {
+            // The arguments are fixed words and a checked session ID.
+            command.push_str(&format!(" '{}'", arg.replace('\'', "''")));
+        }
+        env.push(("N2N_LAUNCH_DIR".into(), native(path)));
+    }
+    if stay {
+        args.push("-NoExit".into());
+    }
+    args.extend(["-Command".into(), command]);
     Shell {
-        program: if newer { "pwsh.exe" } else { "powershell.exe" },
-        args: ["-NoLogo", "-NoExit", "-Command", PROMPT]
-            .map(str::to_owned)
-            .into(),
+        program: powershell(),
+        args,
         directory,
-        env: Vec::new(),
+        env,
     }
 }
 
@@ -205,6 +248,27 @@ mod tests {
             "D:\\x\ny",
         ] {
             assert_eq!(from_native(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_client_starts_after_the_profile() {
+        let args = ["launch", "claude"].map(str::to_owned);
+        for overlay in [false, true] {
+            let start = Start::Client {
+                args: args.clone().into(),
+                overlay,
+            };
+            let shell = shell("/D:/it's", start);
+            assert_eq!(shell.args.iter().any(|arg| arg == "-NoExit"), !overlay);
+            let command = shell.args.last().unwrap();
+            assert!(command.ends_with("; & $env:N2N_HELPER 'launch' 'claude'"));
+            // ConPTY would have to escape it.
+            assert!(!command.contains('"'));
+            assert_eq!(
+                shell.env,
+                [("N2N_LAUNCH_DIR".to_owned(), r"D:\it's".to_owned())]
+            );
         }
     }
 
@@ -251,10 +315,10 @@ mod tests {
     fn a_shell_starts_at_home_when_its_folder_is_gone() {
         let temporary = tempfile::tempdir().unwrap();
         let path = from_native(temporary.path().to_str().unwrap()).unwrap();
-        for cmd in [false, true] {
-            let there = shell(&path, cmd).directory;
+        for start in [|| Start::PowerShell, || Start::CommandPrompt] {
+            let there = shell(&path, start()).directory;
             assert_eq!(there.as_deref(), Some(temporary.path()));
-            let gone = shell(&format!("{path}/missing"), cmd).directory;
+            let gone = shell(&format!("{path}/missing"), start()).directory;
             assert_eq!(gone, std::env::home_dir());
         }
     }

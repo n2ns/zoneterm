@@ -18,9 +18,15 @@ impl HostContext {
             Shell => Shell,
             // An SSH server without the helper can only open shells.
             _ if remote && self.clients.unavailable() => Shell,
-            // Before the first SSH login the installed clients are unknown.
-            Agent(agent) if self.agents.contains(&agent) || remote && !self.loaded => Agent(agent),
-            Agent(_) if self.id == Host::Windows => Shell,
+            // The installed clients are unknown before the first SSH login, and on Windows until
+            // they are needed. The terminal then tells if this one is missing.
+            Agent(agent)
+                if self.agents.contains(&agent)
+                    || remote && !self.loaded
+                    || self.id == Host::Windows && !self.clients.probed() =>
+            {
+                Agent(agent)
+            }
             Ask | Agent(_) => Ask,
         }
     }
@@ -137,4 +143,24 @@ fn ssh_launch_default_follows_client_detection() {
     assert_eq!(host.default_launch(&settings, root), preferred);
     host.clients.available = Some(false);
     assert_eq!(host.default_launch(&settings, root), LaunchDefault::Shell);
+}
+
+#[test]
+fn windows_starts_its_preferred_client_unless_it_is_known_to_be_missing() {
+    let mut host = HostContext {
+        id: Host::Windows,
+        loaded: true,
+        ..Default::default()
+    };
+    let agent = crate::Agent::Codex;
+    let preferred = LaunchDefault::Agent(agent);
+    let mut settings = Settings::default();
+    settings.set_launch_default(&host.id, Some("/D:/work"), Some(preferred));
+    let default = |host: &HostContext| host.default_launch(&settings, "windows:local:/D:/work");
+
+    assert_eq!(default(&host), preferred);
+    host.clients.available = Some(true);
+    assert_eq!(default(&host), LaunchDefault::Ask);
+    host.agents.push(agent);
+    assert_eq!(default(&host), preferred);
 }

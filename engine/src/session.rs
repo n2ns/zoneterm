@@ -36,6 +36,8 @@ mod viewport;
 mod exit_test;
 #[cfg(test)]
 mod scrollback;
+#[cfg(all(windows, test))]
+mod windows_test;
 
 #[cfg(test)]
 mod claude_test;
@@ -238,37 +240,9 @@ impl Proxy {
         )
     }
 
-    /// The session could not start.
-    fn fail(&self, message: String) {
-        self.endpoint.lock().writer = Writer::Closed;
-        let mut state = self.state.lock();
-        state.update.start_error = Some(message);
-        state.update.exited = true;
-        drop(state);
-        let _ = self.wake.try_send(());
-    }
-}
-
-impl EventListener for Proxy {
-    fn private_osc_limit(&self, code: &[u8]) -> u16 {
-        protocol::packet_limit(code)
-    }
-
-    fn private_osc(&self, payload: &[u8]) {
-        let mut state = self.state.lock();
-        if state.windows
-            && let Some(path) = host::windows::reported_directory(payload)
-        {
-            state.update.cwd = Some(path);
-            drop(state);
-            let _ = self.wake.try_send(());
-            return;
-        }
-        let State {
-            binding, activity, ..
-        } = &mut *state;
-        let change = binding.dispatch(activity, payload);
-        if activity.agent().is_some() {
+    /// Take over what a report changed.
+    fn apply(&self, mut state: impl std::ops::DerefMut<Target = State>, change: protocol::Change) {
+        if state.activity.agent().is_some() {
             state.update.ended = None;
         } else if let Some(ended) = change.ended {
             state.note_exit(ended);
@@ -292,6 +266,43 @@ impl EventListener for Proxy {
         if change.notify {
             let _ = self.wake.try_send(());
         }
+    }
+
+    /// The session could not start.
+    fn fail(&self, message: String) {
+        self.endpoint.lock().writer = Writer::Closed;
+        let mut state = self.state.lock();
+        state.update.start_error = Some(message);
+        state.update.exited = true;
+        drop(state);
+        let _ = self.wake.try_send(());
+    }
+}
+
+impl EventListener for Proxy {
+    fn private_osc_limit(&self, code: &[u8]) -> u16 {
+        protocol::packet_limit(code)
+    }
+
+    fn private_osc(&self, payload: &[u8]) {
+        let mut state = self.state.lock();
+        if state.windows
+            && let Some(path) = host::windows::reported_directory(payload)
+        {
+            state.update.cwd = Some(path);
+            let State {
+                binding, activity, ..
+            } = &mut *state;
+            let change = binding.prompt(activity);
+            self.apply(state, change);
+            let _ = self.wake.try_send(());
+            return;
+        }
+        let State {
+            binding, activity, ..
+        } = &mut *state;
+        let change = binding.dispatch(activity, payload);
+        self.apply(state, change);
     }
 
     fn send_event(&self, event: Event) {
@@ -365,10 +376,18 @@ impl Session {
         overlay: bool,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
         if *host == Host::Windows {
+            use host::windows::Start;
+            let start = match launch {
+                None => Start::PowerShell,
+                Some(Launch::Cmd) => Start::CommandPrompt,
+                Some(launch) => Start::Client {
+                    args: launch.windows_arguments()?,
+                    overlay,
+                },
+            };
             let directory = directory.to_owned();
-            let cmd = matches!(launch, Some(Launch::Cmd));
-            let shell = move || host::windows::shell(&directory, cmd);
-            let started = Self::start(shell, size, None, None)?;
+            let shell = move || host::windows::shell(&directory, start);
+            let started = Self::start(shell, size, *policy, Some(Host::Windows))?;
             started.0.allow_clipboard(policy);
             return Ok(started);
         }
@@ -385,7 +404,7 @@ impl Session {
         let mut shell = monitored(host::shell(host, directory)?, &[]);
         shell.args.extend(args);
         host::check_command_size(shell.program, &shell.args)?;
-        let started = Self::start(move || shell, size, Some(*policy), Some(host.clone()))?;
+        let started = Self::start(move || shell, size, *policy, Some(host.clone()))?;
         started.0.allow_clipboard(policy);
         Ok(started)
     }
@@ -426,12 +445,11 @@ impl Session {
     }
 
     /// Start `shell`, which may read the disk. With a `host`, its helper commands are made
-    /// available first. Without a `policy`, it is a shell of Windows itself, which has no ZoneTerm
-    /// bridge.
+    /// available first. A shell of Windows itself gets them without the ZoneTerm bridge.
     fn start(
         shell: impl FnOnce() -> host::Shell + Send + 'static,
         size: WindowSize,
-        policy: Option<LaunchPolicy>,
+        policy: LaunchPolicy,
         host: Option<Host>,
     ) -> io::Result<(Self, async_channel::Receiver<()>)> {
         Self::prepare_processes()?;
@@ -441,7 +459,8 @@ impl Session {
         std::thread::Builder::new()
             .name("PTY reader".into())
             .spawn(move || {
-                if let Some(host) = host {
+                let windows = host == Some(Host::Windows);
+                if let Some(host) = host.filter(|_| !windows) {
                     host::start_helper(&host);
                 }
                 let shell = shell();
@@ -451,7 +470,7 @@ impl Session {
                     #[cfg(windows)]
                     escape_args: true,
                     #[cfg(windows)]
-                    leave_job: policy.is_none(),
+                    leave_job: windows,
                     // WSL sets these on Windows. A local PTY inherits only ZoneTerm's own environment,
                     // which has no TERM and no locale when the app starts from the Dock.
                     #[cfg(unix)]
@@ -464,7 +483,7 @@ impl Session {
                     env: shell.env.into_iter().collect(),
                     ..Default::default()
                 };
-                if let Err(error) = Self::connect(term, &proxy, options, policy) {
+                if let Err(error) = Self::connect(term, &proxy, options, policy, windows) {
                     proxy.fail(error.to_string());
                 }
             })?;
@@ -475,7 +494,8 @@ impl Session {
         term: Arc<FairMutex<Term<Proxy>>>,
         proxy: &Proxy,
         mut options: tty::Options,
-        policy: Option<LaunchPolicy>,
+        policy: LaunchPolicy,
+        windows: bool,
     ) -> io::Result<()> {
         let size = {
             let endpoint = proxy.endpoint.lock();
@@ -486,13 +506,23 @@ impl Session {
         };
         // Creating and releasing ConPTY can block. Hold no locks shared with the UI.
         #[cfg(windows)]
-        let job = match policy {
-            Some(_) => job::Job::new()?,
-            None => job::Job::for_windows_shell()?,
+        let job = if windows {
+            job::Job::for_windows_shell()?
+        } else {
+            job::Job::new()?
         };
-        let token = match policy {
-            Some(policy) => protocol::configure(&mut options, policy)?,
-            None => String::new(),
+        // Its directory lasts as long as the terminal. Without it, the shell still works.
+        #[cfg(windows)]
+        let integration = windows
+            .then(|| host::windows::clients::Integration::new(&mut options.env, &policy).ok())
+            .flatten();
+        #[cfg(windows)]
+        let token = integration.as_ref().map(|new| new.token.clone());
+        #[cfg(not(windows))]
+        let token = None;
+        let token = match token {
+            _ if !windows => protocol::configure(&mut options, policy)?,
+            token => token.unwrap_or_default(),
         };
         let pty = std::panic::catch_unwind(|| tty::new(&options, size, 0)).map_err(|_| {
             io::Error::other(tr!("无法创建伪终端", "Could not create a pseudoterminal"))
@@ -501,7 +531,7 @@ impl Session {
         job.attach(&pty)?;
         {
             let mut state = proxy.state.lock();
-            state.windows = policy.is_none();
+            state.windows = windows;
             state.binding = Binding::new(token);
         }
         let mut io = EventLoop::new(term, proxy.clone(), pty, true, false)?;
@@ -817,7 +847,7 @@ mod tests {
             env: Vec::new(),
         };
         let (session, rx) =
-            Session::start(move || shell, size, Some(LaunchPolicy::default()), None).unwrap();
+            Session::start(move || shell, size, LaunchPolicy::default(), None).unwrap();
         wait_for_update(&session, &rx, |update| {
             update.exited && update.start_error.is_some()
         });
@@ -2178,7 +2208,7 @@ mod tests {
             .concat(),
         );
         let (session, rx) =
-            Session::start(move || shell, size, Some(LaunchPolicy::default()), None).unwrap();
+            Session::start(move || shell, size, LaunchPolicy::default(), None).unwrap();
         // Send chunks before the prompt appears to verify that startup preserves their order.
         session.input(b"printf 'n2n-%s".to_vec());
         session.input(b"\\n' started\r".to_vec());
@@ -2467,7 +2497,7 @@ mod tests {
             ],
         );
         let (session, _rx) =
-            Session::start(move || shell, size, Some(LaunchPolicy::default()), None).unwrap();
+            Session::start(move || shell, size, LaunchPolicy::default(), None).unwrap();
         wait_for(&session, "<UTF-8>");
     }
 
@@ -2491,7 +2521,7 @@ mod tests {
             ],
         );
         let (session, rx) =
-            Session::start(move || shell, size, Some(LaunchPolicy::default()), None).unwrap();
+            Session::start(move || shell, size, LaunchPolicy::default(), None).unwrap();
         wait_for(&session, "@ready");
         // A later terminal must not keep the earlier one open.
         let _later = test_session(size);

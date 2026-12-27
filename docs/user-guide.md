@@ -31,7 +31,7 @@ The start page lists SSH hosts that you have used before and that are still in y
 
 ### Windows terminals
 
-A terminal on this PC runs PowerShell, in version 7 if `pwsh.exe` is on `PATH`, or the Command Prompt. Folder settings for the terminal type and theme ignore differences in capitalization on this PC. The **+** menu offers both. With **Always ask** in **Settings → General → New Terminal**, ZoneTerm asks which one to start. The **Shell** default starts PowerShell. ZoneTerm follows `cd` in both shells, and the directory picker, **Explorer** and file preview work with Windows folders. Saved layouts start the same shells again. AI clients started in a Windows terminal run as ordinary programs: ZoneTerm does not show their status or restore their sessions yet (see [ai-clients.md](ai-clients.md#support-by-location)). Closing the terminal ends the programs in it. Programs it opened in a window of their own, such as an editor, keep running.
+A terminal on this PC runs PowerShell, in version 7 if `pwsh.exe` is on `PATH`, or the Command Prompt. Folder settings for the terminal type and theme ignore differences in capitalization on this PC. The **+** menu offers both. With **Always ask** in **Settings → General → New Terminal**, ZoneTerm asks which one to start. The **Shell** default starts PowerShell. ZoneTerm follows `cd` in both shells, and the directory picker, **Explorer** and file preview work with Windows folders. Saved layouts start the same shells again. For AI clients, see [ai-clients.md](ai-clients.md#support-by-location). Closing the terminal ends the programs in it. Programs it opened in a window of their own, such as an editor, keep running.
 
 ### Windows commands in WSL
 

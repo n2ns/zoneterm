@@ -18,6 +18,12 @@ fn main() {
         Ok("windows") => {
             build_linux_server("N2N_LINUX_SERVER", LINUX);
             build_mac_server();
+            build_server(
+                "N2N_WINDOWS_SERVER",
+                &std::env::var("TARGET").unwrap(),
+                &[],
+                "",
+            );
         }
         Ok("macos") => {
             let target = std::env::var("TARGET").unwrap();
@@ -167,7 +173,10 @@ fn build_server(name: &str, target: &str, env: &[(&str, &str)], needs: &str) {
         status.success(),
         "failed to build n2n-server; it needs `rustup target add {target}`{needs}"
     );
-    let binary = target_dir.join(target).join("release").join("n2n-server");
+    let mut binary = target_dir.join(target).join("release").join("n2n-server");
+    if target.contains("windows") {
+        binary.set_extension("exe");
+    }
     let bytes = std::fs::read(&binary).expect("n2n-server binary missing");
     // The install directory is named after the content, so each build gets its own copy.
     let id = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {

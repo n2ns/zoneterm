@@ -4,6 +4,14 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::io::Read;
 
+/// What agy runs for its title or status line. On Windows it runs `cmd /c`, whose rules for
+/// quotes no path survives, so the launch finds this program through PATH.
+const REPORT: &str = if cfg!(windows) {
+    "n2n-event agy state"
+} else {
+    r#""$N2N_DIR/event" agy state >/dev/null 2>&1"#
+};
+
 type Hooks = HashMap<String, (String, Map<String, Value>)>;
 
 /// Record the title and status line commands of a settings object. `None` refuses settings
@@ -84,7 +92,7 @@ pub fn settings(path: &str, inline: &[u8]) -> Option<String> {
     }
     let mut command = json!({
         "type": "command",
-        "command": r#""$N2N_DIR/event" agy state >/dev/null 2>&1"#,
+        "command": REPORT,
     });
     if !status {
         command["stack_with_default"] = true.into();

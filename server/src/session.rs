@@ -91,13 +91,46 @@ fn claude(home: &Path, id: &str, cwd: &str, _: bool) -> Checked {
         if !matches!(text(row, "type"), Some("user" | "assistant")) {
             return None;
         }
-        Some(text(row, "sessionId") == Some(id) && text(row, "cwd") == Some(cwd))
+        Some(
+            text(row, "sessionId") == Some(id)
+                && text(row, "cwd").is_some_and(|folder| same_folder(folder, cwd)),
+        )
     })
+}
+
+/// The threads in the Codex home `store` whose writer lock file passes `held`.
+pub(crate) fn codex_locks(
+    store: &Path,
+    held: impl Fn(&Path, &std::fs::Metadata) -> bool,
+) -> Vec<String> {
+    let Ok(files) = std::fs::read_dir(store.join("thread-writer-locks")) else {
+        return Vec::new();
+    };
+    let mut ids = Vec::new();
+    for file in files.flatten() {
+        let name = file.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".lock")) else {
+            continue;
+        };
+        if id.len() != 36
+            || !id
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))
+        {
+            continue;
+        }
+        if let Ok(info) = std::fs::symlink_metadata(file.path())
+            && info.file_type().is_file()
+            && held(&file.path(), &info)
+        {
+            ids.push(id.to_owned());
+        }
+    }
+    ids
 }
 
 /// Resolve multiple writer locks held by one foreground process. Every lock must
 /// belong to the same CLI tree. Missing records and side chats are ambiguous.
-#[cfg(any(unix, test))]
 pub(crate) fn codex_root(store: &Path, owned: &[String]) -> Option<String> {
     if owned.len() < 2 {
         return None;
@@ -131,15 +164,15 @@ fn codex(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
     let root = home.join(".codex");
     let row = lookup(
         &root.join("state_5.sqlite"),
-        "SELECT rollout_path FROM threads WHERE id=? AND cwd=? AND archived=0
+        "SELECT rollout_path, cwd FROM threads WHERE id=? AND archived=0
         AND attached_thread_parent_id IS NULL AND agent_role IS NULL
         AND source='cli' AND thread_source='user' AND agent_path IS NULL",
-        &[&id, &cwd],
+        &[&id],
     )?;
-    let Some([Value::Text(rollout)]) = row.as_deref() else {
+    let Some([Value::Text(rollout), Value::Text(folder)]) = row.as_deref() else {
         return Ok(false);
     };
-    if rollout.is_empty() {
+    if rollout.is_empty() || !same_folder(folder, cwd) {
         return Ok(false);
     }
     // A relative path would be relative to the terminal's directory.
@@ -207,7 +240,7 @@ fn pi(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
         Some(
             text(row, "type") == Some("session")
                 && text(row, "id") == Some(id)
-                && text(row, "cwd") == Some(cwd),
+                && text(row, "cwd").is_some_and(|folder| same_folder(folder, cwd)),
         )
     })
 }
@@ -242,8 +275,19 @@ fn agy(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
         return Ok(false);
     };
     let workspaces: serde_json::Value = serde_json::from_str(workspaces)?;
-    let uri = serde_json::Value::String(file_uri(cwd));
-    Ok(workspaces.as_array().is_some_and(|w| w.contains(&uri)))
+    let uri = file_uri(cwd);
+    let same = |workspace: &serde_json::Value| {
+        workspace.as_str().is_some_and(|workspace| {
+            if cfg!(windows) {
+                // The colon after the drive may be escaped.
+                let plain = |uri: &str| uri.to_lowercase().replace("%3a", ":");
+                plain(workspace) == plain(&uri)
+            } else {
+                workspace == uri
+            }
+        })
+    };
+    Ok(workspaces.as_array().is_some_and(|w| w.iter().any(same)))
 }
 
 fn opencode(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
@@ -251,13 +295,33 @@ fn opencode(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
     // workspace can share the same directory as the local CLI.
     let row = lookup(
         &home.join(".local/share/opencode/opencode.db"),
-        "SELECT time_suspended IS NULL AND time_busy <= time_idle AND idle_outcome='succeeded'
-        FROM session_v2 WHERE id=? AND directory=? AND parent_id IS NULL
+        "SELECT directory, time_suspended IS NULL AND time_busy <= time_idle
+            AND idle_outcome='succeeded'
+        FROM session_v2 WHERE id=? AND parent_id IS NULL
         AND workspace_id IS NULL AND time_archived IS NULL",
-        &[&id, &cwd],
+        &[&id],
     )?;
+    let Some([Value::Text(folder), idle]) = row.as_deref() else {
+        return Ok(false);
+    };
     // During a new turn, time_idle still refers to the previous one.
-    Ok(row.is_some_and(|row| !hibernate || row == [Value::Integer(1)]))
+    Ok(same_folder(folder, cwd) && (!hibernate || *idle == Value::Integer(1)))
+}
+
+/// Whether a client recorded the folder `cwd`. Windows ignores case, and programs there write
+/// the same folder in several ways.
+fn same_folder(recorded: &str, cwd: &str) -> bool {
+    if !cfg!(windows) {
+        return recorded == cwd;
+    }
+    let plain = |path: &str| {
+        let path = path
+            .strip_prefix(r"\\?\")
+            .unwrap_or(path)
+            .replace('\\', "/");
+        path.trim_end_matches('/').to_lowercase()
+    };
+    plain(recorded) == plain(cwd)
 }
 
 fn text<'a>(row: &'a Row, key: &str) -> Option<&'a str> {
@@ -374,7 +438,7 @@ fn lookup(
 
 /// A `file:` URI for an absolute path, like Python's `Path.as_uri`.
 fn file_uri(path: &str) -> String {
-    // Only Windows paths, in the tests, use backslashes as separators.
+    // Only Windows paths use backslashes as separators.
     let path = if cfg!(windows) {
         path.replace('\\', "/")
     } else {

@@ -1,8 +1,7 @@
-//! Shared by the n2n-server binary, which ZoneTerm installs inside each WSL distribution and on
-//! the Mac, and by its tests.
-#[cfg(unix)]
+//! Shared by the n2n-server binary, which ZoneTerm installs on each host, and by its tests.
 pub mod agy;
-#[cfg(unix)]
+#[cfg(any(windows, test))]
+mod client;
 pub mod event;
 #[cfg(unix)]
 pub mod monitor;
@@ -12,6 +11,8 @@ pub mod proc;
 pub mod session;
 #[cfg(unix)]
 pub mod tools;
+#[cfg(windows)]
+pub mod windows;
 
 /// Run a helper command from a launch shell, and return the exit status.
 #[cfg(unix)]

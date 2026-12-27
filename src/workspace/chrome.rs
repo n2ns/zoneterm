@@ -309,12 +309,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let host = self.target_host(&target);
-        let login = (!host.ready() && host.id.is_ssh()).then(|| host.id.clone());
+        let id = host.id.clone();
+        let login = !host.ready() && id.is_ssh();
         self.overlays.launcher = Some((target, bounds));
         self.overlays.search = None;
         self.text.cancel_composition();
-        if let Some(host) = login {
-            self.connect_host(&host, cx);
+        if login {
+            self.connect_host(&id, cx);
+        } else {
+            self.ensure_clients(&id, cx);
         }
         self.overlays.menu = None;
         self.focus_workspace(win, cx);

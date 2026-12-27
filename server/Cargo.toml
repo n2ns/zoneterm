@@ -4,21 +4,22 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "Helper commands and file and process checks for ZoneTerm, inside a WSL distribution, on an SSH host or on a Mac"
+description = "Helper commands and file and process checks for ZoneTerm, on the host of a shell"
 
 [dependencies]
-rusqlite = { version = "0.44.0", features = ["bundled"] }
-serde_json = { version = "1.0.157", features = ["unbounded_depth"] }
-
-# The helper commands that launch shells run.
-[target.'cfg(unix)'.dependencies]
 base64 = "0.23.1"
-libc = "0.2.191"
 n2n-protocol = { path = "../protocol" }
-regex = "1.13.2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = "1.0.230"
+serde_json = { version = "1.0.157", features = ["unbounded_depth"] }
 sha2 = "0.11.3"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+regex = "1.13.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO"] }
+
 [dev-dependencies]
-n2n-protocol = { path = "../protocol" }
 tempfile = "3.27.0"

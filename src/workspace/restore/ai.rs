@@ -104,6 +104,9 @@ impl Workspace {
         let root = &self.tabs[index].directory;
         let host = self.hosts.of(root);
         if !host.clients.probed() {
+            // The result starts the visible terminals.
+            let host = host.id.clone();
+            self.ensure_clients(&host, cx);
             return;
         }
         let requested = self.tabs[index].idle.manual_resume;

@@ -6,8 +6,6 @@ use zoneterm_engine::host::Host;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CliState {
-    /// ZoneTerm starts no AI client on Windows itself.
-    Unsupported,
     Checking,
     Unavailable,
     Missing,
@@ -55,7 +53,13 @@ impl Clients {
 
 impl Workspace {
     pub(super) fn missing_client(&self, agent: Agent) -> String {
-        if self.ssh_alias().is_some() {
+        if self.hosts.current().id == Host::Windows {
+            tr_fmt!(
+                "这台电脑的 PATH 中未找到 {}",
+                "{} was not found on PATH on this PC.",
+                agent.label()
+            )
+        } else if self.ssh_alias().is_some() {
             tr_fmt!(
                 "当前 SSH 主机未检测到 {}",
                 "{} was not found on this SSH host.",
@@ -82,13 +86,12 @@ impl Workspace {
     }
 
     pub(crate) fn cli_state(&self, agent: Agent) -> CliState {
-        if self.hosts.current().id == Host::Windows {
-            return CliState::Unsupported;
+        let host = self.hosts.current();
+        match host.clients.state(agent, host.agents.contains(&agent)) {
+            // The installers need a Unix shell.
+            CliState::Missing if host.id == Host::Windows => CliState::NotFound,
+            state => state,
         }
-        self.hosts
-            .current()
-            .clients
-            .state(agent, self.hosts.current().agents.contains(&agent))
     }
 
     /// Whether the automatic approval switch of `agent` has an effect on this host.
@@ -140,6 +143,19 @@ impl Workspace {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Detect the clients of Windows itself when they are first needed, because that starts a
+    /// PowerShell with the user's profile. The other hosts do it when they are opened.
+    pub(super) fn ensure_clients(&mut self, host: &Host, cx: &mut Context<Self>) {
+        let needed = *host == Host::Windows
+            && self
+                .hosts
+                .get(host)
+                .is_some_and(|host| !host.clients.probed() && !host.clients.checking);
+        if needed {
+            self.refresh_clients(host, cx);
+        }
     }
 
     /// Detect the clients again if that failed.

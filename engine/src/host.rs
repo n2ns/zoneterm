@@ -29,7 +29,6 @@ pub use local::default_host;
 #[cfg(not(windows))]
 use local::{list_directory, time_limit};
 pub use name::{Host, LOCAL};
-pub use server::check_session;
 #[cfg(all(test, windows))]
 pub(crate) use server::run_helper;
 pub use server::start_helper;
@@ -222,6 +221,29 @@ pub fn start_directory(host: &Host, remembered: Option<&str>) -> Option<String> 
     let path = String::from_utf8(output).ok()?;
     let path = path.trim_end_matches('\n');
     path.starts_with('/').then(|| path.to_owned())
+}
+
+/// Whether `client` can resume session `id` in `cwd` on the host. See `server::check_session` for
+/// a `launcher` and for errors.
+pub fn check_session(
+    query: &Query,
+    host: &Host,
+    client: &str,
+    id: &str,
+    cwd: &str,
+    store_env: &[&str],
+    launcher: Option<u32>,
+) -> io::Result<bool> {
+    #[cfg(windows)]
+    if *host == Host::Windows {
+        // Nothing tells there whether a client is alone in its terminal.
+        return if launcher.is_some() {
+            Ok(false)
+        } else {
+            windows::clients::check_session(query, client, id, cwd, store_env)
+        };
+    }
+    server::check_session(query, host, client, id, cwd, store_env, launcher)
 }
 
 /// A non-interactive query on the host. Only the child created here is stopped on

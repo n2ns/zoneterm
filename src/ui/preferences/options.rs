@@ -261,13 +261,6 @@ impl Workspace {
                 )),
                 None,
             ),
-            CliState::Unsupported => (
-                Some(tr!(
-                    "Windows 终端暂不支持",
-                    "Not supported in Windows terminals yet"
-                )),
-                None,
-            ),
             CliState::Checking => (Some(tr!("检测中…", "Checking…")), None),
             CliState::Missing => (None, Some(tr!("安装", "Install"))),
             CliState::Installing => (Some(tr!("安装中…", "Installing…")), None),

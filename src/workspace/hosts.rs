@@ -40,6 +40,11 @@ impl HostContext {
         self.clients.checking && !self.clients.probed()
     }
 
+    /// Whether detection has shown that this client is not installed.
+    pub(super) fn lacks(&self, agent: Agent) -> bool {
+        self.clients.probed() && !self.agents.contains(&agent)
+    }
+
     /// Whether terminals can start now. If not, the window logs in to the host first.
     pub(super) fn ready(&self) -> bool {
         self.loaded && !self.connecting && self.id.is_reachable()

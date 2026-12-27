@@ -4,7 +4,7 @@ This document covers building, packaging and testing ZoneTerm. For a Mac, also r
 
 ## Build on Windows
 
-Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1) with the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets (`rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin`), [Zig](https://ziglang.org/) on `PATH` (`winget install zig.zig`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux and for Macs with Apple silicon, with Zig for its bundled SQLite and Rust's own linker, and embeds both in `zoneterm.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `zoneterm.exe`. Keep them with the executable. See [the ConPTY notes](../vendor/conpty/N2N.md).
+Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1) with the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets (`rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin`), [Zig](https://ziglang.org/) on `PATH` (`winget install zig.zig`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux and for Macs with Apple silicon, with Zig for its bundled SQLite and Rust's own linker, and for Windows, and embeds all three in `zoneterm.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `zoneterm.exe`. Keep them with the executable. See [the ConPTY notes](../vendor/conpty/N2N.md).
 
 ```powershell
 cargo build --release --locked

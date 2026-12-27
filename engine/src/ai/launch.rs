@@ -36,6 +36,20 @@ impl Launch {
         agent.adapter().resume.append_to(&mut args, id)?;
         Ok(args)
     }
+
+    /// The same for n2n-server on Windows itself, which gets the directory from the environment.
+    pub(crate) fn windows_arguments(&self) -> io::Result<Vec<String>> {
+        let args = self.arguments("")?;
+        let mut command = match self {
+            Self::Restore(agent, _) => {
+                vec!["restore".into(), agent.adapter().launch.store_env.join(" ")]
+            }
+            _ => vec!["launch".into()],
+        };
+        command.push(args[1].clone());
+        command.extend_from_slice(&args[3..]);
+        Ok(command)
+    }
 }
 
 impl ResumeSpec {

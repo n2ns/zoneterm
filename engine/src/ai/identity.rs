@@ -56,6 +56,23 @@ impl Binding {
         Some((activity.agent()?, thread.cloned()))
     }
 
+    /// The prompt of a Windows shell is back, so no client runs in front of it. Its wrapper
+    /// reports that too, unless something ended it.
+    pub(crate) fn prompt(&mut self, activity: &mut Activity) -> Change {
+        if activity.agent().is_none() && self.early.is_none() {
+            return Change::default();
+        }
+        let ended = self.exit_target(activity);
+        self.early = None;
+        activity.bind_foreground(None, None);
+        Change {
+            switched: true,
+            notify: true,
+            effect: Effect::ClearTitle,
+            ended,
+        }
+    }
+
     pub(crate) fn dispatch(&mut self, activity: &mut Activity, payload: &[u8]) -> Change {
         let previous = activity.input_owner();
         let mut replaced = false;

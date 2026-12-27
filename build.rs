@@ -47,6 +47,8 @@ fn write_licenses(mac_server: &str) {
         ("zoneterm", target.as_str()),
         ("n2n-server", LINUX),
         ("n2n-server", mac_server),
+        // On Windows it also runs on this system, and adds nothing elsewhere.
+        ("n2n-server", target.as_str()),
     ];
     if target.starts_with("aarch64-unknown-linux") {
         programs.push(("n2n-server", LINUX_ARM));

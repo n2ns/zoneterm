@@ -223,30 +223,8 @@ fn codex_thread(pid: i64, dir: &str) -> String {
         _ => format!("{}/.codex", std::env::var("HOME").unwrap_or_default()),
     };
     let home = std::path::Path::new(&home);
-    let root = home.join("thread-writer-locks");
-    let Ok(files) = std::fs::read_dir(&root) else {
-        return String::new();
-    };
-    let mut ids = Vec::new();
-    for file in files.flatten() {
-        let name = file.file_name();
-        let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".lock")) else {
-            continue;
-        };
-        if id.len() != 36
-            || !id
-                .bytes()
-                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))
-        {
-            continue;
-        }
-        if let Ok(info) = std::fs::symlink_metadata(file.path())
-            && info.file_type().is_file()
-            && owned.contains(&(info.dev(), info.ino()))
-        {
-            ids.push(id.to_owned());
-        }
-    }
+    let mut ids =
+        crate::session::codex_locks(home, |_, info| owned.contains(&(info.dev(), info.ino())));
     if ids.len() == 1 {
         return ids.remove(0);
     }

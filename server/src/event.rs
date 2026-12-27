@@ -1,5 +1,6 @@
 //! Short-lived adapter for native client events from hooks and status commands. Never save
 //! prompt or response data.
+#[cfg(unix)]
 use crate::{monitor, proc};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use n2n_protocol::reports::{Event, osc, sign};
@@ -175,6 +176,7 @@ fn agy(data: &serde_json::Map<String, Value>, id: &str) -> Option<Report> {
 }
 
 /// Optional, explicitly trusted hook. The monitor also checks writer ownership.
+#[cfg(unix)]
 fn codex(data: &serde_json::Map<String, Value>) {
     if truthy(data.get("agent_id"))
         || !matches!(
@@ -211,6 +213,7 @@ fn codex(data: &serde_json::Map<String, Value>) {
 }
 
 /// Owned by this process's effective user.
+#[cfg(unix)]
 fn owned(path: &str) -> bool {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: no pointers.
@@ -278,6 +281,7 @@ pub fn run(args: &[String]) -> i32 {
     let handled = match client {
         "claude" => claude(&data, &id),
         "agy" => agy(&data, &id),
+        #[cfg(unix)]
         "codex" => {
             codex(&data);
             return 0;
@@ -291,6 +295,28 @@ pub fn run(args: &[String]) -> i32 {
     0
 }
 
+/// Without a console of its own, a hook reports through that of the client.
+#[cfg(windows)]
+fn announce(client: &str, id: &str, report: &Report) {
+    let Some(terminal) = crate::windows::Terminal::of_client() else {
+        return;
+    };
+    let body = source(client, terminal.group, id, report);
+    let status = osc::packet(osc::MONITOR, &sign(&body, &terminal.key));
+    terminal.write_from_hook(&format!("{status}{}", report.extra));
+}
+
+/// The body of a report from the client's process group.
+fn source(client: &str, group: impl std::fmt::Display, id: &str, report: &Report) -> String {
+    format!(
+        "source:{client}:{group}:{}:{id}{}{}",
+        report.event.name(),
+        report.correlation,
+        report.preview
+    )
+}
+
+#[cfg(unix)]
 fn announce(client: &str, id: &str, report: &Report) {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     let tty = std::env::var("N2N_TTY").unwrap_or_default();
@@ -307,6 +333,7 @@ fn announce(client: &str, id: &str, report: &Report) {
     let _ = out.write_all(format!("{status}{}", report.extra).as_bytes());
 }
 
+#[cfg(any(unix, test))]
 fn unsigned(client: &str, id: &str, report: &Report) -> String {
     let prompt = match (client, report.event) {
         ("claude", Event::Running | Event::Clear | Event::Failed) => report.correlation.as_str(),
@@ -320,6 +347,7 @@ fn unsigned(client: &str, id: &str, report: &Report) -> String {
 
 /// Hooks can run in a separate process group. Only announce a foreground group found in this
 /// hook's ancestry on the original PTY.
+#[cfg(unix)]
 fn signed(client: &str, id: &str, report: &Report, tty_dev: i64) -> Option<String> {
     let dir = std::env::var("N2N_DIR").unwrap_or_default();
     if !monitor::private_dir(&dir) || !owned(&dir) {
@@ -343,13 +371,7 @@ fn signed(client: &str, id: &str, report: &Report, tty_dev: i64) -> Option<Strin
         if key.is_empty() {
             return None;
         }
-        let body = format!(
-            "source:{client}:{}:{}:{id}{}{}",
-            stat.group,
-            report.event.name(),
-            report.correlation,
-            report.preview
-        );
+        let body = source(client, stat.group, id, report);
         return Some(osc::packet(osc::MONITOR, &sign(&body, key)));
     }
     None

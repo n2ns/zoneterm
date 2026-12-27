@@ -4,7 +4,9 @@ This file lists all open work and known problems. The other documents describe c
 
 ## Windows terminals
 
-- [ ] Show the status of AI clients in PowerShell and the Command Prompt and restore their sessions. `Session::launch` in `engine/src/session.rs` starts these shells without the integration, and `cli_state` in `src/workspace/clients.rs` reports the clients as unsupported.
+- [ ] Check each real AI client in PowerShell and the Command Prompt: status, title, session ID, automatic approval on and off, resume in the same tab, restore at startup, Ctrl+C. So far only scripts stood in for them (`engine/src/session/windows_test.rs`).
+- [ ] Install missing AI clients. Settings only offers **Recheck** there (`cli_state` in `src/workspace/clients.rs`).
+- [ ] Hibernate AI sessions. `host::check_session` refuses it, because nothing checks the processes of the terminal.
 
 ## SSH hosts
 
