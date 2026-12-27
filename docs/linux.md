@@ -18,7 +18,7 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 ## Limits
 
 - **Graphics.** GPUI draws with Vulkan or OpenGL. Without a GPU driver it needs a software one such as Mesa's lavapipe.
-- **Notification clicks in GNOME.** A click opens the terminal, but GNOME does not raise the window and says that ZoneTerm is ready. GPUI ignores the activation token that GNOME sends.
+- **Notification clicks in GNOME.** On Wayland, a click raises the window only if the application menu has an entry for ZoneTerm (`zoneterm.desktop`, see [AppImage](#appimage)). Without one, GNOME sends no activation token. The click then opens the terminal, but GNOME only says that ZoneTerm is ready.
 - **Fractional scaling on Wayland.** GPUI measures displays with the next whole scale factor, so a large window can come back smaller after a restart. In Plasma 5 it also draws with that factor, and KWin scales the picture down.
 - **Process cleanup.** Closing a terminal sends SIGHUP to its shell. Bash and zsh pass it to their background jobs. dash, the `/bin/sh` of Debian and Ubuntu, does not, so its background jobs survive (tested). So does a process started with `nohup` or `setsid`.
 - **Shared settings.** Open windows see the changes of others through inotify (`engine/src/platform/linux/watch.rs`). If the configuration directory is removed or renamed, or the system has no inotify instance or watch left, they see them only after a restart.

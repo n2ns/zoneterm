@@ -41,7 +41,6 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 
 - [ ] Test in full GNOME and KDE sessions with a real GPU and several real monitors. [Desktops without a screen](docs/linux.md#testing-without-a-screen) cover the window managers, input methods, notifications and scale factors, but render in software.
 - [ ] Check the frames that reach the display. The window test reads the pixels of an [offscreen renderer](docs/linux.md#testing), and pictures from `linux/desktop.sh` are only checked by eye.
-- [ ] Raise the window when a notification is clicked in GNOME. GPUI ignores the `ActivationToken` signal, and has no call that takes a token.
 - [ ] Restore large windows at fractional scale factors on Wayland. `src/placement.rs` limits them to the display size, which GPUI reports for the next whole factor.
 - [ ] Add deb and rpm packages, which declare the libraries they need. `linux/appimage.sh` builds only an AppImage. It is not signed and has no update information.
 - [ ] Cancel the IME composition when the focus moves to another terminal (`src/workspace/input.rs`). GPUI has no call for it on Linux.

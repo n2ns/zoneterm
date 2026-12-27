@@ -1,3 +1,4 @@
+// Modified by ZoneTerm. See ../../../N2N.md for the changes.
 use std::{
     cell::{RefCell, RefMut},
     hash::Hash,
@@ -661,6 +662,14 @@ impl WaylandClientStatePtr {
 
     pub fn get_serial(&self, kind: SerialKind) -> Serial {
         self.0.upgrade().unwrap().borrow().serial_tracker.get(kind)
+    }
+
+    /// The token of a notification that the user just clicked.
+    pub fn take_notification_token(&self) -> Option<String> {
+        let client = self.0.upgrade()?;
+        let common = client.borrow().common.clone();
+        let token = common.borrow().system_notifications.take_activation_token();
+        token
     }
 
     pub fn activation_context(&self) -> Option<ActivationContext> {

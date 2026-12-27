@@ -144,9 +144,6 @@ version = "0.4"
 features = ["std"]
 default-features = false
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.notify-rust]
-version = "4"
-
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.oo7]
 version = "0.7.3"
 features = [
@@ -255,6 +252,14 @@ package = "zed-xim"
 version = "0.8"
 optional = true
 default-features = false
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.zbus]
+version = "5.19"
+default-features = false
+features = [
+    "async-io",
+    "blocking-api",
+]
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
 
