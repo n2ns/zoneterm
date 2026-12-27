@@ -54,7 +54,7 @@ struct Report {
 }
 
 // Hooks run in separate processes. Only opaque, session-scoped keys enter the
-// signed report. serde_json's default maps serialize keys in sorted order.
+// signed report.
 fn correlation(data: &serde_json::Map<String, Value>, id: &str, event: Event) -> String {
     fn digest(id: &str, value: impl serde::Serialize) -> Option<String> {
         let mut hash = Sha256::new();
@@ -71,7 +71,9 @@ fn correlation(data: &serde_json::Map<String, Value>, id: &str, event: Event) ->
     };
     let fingerprint = || {
         let name = data.get("tool_name")?.as_str().filter(|s| !s.is_empty())?;
-        let input = data.get("tool_input")?.as_object()?;
+        let mut input = data.get("tool_input").filter(|v| v.is_object())?.clone();
+        // Only without serde_json's `preserve_order` are the keys sorted already.
+        input.sort_all_objects();
         digest(id, (name, input))
     };
     match event {
@@ -404,7 +406,7 @@ mod tests {
     #[test]
     fn claude_tool_keys_match_without_disclosing_arguments() {
         let mut data = map(
-            json!({"tool_name":"Bash","tool_input":{"command":"private command","timeout":5},"tool_use_id":"private-id"}),
+            json!({"tool_name":"Bash","tool_input":{"command":"private command","timeout":5,"env":{"a":1,"b":[{"c":2,"d":3}]}},"tool_use_id":"private-id"}),
         );
         let keys = correlation(&data, "abc", Event::PreTool);
         assert!(!keys.contains("private"));
@@ -414,7 +416,7 @@ mod tests {
         data.remove("tool_use_id");
         data.insert(
             "tool_input".into(),
-            json!({"timeout":5,"command":"private command"}),
+            json!({"env":{"b":[{"d":3,"c":2}],"a":1},"timeout":5,"command":"private command"}),
         );
         data.insert("hook_event_name".into(), json!("PermissionRequest"));
         assert_eq!(

@@ -50,7 +50,3 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 - [ ] Withdraw a notification once its terminal has been seen. GPUI ignores `dismiss` on Linux.
 - [ ] Reap background jobs of dash and processes started with `nohup` or `setsid` when a terminal closes.
 - [ ] Support ARM64. `engine/build.rs` refuses it, because n2n-server is built for x86-64 Linux only.
-
-## Workspace tests
-
-- [ ] Make Claude tool event matching independent of JSON field order in `server/src/event.rs`. On macOS, `cargo test --locked --workspace` enables `serde_json/preserve_order` through `gpui_platform_apple` and fails `claude_tool_keys_match_without_disclosing_arguments`. The same test passes with `-p n2n-server`.
