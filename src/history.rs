@@ -111,12 +111,10 @@ impl History {
     }
 
     /// A local commit during a background read invalidates that snapshot.
-    #[cfg(any(not(target_os = "macos"), test))]
     pub(crate) fn revision(&self) -> u64 {
         self.local.lock().unwrap().revision
     }
 
-    #[cfg(any(not(target_os = "macos"), test))]
     pub(crate) fn apply_shared(&mut self, mut incoming: Vec<Conversation>) -> bool {
         for item in self.local.lock().unwrap().pending.iter().rev() {
             update(&mut incoming, item, true);

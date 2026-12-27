@@ -142,7 +142,6 @@ impl Workspace {
         };
         let (id, home) = (host.id.clone(), host.start_directory.clone());
         self.hosts.start(host, others);
-        #[cfg(not(target_os = "macos"))]
         self.start_shared_sync(cx);
         self.start_idle_timer(cx);
         let restored = self.restore_layout(layout, cx);

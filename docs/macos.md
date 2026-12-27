@@ -22,7 +22,7 @@ ZoneTerm runs on macOS 11 or later with local shells and SSH hosts. Testing cove
 ## Known limits
 
 - **Process cleanup.** Closing a terminal sends SIGHUP to its shell, which passes it to its jobs. One second later the PTY closes, which ends a shell that missed the signal. On macOS 26.7.3 this reaps the shell, its foreground program and a background job (tested). A process started with `nohup` or `setsid` survives. Unlike a job object, nothing reaps it.
-- **Shared settings.** Changes in one window reach other open windows only after they restart.
+- **Shared settings.** Open windows see the changes of others through a kqueue watch on the configuration directory (`engine/src/platform/macos/watch.rs`). They notice replaced files, as ZoneTerm and most editors write them, but not a file that is written in place. If the directory is removed or renamed, they see changes only after a restart.
 - **Hibernation.** AI tabs are not hibernated, on the local Mac or on a Mac reached over SSH.
 - **Option as Meta.** `src/keys.rs` sends Escape and the key for Option with a letter, so Option+B moves back a word. This is not tested in the running app.
 - **Distribution.** The bundle runs only on the Mac that built it. Distribution needs a Developer ID signature and notarization.

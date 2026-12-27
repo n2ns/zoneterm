@@ -46,19 +46,15 @@ impl Writer {
         }
     }
 
-    // Only `workspace/sync.rs` needs these outside tests. macOS has no file watcher for it.
-    #[cfg(any(not(target_os = "macos"), test))]
     pub fn revision(&self) -> u64 {
         self.revision
     }
 
-    #[cfg(any(not(target_os = "macos"), test))]
     pub fn is_pending(&self) -> bool {
         self.baseline.lock().unwrap().revision != self.revision
     }
 
     /// Adopt a fresh disk snapshot without treating another window's edits as ours.
-    #[cfg(any(not(target_os = "macos"), test))]
     pub fn adopt(&mut self, settings: &Settings) -> bool {
         let mut baseline = self.baseline.lock().unwrap();
         if baseline.revision != self.revision {

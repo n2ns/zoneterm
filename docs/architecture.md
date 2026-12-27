@@ -78,7 +78,7 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 | `src/workspace/preferences.rs` | When to rebuild the macOS menu bar, and Windows system path settings |
 | `src/workspace/launch.rs` | Shell availability messages for WSL and local shells |
 | `src/workspace/chrome.rs` | Full screen with edge reveal on Windows and Linux |
-| `src/workspace/sync.rs` | Shared settings between windows, compiled only on Windows and Linux, which have a file watcher (`engine/src/platform/*/watch.rs`) |
+| `src/workspace/sync.rs` | Shared settings between windows, which each system watches in its own way (`engine/src/platform/*/watch.rs`), and the macOS menu bar that shows them |
 | `src/workspace/hibernate.rs` | `HeapOptimizeResources` on Windows |
 | `engine/src/foreground.sh`, `engine/src/ai/foreground.ts` | Bash and zsh setup, `/proc` reads for Pi and OpenCode |
 | `engine/src/ai/adapters/opencode/install.sh` | AVX2 check through `/proc/cpuinfo` on Linux and `sysctl` on macOS |

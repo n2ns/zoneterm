@@ -34,7 +34,6 @@ mod selection;
 pub(crate) mod sidebar;
 pub(crate) mod ssh;
 mod startup;
-#[cfg(not(target_os = "macos"))]
 mod sync;
 mod themes;
 pub(crate) mod tree;

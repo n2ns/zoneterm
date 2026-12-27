@@ -30,7 +30,7 @@ Previews are read-only (`src/ui/preview.rs`), and n2n-server has no operation th
 ## macOS
 
 - [ ] Sign the bundle with a Developer ID and notarize it. `macos/bundle.sh` signs it ad hoc, so it runs only on the Mac that built it.
-- [ ] Sync settings, recent directories, pins and AI history between open windows. `src/workspace/sync.rs` is compiled only on Windows and Linux, and macOS has no file watcher.
+- [ ] Check in the running app that open windows take over changed settings, recent directories, pins and AI history, also the shortcuts in the menu bar (`src/workspace/sync.rs`).
 - [ ] Support hibernation on Macs, local and over SSH. The check needs `/proc` (`server/src/process.rs`), and `check_session` in `engine/src/host/server.rs` refuses it for Mac hosts.
 - [ ] Sign Pi reports and send OpenCode reports without `/proc` (`engine/src/ai/foreground.ts`), so that both get session IDs and restore in Bash. Then make the live modes `1`, `resume-tab` and `file-draft` in `src/workspace/window_test/live.rs` work on a Mac. They wait for a Pi session ID, and `1` also names `Ubuntu_26` directly.
 - [ ] Reap processes started with `nohup` or `setsid` when a terminal closes. Windows does this with a job object.

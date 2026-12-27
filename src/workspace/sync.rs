@@ -94,6 +94,9 @@ struct Updates {
 
 struct PreferenceChanges {
     language: bool,
+    /// The macOS menu bar shows them. Everything else reads them from the settings.
+    #[cfg(target_os = "macos")]
+    shortcuts: bool,
     filter: bool,
     awake: bool,
     theme: bool,
@@ -104,6 +107,8 @@ impl PreferenceChanges {
     fn between(old: &Settings, new: &Settings) -> Self {
         Self {
             language: old.language != new.language,
+            #[cfg(target_os = "macos")]
+            shortcuts: old.shortcuts != new.shortcuts,
             filter: old.show_hidden_directories != new.show_hidden_directories
                 || old.show_ignored_files != new.show_ignored_files,
             awake: old.keep_awake != new.keep_awake,
@@ -263,6 +268,10 @@ impl Workspace {
     ) {
         if changed.language {
             crate::i18n::set_language(self.settings.language);
+        }
+        #[cfg(target_os = "macos")]
+        if changed.language || changed.shortcuts {
+            crate::desktop::menu::install(&self.settings.shortcuts, cx);
         }
         if changed.filter {
             self.apply_entry_filter(cx);
