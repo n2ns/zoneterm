@@ -87,9 +87,9 @@ objdump -T target/release/zoneterm | grep -v '  w  ' | grep -o 'GLIBC_[0-9.]*' |
 
 Weak symbols do not count, because the program runs without them.
 
-## Continuous checks
+## Checks on GitHub
 
-On each push to `main` that changes more than Markdown, `.github/workflows/check.yml` runs Clippy and the tests below that need no WSL, window or AI client on Linux, Windows and macOS.
+`.github/workflows/check.yml` runs Clippy and the tests below that need no WSL, window or AI client on Linux, Windows and macOS. It runs only when started by hand: on GitHub, open **Actions > Check > Run workflow** and choose the branch, or run `gh workflow run check.yml --ref main`.
 
 ## Tests
 
