@@ -13,8 +13,8 @@ Packaging ends with a verified artifact. Install, launch, uninstall, publish, or
 
 - Follow the [build prerequisites](../../../docs/development.md#build-on-windows). Run `& .\windows\build-installer.ps1` in PowerShell. The [script](../../../windows/build-installer.ps1) locates Inno Setup, builds the Release executable and prints the installer path. Keep file selection and per-user setup policy in [setup.iss](../../../windows/setup.iss).
 - Verify a successful compiler exit and a nonempty versioned setup executable in Cargo's `installer` output directory. Report the full path and signing status.
-- When local installation is requested, use that exact setup executable under the intended user. For unattended setup use `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS` and wait for exit code zero. Respect running sessions and close prompts.
-- Verify the current user's uninstall registration and Start menu shortcut. Compare installed `zoneterm.exe`, `conpty.dll` and `OpenConsole.exe` hashes to the build. For a requested launch, start the shortcut and verify the process path matches its target.
+- When local installation is requested, use that exact setup executable under the intended user. For unattended setup use `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS` and wait for exit code zero. It also creates a desktop shortcut, unless `/MERGETASKS=!desktopicon` is added. Upgrades keep the earlier choice. Respect running sessions and close prompts.
+- Verify the current user's uninstall registration and the Start menu and desktop shortcuts. Compare installed `zoneterm.exe`, `conpty.dll` and `OpenConsole.exe` hashes to the build. For a requested launch, start the shortcut and verify the process path matches its target.
 
 ## macOS
 

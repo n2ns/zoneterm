@@ -66,8 +66,8 @@ With the build prerequisites above and Inno Setup 6 installed, run
 `& .\windows\build-installer.ps1` in PowerShell. The script prints the path to
 `target\installer\ZoneTerm-<version>-x64-Setup.exe` under the default Cargo target directory.
 Run the installer as the intended user. It installs the app and ConPTY helpers in
-`%LOCALAPPDATA%\Programs\ZoneTerm` by default, creates a Start menu shortcut,
-and registers an uninstaller in Windows Settings. WSL and AI clients are installed separately.
+`%LOCALAPPDATA%\Programs\ZoneTerm` by default, creates a Start menu shortcut
+and, unless deselected, a desktop shortcut, and registers an uninstaller in Windows Settings. WSL and AI clients are installed separately.
 
 ### macOS bundle
 
