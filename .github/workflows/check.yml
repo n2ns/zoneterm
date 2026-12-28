@@ -30,11 +30,11 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-      - name: Install libraries and fonts
+      - name: Install libraries, fonts and zsh
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev fonts-dejavu-core fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev fonts-dejavu-core fonts-noto-cjk zsh
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
         if: matrix.os == 'ubuntu-24.04'

@@ -1,7 +1,12 @@
 //! What a client gets when it starts in a Windows terminal. These are the rules of the shell
 //! wrappers in `engine/src/ai/adapters/*/wrapper.sh`, which must change together with them.
+//! `shell_test.rs` compares the two.
 use crate::{agy, opencode};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+#[cfg(all(test, unix))]
+mod shell_test;
 
 /// The launch of a client, from the user's arguments.
 #[derive(Debug, Default, PartialEq)]
@@ -188,6 +193,18 @@ impl Plan {
         }
         self.prepend(&["--standalone"]);
     }
+}
+
+/// What the client that `command` starts prints for `args`. agy writes its help to standard error.
+pub fn ask(mut command: Command, args: &[&str]) -> String {
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map(|output| {
+            String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned()
+        })
+        .unwrap_or_default()
 }
 
 /// Folders besides PATH where the installers put the clients.

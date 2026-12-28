@@ -141,6 +141,8 @@ For the `ime` modes, use a dedicated, unlocked desktop with Simplified Chinese M
 
 ### Wrapper tests
 
+On Linux and macOS, `cargo test --locked -p n2n-server` also compares the launch rules for Windows terminals (`server/src/client.rs`) with the client wrappers for Bash and zsh, which must both be installed. If only one side changes, it fails and names the client and the arguments. Neither side runs in a Windows terminal there.
+
 Run `python3 tests/foreground.py` in WSL to check the working directory and argument handling of the launch script with an isolated shell.
 
 After changing a client wrapper, run `python3 tests/agy.py` and `python3 tests/claude.py` in WSL. They run the wrappers in Bash and zsh, which must both be installed, and use the n2n-server that ZoneTerm installed in the distribution, or the one named in `N2N_TEST_HELPER`.

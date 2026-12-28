@@ -4,12 +4,12 @@
 mod console;
 mod process;
 
-use crate::client::{Context, Plan, Shim, find, shim};
+use crate::client::{Context, Plan, Shim, ask, find, shim};
 use crate::{event, session};
 use n2n_protocol::reports::{CLIENTS, osc, sign};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -208,7 +208,7 @@ fn run(terminal: &Terminal, client: &str, program: &Path, args: &[String]) -> i3
             key: &terminal.key,
             auto,
             env: &env,
-            ask: &|args| ask(program, args),
+            ask: &|args| ask(command(program), args),
         },
     );
     plan.env.push((GROUP, terminal.group.to_string()));
@@ -243,17 +243,6 @@ fn command(program: &Path) -> Command {
         }
         _ => Command::new(program),
     }
-}
-
-/// What the client prints for `args`.
-fn ask(program: &Path, args: &[&str]) -> String {
-    command(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-        .unwrap_or_default()
 }
 
 /// Start the client and wait for it. With `codex`, report the thread that it writes.
