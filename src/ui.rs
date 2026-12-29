@@ -89,10 +89,16 @@ fn svg_image(bytes: &[u8]) -> Arc<gpui::Image> {
     ))
 }
 
+/// GPUI draws an SVG image at twice the size in the file and scales the result without smoothing,
+/// so the files name a size near the one shown.
 fn app_icon(size: f32) -> impl IntoElement {
     static ICON: LazyLock<Arc<gpui::Image>> =
         LazyLock::new(|| svg_image(include_bytes!("../assets/zoneterm.svg")));
-    gpui::img(Arc::clone(&ICON)).size(px(size)).flex_none()
+    // The thin edge of the full icon is lost at this size.
+    static SMALL: LazyLock<Arc<gpui::Image>> =
+        LazyLock::new(|| svg_image(include_bytes!("../assets/zoneterm-small.svg")));
+    let icon = if size <= 32. { &SMALL } else { &ICON };
+    gpui::img(Arc::clone(icon)).size(px(size)).flex_none()
 }
 
 pub(crate) fn gradient(angle: f32, from: u32, to: u32) -> Background {

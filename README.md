@@ -1,3 +1,5 @@
+![ZoneTerm: local shells, WSL and SSH hosts in one native window](assets/banner.png)
+
 # ZoneTerm
 
 Open local shells, WSL distributions and SSH hosts in one window. ZoneTerm groups tabs by host and working directory and tracks AI clients where the shell supports it. The desktop app uses Rust, GPUI and `alacritty_terminal`.
