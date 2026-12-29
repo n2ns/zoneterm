@@ -169,7 +169,7 @@ impl Workspace {
         let tabs = ordered(self.tabs(), status);
         let count = tabs.len();
         let header = row()
-            .h(px(36.))
+            .h(self.density().popup_header(self.settings()))
             .px(px(10.))
             .gap(px(8.))
             .text_color(rgb(ink.status_color(status)))
@@ -245,13 +245,17 @@ impl Workspace {
         directory: String,
     ) -> Div {
         let ink = self.ink();
-        row()
-            .h(self.settings().ui_extent(50.))
+        let density = self.density();
+        let (title, title_line) = density.notice_title;
+        let (detail, detail_line) = density.notice_detail;
+        density
+            .line_above(row(), ink)
+            .h(self.settings().ui_extent(density.notice))
             .flex_none()
             .w_full()
             .px(px(10.))
             .gap(px(10.))
-            .rounded(px(6.))
+            .rounded(density.notice_corner())
             .child(ink.dot(status))
             .child(ink.session_icon(agent))
             .child(
@@ -263,8 +267,8 @@ impl Workspace {
                     .child(
                         div()
                             .truncate()
-                            .text_size(self.settings().ui_px(14.))
-                            .line_height(self.settings().ui_px(20.))
+                            .text_size(self.settings().ui_px(title))
+                            .line_height(self.settings().ui_px(title_line))
                             .text_color(ink.rgb(TEXT))
                             .child(name),
                     )
@@ -274,8 +278,8 @@ impl Workspace {
                             .whitespace_nowrap()
                             .when(status == Status::Waiting, |s| s.text_ellipsis())
                             .when(status != Status::Waiting, |s| s.text_ellipsis_start())
-                            .text_size(self.settings().ui_px(12.))
-                            .line_height(self.settings().ui_px(17.))
+                            .text_size(self.settings().ui_px(detail))
+                            .line_height(self.settings().ui_px(detail_line))
                             .text_color(ink.rgb(MUTED))
                             .child(directory),
                     ),
@@ -300,7 +304,7 @@ impl Workspace {
                 .settings()
                 .ui_extent(354.)
                 .min(window.viewport_size().width - px(right + 6.)))
-            .p(px(5.))
+            .p(px(self.density().popup_padding))
             .child(header)
             .child(
                 div()

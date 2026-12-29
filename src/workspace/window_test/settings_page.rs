@@ -385,11 +385,17 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     appearance(cx);
     // Allow room for the third row of presets at the default font size.
     fit_viewport(window, settings_width, 938., cx).await;
+    for enabled in [true, false] {
+        click(1110., 246., cx);
+        handle
+            .update(cx, |app, _, _| assert_eq!(app.settings.compact_ui, enabled))
+            .unwrap();
+    }
     for (x, theme) in [
         (350., crate::theme::Theme::ZedOneDark),
         (575., crate::theme::Theme::ZedOneLight),
     ] {
-        click(x, 457., cx);
+        click(x, 545., cx);
         handle
             .update(cx, |app, win, _| {
                 assert_eq!(app.settings.theme, theme);
@@ -400,10 +406,10 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    click(927., 334., cx);
+    click(927., 422., cx);
     // A folder override changes terminal colors without recoloring the application.
-    click(976., 246., cx);
-    click(793., 334., cx);
+    click(976., 334., cx);
+    click(793., 422., cx);
     assert_settings_page(false, cx);
     handle
         .update(cx, |app, _, _| {
@@ -415,7 +421,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert!(app.terminal_palette(2).light);
         })
         .unwrap();
-    click(973., 408., cx);
+    click(973., 496., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(
@@ -424,16 +430,16 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             );
         })
         .unwrap();
-    click(802., 246., cx);
-    click(793., 334., cx);
+    click(802., 334., cx);
+    click(793., 422., cx);
     assert_settings_page(true, cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.light && app.metrics.palette.light)
         })
         .unwrap();
-    click(875., 246., cx);
-    click(575., 589., cx);
+    click(875., 334., cx);
+    click(575., 677., cx);
     handle
         .update(cx, |app, _, _| {
             assert!(app.light && !app.metrics.palette.light);
@@ -441,8 +447,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     // A tab override stays local even when two terminals share a directory.
-    click(1076., 246., cx);
-    click(350., 589., cx);
+    click(1076., 334., cx);
+    click(350., 677., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.terminal_palette(2).background, 0xfdf6e3);
@@ -450,14 +456,14 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             assert_eq!(app.ink().color(crate::theme::PANEL), 0xf6f7fa);
         })
         .unwrap();
-    click(1080., 409., cx);
+    click(1080., 497., cx);
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.terminal_palette(2).background, 0x282a36);
         })
         .unwrap();
-    click(775., 246., cx);
-    click(1060., 334., cx);
+    click(775., 334., cx);
+    click(1060., 422., cx);
     handle
         .update(cx, |app, win, _| {
             assert_eq!(app.settings.theme, crate::theme::Theme::System);
@@ -467,7 +473,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             );
         })
         .unwrap();
-    click(927., 334., cx);
+    click(927., 422., cx);
     general(cx);
     click(1110., 246., cx);
     for expected in [true, false] {
@@ -485,8 +491,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             .unwrap();
     }
     appearance(cx);
-    click(875., 246., cx);
-    click(350., 589., cx);
+    click(875., 334., cx);
+    click(350., 677., cx);
     fonts(cx);
     use settings::FontTarget;
     let original_height = handle.update(cx, |app, _, _| app.metrics.cell_h).unwrap();
@@ -639,8 +645,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             })
             .unwrap();
     }
-    click(875., 246., cx);
-    click(1080., 409., cx);
+    click(875., 334., cx);
+    click(1080., 497., cx);
     fonts(cx);
     for y in font_rows {
         click(1000., y, cx);

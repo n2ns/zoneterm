@@ -165,6 +165,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     t.open_activity(cx);
+    compact_interface(t, original, second, cx);
     // A failed turn must not be selected even after visiting the only decision.
     for _ in 0..2 {
         t.press("f9", cx);
@@ -294,6 +295,33 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         .update(cx, |app, _, _| assert!(app.next_pending().is_none()))
         .unwrap();
     refused_restart(t, original, cx).await;
+}
+
+// The switch moves the rows at once, and the terminals keep their place and size.
+fn compact_interface(t: Desktop, original: usize, second: usize, cx: &mut gpui::AsyncApp) {
+    let toggle = |cx: &mut gpui::AsyncApp| {
+        t.handle
+            .update(cx, |app, _, cx| app.toggle_compact_ui(cx))
+            .unwrap();
+        t.window
+            .update(cx, |_, win, cx| win.draw(cx).clear(cx))
+            .unwrap();
+        t.handle
+            .update(cx, |app, _, _| {
+                assert_eq!(app.active(), Some(second));
+                app.current().unwrap().view.bounds
+            })
+            .unwrap()
+    };
+    let compact = toggle(cx);
+    // In the standard interface the lower position is on the heading of the second group.
+    for (y, id) in [(118., original), (172., second)] {
+        t.click(120., y, cx);
+        t.handle
+            .update(cx, |app, _, _| assert_eq!(app.active(), Some(id), "{y}"))
+            .unwrap();
+    }
+    assert_eq!(toggle(cx), compact);
 }
 
 // A new client can start before its update reaches the window. A click on the old offer must then

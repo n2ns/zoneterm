@@ -44,7 +44,7 @@ impl Workspace {
     }
 
     fn session_height(&self) -> gpui::Pixels {
-        px(self.settings().sidebar_size as f32 + 18.)
+        px(self.density().session(self.settings().sidebar_size as f32))
     }
 
     pub(super) fn tab_row(
@@ -67,7 +67,7 @@ impl Workspace {
             .flex_none()
             .h(self.session_height())
             .w_full()
-            .rounded(px(4.))
+            .rounded(self.density().corner(4.))
             .cursor_pointer()
             .text_color(ink.rgb(if tab.exited {
                 QUIET
@@ -244,7 +244,7 @@ impl Workspace {
         let font_size = self.settings().sidebar_size as f32 - 1.;
         row()
             .flex_none()
-            .h(px((font_size + 12.).max(28.)))
+            .h(px(self.density().location(font_size)))
             .px(px(if compact { 3. } else { 6. }))
             .gap(px(6.))
             .text_size(px(font_size))
@@ -281,7 +281,8 @@ impl Workspace {
         let ink = self.ink();
         let active = self.project_root() == Some(root);
         let font_size = self.settings().sidebar_size as f32;
-        let height = (font_size + 10.).max(32.);
+        let density = self.density();
+        let height = density.folder(font_size);
         let path: gpui::SharedString = root.to_owned().into();
         let mut line = row()
             .id(("project", index))
@@ -322,7 +323,7 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .h(px(height - 4.))
-            .rounded(px(5.))
+            .rounded(density.corner(5.))
             .cursor_pointer()
             .text_color(ink.rgb(if active { TEXT } else { MUTED }))
             .hover(move |s| s.bg(ink.rgb(HOVER)).text_color(ink.rgb(TEXT)))
@@ -465,7 +466,9 @@ impl Workspace {
         let ink = self.ink();
         let compact = width < 176.;
         let inset = if compact { 3. } else { 8. };
-        let header = row()
+        let density = self.density();
+        let header = density
+            .line_below(row(), ink)
             .flex_none()
             .h(px(HEAD))
             .pl(px(12.))
@@ -491,11 +494,18 @@ impl Workspace {
             .min_h_0()
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .gap(px(density.gap))
             .px(px(inset));
-        for item in self.sidebar_rows(false) {
+        for (index, item) in self.sidebar_rows(false).enumerate() {
             list = match item {
-                SidebarRow::Location(host) => list.child(self.location_heading(host, compact)),
+                SidebarRow::Location(host) => {
+                    let heading = self.location_heading(host, compact);
+                    list.child(if index > 0 {
+                        density.line_above(heading, ink)
+                    } else {
+                        heading
+                    })
+                }
                 SidebarRow::Folder(folder) => list.child(self.directory_row(folder, compact, cx)),
                 // The insertion line depends on the current row order,
                 // so let GPUI hit-test each frame during a drag.
@@ -506,6 +516,7 @@ impl Workspace {
                     Strip::Session {
                         id: tab.id,
                         compact,
+                        dense: density.compact,
                         title: tab.display_name(),
                         agent: tab.agent,
                         status: tab.status,

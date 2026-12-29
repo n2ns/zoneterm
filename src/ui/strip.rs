@@ -7,6 +7,7 @@ pub(super) enum Strip {
     Session {
         id: usize,
         compact: bool,
+        dense: bool,
         title: String,
         agent: Option<Agent>,
         status: crate::Status,

@@ -58,9 +58,10 @@ impl Workspace {
 
     pub(super) fn inbox_popup(&self, window: &Window, cx: &Context<Self>) -> Div {
         let ink = self.ink();
+        let density = self.density();
         let unread = self.alerts().inbox.unread();
         let header = row()
-            .h(px(36.))
+            .h(density.popup_header(self.settings()))
             .px(px(10.))
             .gap(px(8.))
             .flex_none()
@@ -91,10 +92,11 @@ impl Workspace {
         let mut list = div().flex().flex_col();
         if let Some(tab) = self.current() {
             list = list.child(
-                row()
+                density
+                    .line_above(row(), ink)
                     .id("inbox-current")
                     .flex_none()
-                    .h(px(34.))
+                    .h(px(density.popup_folder))
                     .px(px(10.))
                     .gap(px(8.))
                     .text_color(ink.rgb(QUIET))
@@ -114,8 +116,9 @@ impl Workspace {
         }
         if self.alerts().inbox.entries().next().is_none() {
             list = list.child(
-                row()
-                    .h(px(72.))
+                density
+                    .line_above(row(), ink)
+                    .h(px(density.popup_empty))
                     .justify_center()
                     .text_size(self.settings().ui_px(13.))
                     .text_color(ink.rgb(QUIET))

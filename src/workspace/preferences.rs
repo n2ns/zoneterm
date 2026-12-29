@@ -389,6 +389,11 @@ impl Workspace {
         self.save_settings(cx);
     }
 
+    pub(crate) fn toggle_compact_ui(&mut self, cx: &mut Context<Self>) {
+        self.settings.compact_ui = !self.settings.compact_ui;
+        self.save_settings(cx);
+    }
+
     pub(crate) fn toggle_hidden_directories(&mut self, cx: &mut Context<Self>) {
         self.settings.show_hidden_directories = !self.settings.show_hidden_directories;
         self.apply_entry_filter(cx);

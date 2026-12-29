@@ -1,6 +1,7 @@
 mod activity;
 #[cfg(target_os = "macos")]
 pub(crate) mod app_menu;
+mod density;
 mod dialogs;
 pub(crate) mod drop_files;
 mod file_icon;

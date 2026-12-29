@@ -43,6 +43,9 @@ pub(crate) struct Settings {
     pub sidebar_font: gpui::SharedString,
     pub sidebar_size: u32,
     pub sidebar_hidden: bool,
+    /// Whether ZoneTerm's own lists use less space. Terminals have their own density.
+    #[serde(default)]
+    pub compact_ui: bool,
     #[serde(default)]
     pub show_hidden_directories: bool,
     #[serde(default)]
@@ -135,6 +138,7 @@ impl Default for Settings {
             sidebar_font: FontTarget::Sidebar.defaults().0.into(),
             sidebar_size: FontTarget::Sidebar.defaults().1,
             sidebar_hidden: true,
+            compact_ui: false,
             show_hidden_directories: false,
             show_ignored_files: false,
             picker_size: None,
@@ -697,6 +701,7 @@ fn settings_round_trip_and_follow_appearance() {
         terminal_theme: TerminalDefault::Custom(Theme::Dracula),
         sidebar_font: "微软雅黑".into(),
         sidebar_hidden: false,
+        compact_ui: true,
         show_hidden_directories: true,
         restore_ai: false,
         clipboard_read: true,
@@ -732,6 +737,10 @@ fn settings_round_trip_and_follow_appearance() {
     assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());
     legacy.as_object_mut().unwrap().remove("keep_awake");
     prefs.keep_awake = false;
+    assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());
+    legacy.as_object_mut().unwrap().remove("compact_ui");
+    prefs.compact_ui = false;
+    assert!(!Settings::default().compact_ui);
     assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());
     legacy.as_object_mut().unwrap().remove("directory_themes");
     assert_eq!(prefs, serde_json::from_value(legacy.clone()).unwrap());

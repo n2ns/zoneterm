@@ -16,12 +16,14 @@ impl Workspace {
         let ink = self.ink();
         let size = self.settings().sidebar_size as f32;
         let compact = width < 176.;
+        let density = self.density();
         let rows = self
             .tabs()
             .iter()
             .filter(|tab| tab.activity_agent().is_some());
         let count = rows.clone().count();
-        let header = row()
+        let header = density
+            .line_below(row(), ink)
             .id("activity-header")
             .flex_none()
             .h(px(HEAD))
@@ -70,6 +72,7 @@ impl Workspace {
                     .child(tr!("暂无 AI 会话", "No AI sessions")),
             );
         }
+        let mut first = true;
         // Sleeping tabs have no live status and can include deferred restores.
         for status in PRIORITY.map(Some).into_iter().chain([None]) {
             let mut group = rows
@@ -83,15 +86,24 @@ impl Workspace {
                 Some(status) => (tasks::status_label(status), rgb(ink.status_color(status))),
                 None => (tr!("休眠", "Sleeping"), ink.rgb(MUTED)),
             };
+            let heading = if std::mem::take(&mut first) {
+                row()
+            } else {
+                density.line_above(row(), ink)
+            };
             list = list.child(
-                row().flex_none().h(px(size + 14.)).px(px(6.)).child(
-                    div()
-                        .truncate()
-                        .text_size(px(size - 1.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(color)
-                        .child(label),
-                ),
+                heading
+                    .flex_none()
+                    .h(px(density.status_group(size)))
+                    .px(px(6.))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(size - 1.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(color)
+                            .child(label),
+                    ),
             );
             list =
                 list.children(group.map(|tab| self.activity_item(tab, label, size, compact, cx)));
@@ -115,13 +127,38 @@ impl Workspace {
         let ink = self.ink();
         let id = tab.id;
         let name = tasks::task_name(tab);
-        let hint = format!("{status} · {name}");
+        let density = self.density();
+        let (name_leading, detail_leading) = density.item_leading;
+        let folder = root::label(&tab.directory);
+        let reply = tab
+            .reply_preview
+            .as_ref()
+            .filter(|_| matches!(tab.status, Status::Done | Status::Waiting));
+        // A wide compact item has two lines, which can leave no room for the whole name or path.
+        // The tooltip has both.
+        let two_lines = density.compact && !compact;
+        let hint = if two_lines {
+            format!("{status} · {name} · {folder}")
+        } else {
+            format!("{status} · {name}")
+        };
+        let hint = gpui::SharedString::from(hint);
         let details = || {
             div()
                 .min_w_0()
                 .text_size(px((size - 2.).max(10.)))
-                .line_height(px(size + 5.))
+                .line_height(px(size + detail_leading))
                 .text_color(ink.rgb(MUTED))
+        };
+        let time = tab.activity_timed().then(|| {
+            details()
+                .flex_none()
+                .child(elapsed(tab.status_since.elapsed().as_secs()))
+        });
+        let (label_time, path_time) = if two_lines {
+            (time, None)
+        } else {
+            (None, time)
         };
         let label = row()
             .gap(px(6.))
@@ -133,48 +170,53 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_size(px(size))
-                    .line_height(px(size + 7.))
+                    .line_height(px(size + name_leading))
                     .text_color(ink.rgb(TEXT))
                     .child(name),
-            );
-        let path = row()
-            .gap(px(6.))
-            .child(
-                details()
-                    .flex_1()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis_start()
-                    .child(root::label(&tab.directory)),
             )
-            .when(tab.activity_timed(), |s| {
-                s.child(
+            .children(label_time);
+        let path = row().gap(px(6.)).map(|s| match reply {
+            Some(text) if two_lines => s
+                .child(details().flex_1().truncate().child(text.to_string()))
+                .child(
                     details()
                         .flex_none()
-                        .child(elapsed(tab.status_since.elapsed().as_secs())),
+                        .max_w(gpui::relative(0.4))
+                        .truncate()
+                        .child(sidebar::folder_name(root::path(&tab.directory)).to_owned()),
+                ),
+            _ => s
+                .child(
+                    details()
+                        .flex_1()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis_start()
+                        .child(folder.clone()),
                 )
-            });
+                .children(path_time),
+        });
         div()
             .id(("ai-task", id))
             .role(gpui::Role::Button)
-            .aria_label(hint)
+            .aria_label(hint.clone())
             .flex_none()
             .flex()
             .flex_col()
-            .rounded(px(6.))
+            .rounded(density.corner(6.))
             .px(px(if compact { 5. } else { 8. }))
-            .py(px(6.))
+            .py(px(density.item_padding))
             .cursor_pointer()
             .hover(move |s| s.bg(ink.rgb(HOVER)))
             .when(self.active() == Some(id), |s| s.bg(ink.rgb(0x262b2e)))
             .child(label)
-            .when_some(
-                tab.reply_preview
-                    .as_ref()
-                    .filter(|_| matches!(tab.status, Status::Done | Status::Waiting)),
-                |s, text| s.child(details().truncate().child(text.to_string())),
-            )
+            .when_some(reply.filter(|_| !two_lines), |s, text| {
+                s.child(details().truncate().child(text.to_string()))
+            })
             .child(path)
+            .when(two_lines, |s| {
+                s.tooltip(move |_, cx| cx.new(|_| Tip(hint.clone())).into())
+            })
             .on_click(cx.listener(move |this, _, win, cx| this.switch_from_menu(id, win, cx)))
     }
 }

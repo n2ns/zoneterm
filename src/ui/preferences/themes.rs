@@ -41,6 +41,20 @@ impl Workspace {
                     }),
                 ),
             )
+            .child(
+                self.option(
+                    tr!("紧凑界面", "Compact interface"),
+                    tr!(
+                        "缩小侧边栏、AI 活动、通知和任务列表的行距。不影响终端内容。",
+                        "Use less space in the sidebar, AI Activity, notifications and task lists. Terminals stay the same."
+                    ),
+                    compact,
+                )
+                .child(
+                    self.toggle("settings-compact-ui", self.settings().compact_ui)
+                        .on_click(cx.listener(|app, _, _, cx| app.toggle_compact_ui(cx))),
+                ),
+            )
             .child(self.theme_options(width, compact, scope, cx))
     }
 

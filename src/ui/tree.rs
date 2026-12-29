@@ -45,12 +45,12 @@ impl Workspace {
         row()
             .id(("branch", index))
             .group("branch-row")
-            .h(px((font_size + 11.).max(26.)))
+            .h(px(self.density().file(font_size)))
             .w_full()
             .pl(px(8. + indent))
             // The scrollbar must not cover the button.
             .pr(px(scrollbar::WIDTH))
-            .rounded(px(4.))
+            .rounded(self.density().corner(4.))
             .when(!node.is_dir, |s| {
                 let path = gpui::SharedString::from(node.path.clone());
                 let file = path.clone();
@@ -112,7 +112,9 @@ impl Workspace {
         let ink = self.ink();
         let root = &tree.model.rows[0];
         let tool = |icon, hint| ink.tool(0, icon, hint).size(px(TOOL_SIZE));
-        let header = row()
+        let header = self
+            .density()
+            .line_below(row(), ink)
             .h(px(HEAD))
             .flex_none()
             .pl(px(10.))
