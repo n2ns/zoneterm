@@ -16,6 +16,7 @@ pub(super) fn glyph(name: &'static str, side: f32, color: u32) -> gpui::Svg {
         "eye" => path!("M2 12Q6 5 12 5T22 12Q18 19 12 19T2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"),
         "eye-off" => path!("M3 3l18 18M6 7Q4 8 2 12Q6 19 12 19q3 0 5-1M10 5q7-1 12 7l-2 3M9 9a4 4 0 0 0 6 6"),
         "resize-grip" => path!("M5 19L19 5M12 19l7-7M18 19l1-1"),
+        "star" => path!("M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z"),
         "sparkles" => path!("M10 3l2.4 7.6L20 13l-7.6 2.4L10 23l-2.4-7.6L0 13l7.6-2.4L10 3ZM19 1v6m-3-3h6"),
         "keyboard" => path!("M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M8 15h8"),
         "bell" => path!("M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"),

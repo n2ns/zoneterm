@@ -31,13 +31,15 @@ impl Workspace {
                             env!("CARGO_PKG_VERSION")
                         )))
                         .child(
-                            div()
+                            row()
                                 .id("about-repository")
+                                .gap(px(6.))
                                 .cursor_pointer()
                                 .text_color(ink.rgb(MINT))
                                 .hover(|s| s.underline())
                                 .on_click(|_, _, cx| cx.open_url(REPOSITORY))
-                                .child("GitHub"),
+                                .child(ink.glyph("star", 15., MINT))
+                                .child(tr!("在 GitHub 上点 Star", "Star on GitHub")),
                         )
                         .map(|area| scrollbar::scrolled(ink, area)),
                 )
