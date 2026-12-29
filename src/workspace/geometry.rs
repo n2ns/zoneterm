@@ -12,6 +12,13 @@ pub(crate) const HEAD: f32 = 32.;
 /// The width of the buttons beside the sidebar, which stay when it is hidden.
 pub(crate) const RAIL_WIDTH: f32 = 48.;
 
+/// The least space beside the message over the panes.
+const ERROR_MARGIN: f32 = 16.;
+/// The room for the button that closes the message.
+pub(crate) const ERROR_CLOSE: f32 = 38.;
+/// The space beside the text of the message, with the button.
+pub(crate) const ERROR_PADDING: f32 = 12. + ERROR_CLOSE;
+
 impl Workspace {
     pub(crate) fn rail_width(&self, width: f32, count: usize) -> f32 {
         if self.fullscreen() {
@@ -23,15 +30,16 @@ impl Workspace {
         }
     }
 
-    /// The lines of the message above the panes have this height.
+    /// The lines of the message over the panes have this height.
     pub(crate) fn error_line(&self) -> gpui::Pixels {
         self.settings().ui_px(20.)
     }
 
-    /// The height of the message in `width`. One that would cover half of the window scrolls.
-    pub(crate) fn error_height(&self, width: f32, window: &Window) -> f32 {
+    /// The size of the message over panes of `width`. One that would cover half of the window
+    /// scrolls.
+    pub(crate) fn error_size(&self, width: f32, window: &Window) -> gpui::Size<f32> {
         let Some(text) = self.error().clone() else {
-            return 0.;
+            return Default::default();
         };
         let run = gpui::TextRun {
             len: text.len(),
@@ -42,21 +50,34 @@ impl Workspace {
             strikethrough: None,
         };
         let size = px(self.settings().ui_size as f32);
-        let lines = window
+        let limit = (width - 2. * ERROR_MARGIN)
+            .min(self.settings().ui_extent(640.).into())
+            .max(ERROR_PADDING + 1.);
+        let wrap = Some(px(limit - ERROR_PADDING));
+        let (lines, text_width) = window
             .text_system()
-            .shape_text(text.into(), size, &[run], Some(px(width - 32.)), None)
-            .map_or(1, |lines| {
-                lines.iter().map(|l| 1 + l.wrap_boundaries().len()).sum()
+            .shape_text(text.into(), size, &[run], wrap, None)
+            .map_or((1, limit), |lines| {
+                lines.iter().fold((0, 0.), |(count, width), line| {
+                    let line_width = f32::from(line.width());
+                    (
+                        count + 1 + line.wrap_boundaries().len(),
+                        line_width.max(width),
+                    )
+                })
             });
         let height = 16. + lines as f32 * f32::from(self.error_line());
-        height.min(f32::from(window.viewport_size().height) / 2.)
+        gpui::size(
+            // A rounded width must not wrap the last word.
+            (text_width.ceil() + 1. + ERROR_PADDING).min(limit),
+            height.min(f32::from(window.viewport_size().height) / 2.),
+        )
     }
 
     pub(crate) fn pane_area(&self, window: &Window) -> Area {
         let width = f32::from(window.viewport_size().width);
         let sidebar = self.rail_width(width, self.panes().layout().outer_count(self.panes().len()));
-        let top =
-            if self.fullscreen() { 0. } else { TITLE } + self.error_height(width - sidebar, window);
+        let top = if self.fullscreen() { 0. } else { TITLE };
         Area {
             left: sidebar,
             top,

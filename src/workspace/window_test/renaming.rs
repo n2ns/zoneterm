@@ -10,7 +10,7 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let name = |id: usize, cx: &mut gpui::AsyncApp| {
         handle
             .update(cx, |app, _, _| {
-                f32::from(app.tabs.get(id).unwrap().view.bounds.left()) + 26.
+                f32::from(app.tabs.get(id).unwrap().view.bounds.left()) + 46.
             })
             .unwrap()
     };
@@ -121,4 +121,35 @@ pub(super) fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.press("enter", cx);
     assert_eq!((editing(cx), label(1, cx)), (None, None));
     assert_eq!(grids(cx), before);
+
+    // The status of an AI client has a place of its own, so the name does not move.
+    let name = |cx: &mut gpui::AsyncApp| {
+        t.window
+            .update(cx, |_, win, cx| {
+                win.draw(cx).clear(cx);
+                let image = win.render_to_image().unwrap();
+                let scale = image.width() as f32 / f32::from(win.viewport_size().width);
+                let [x, y, w, h] =
+                    [right - 4., TITLE + 4., 60., HEAD - 8.].map(|v| (v * scale) as u32);
+                image::imageops::crop_imm(&image, x, y, w, h)
+                    .to_image()
+                    .into_raw()
+            })
+            .unwrap()
+    };
+    let shell = name(cx);
+    let set = |agent, status, cx: &mut gpui::AsyncApp| {
+        handle
+            .update(cx, |app, _, cx| {
+                let tab = app.tabs.get_mut(2).unwrap();
+                (tab.agent, tab.status) = (agent, status);
+                cx.notify();
+            })
+            .unwrap();
+    };
+    for status in [Status::Idle, Status::Waiting, Status::Done] {
+        set(Some(Agent::Claude), status, cx);
+        assert!(name(cx) == shell, "{status:?}");
+    }
+    set(None, Status::Idle, cx);
 }

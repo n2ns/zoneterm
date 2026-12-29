@@ -209,6 +209,11 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(crate) fn dismiss_error(&mut self, cx: &mut Context<Self>) {
+        self.error = None;
+        cx.notify();
+    }
+
     pub(crate) fn rename_selected(&self) -> bool {
         self.text.edit.as_ref().is_some_and(|edit| edit.selected)
     }

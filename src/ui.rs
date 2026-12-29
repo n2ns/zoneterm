@@ -39,7 +39,7 @@ use gpui::{
 
 use crate::workspace::{
     LaunchTarget, Menu,
-    geometry::{FOOT, HEAD, RAIL_WIDTH, TITLE},
+    geometry::{ERROR_CLOSE, ERROR_PADDING, FOOT, HEAD, RAIL_WIDTH, TITLE},
     pointer::TerminalDrag,
     preferences::page::Preferences,
     sidebar::SidebarView,
@@ -365,6 +365,64 @@ impl Workspace {
 }
 
 impl Workspace {
+    /// The last error floats below the titles of the panes, so it never resizes a terminal.
+    fn error_message(&self, width: f32, window: &Window, cx: &Context<Self>) -> Option<Div> {
+        let text = self.error().clone()?;
+        let ink = self.ink();
+        let size = self.error_size(width, window);
+        // The bars of a client that exited or a lost connection are at the top right of a pane.
+        let bars = self.overlays().preview.is_none()
+            && self.panes().visible().iter().any(|&id| {
+                self.tabs().get(id).is_some_and(|tab| {
+                    tab.disconnected || tab.restart_offer().is_some_and(|offer| offer.visible)
+                })
+            });
+        let message = div()
+            .id("error")
+            .size_full()
+            .py(px(8.))
+            .pl(px(ERROR_PADDING - ERROR_CLOSE))
+            .pr(px(ERROR_CLOSE))
+            .line_height(self.error_line())
+            .text_color(ink.rgb(0xff9d95))
+            .child(text);
+        // Lines are rounded to whole pixels, so a message that fits can seem longer.
+        let fits = size.height < f32::from(window.viewport_size().height) / 2.;
+        Some(
+            div()
+                .absolute()
+                .top(px(HEAD + if bars { 52. } else { 8. }))
+                .left(px(((width - size.width) / 2.).max(0.).round()))
+                .w(px(size.width))
+                .h(px(size.height))
+                .rounded(px(6.))
+                .bg(ink.rgb(POPUP_BG))
+                .shadow_md()
+                .occlude()
+                .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                .child(if fits {
+                    message.into_any_element()
+                } else {
+                    scrollbar::scrolled(ink, message).into_any_element()
+                })
+                // The outline takes no space from the text.
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(ink.rgb(BORDER)),
+                )
+                .child(
+                    div().absolute().top(px(5.)).right(px(10.)).child(
+                        ink.tool(0, "close", tr!("关闭提示", "Dismiss"))
+                            .on_click(cx.listener(|this, _, _, cx| this.dismiss_error(cx))),
+                    ),
+                ),
+        )
+    }
+
     /// The window before its own host is known.
     fn startup_message(&self) -> Div {
         let message = self.error().clone().unwrap_or_else(|| {
@@ -459,24 +517,7 @@ impl Render for Workspace {
             .flex_1()
             .min_w_0()
             .h_full()
-            .when_some(self.error().clone(), |s, e| {
-                let height = self.error_height(area.width, window);
-                let message = div()
-                    .id("error")
-                    .flex_none()
-                    .h(px(height))
-                    .px(px(16.))
-                    .py(px(8.))
-                    .line_height(self.error_line())
-                    .text_color(ink.rgb(0xff9d95))
-                    .child(e);
-                // Lines are rounded to whole pixels, so a message that fits can seem longer.
-                s.child(if height < f32::from(window.viewport_size().height) / 2. {
-                    message.into_any_element()
-                } else {
-                    scrollbar::scrolled(ink, message).into_any_element()
-                })
-            })
+            .relative()
             .when_some(self.overlays().preview.as_ref(), |s, preview| {
                 s.child(self.file_preview(preview, cx))
             })
@@ -536,7 +577,8 @@ impl Render for Workspace {
                             .children(self.drop_preview(window, area)),
                     )
                 },
-            );
+            )
+            .children(self.error_message(area.width, window, cx));
         root.on_modifiers_changed(cx.listener(Self::link_modifiers_changed))
             // If MouseUp was lost, cancel the stale drag on the
             // next move or press before it can affect a new drop.

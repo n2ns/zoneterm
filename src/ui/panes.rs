@@ -183,12 +183,14 @@ impl Workspace {
             }))
             .when(active && !single, |s| s.child(active_edge(ink, 0., 0.)))
             .when(width >= 75., |s| s.child(ink.session_icon(tab.agent)))
-            .when(tab.idle.sleeping, |s| {
-                s.child(ink.glyph("moon", 13., MUTED))
-            })
-            .when(tab.has_activity() && !tab.idle.sleeping, |s| {
-                s.child(ink.dot(tab.status))
-            })
+            // A place for the status, also without an AI client, so the name never moves.
+            .child(
+                row()
+                    .flex_none()
+                    .size(px(14.))
+                    .justify_center()
+                    .children(self.tab_indicator(tab)),
+            )
             .children(renaming.map(|edit| self.rename_field(edit, ink, cx)))
             .when(renaming.is_none(), |s| {
                 s.child(

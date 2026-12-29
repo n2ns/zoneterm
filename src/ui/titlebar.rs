@@ -113,27 +113,34 @@ impl Workspace {
         desired.min(available)
     }
 
+    /// Where the navigation ends and the search box can start.
+    fn search_start(&self, window: &Window) -> f32 {
+        START + self.menu_width(window) * MENUS.len() as f32 + 2. * BUTTON + SEARCH_GAP
+    }
+
+    /// The search box is centered. Its size depends only on the window, not on the AI activity.
+    fn search_width(&self, window: &Window) -> f32 {
+        let side = self.search_start(window).max(tools(window));
+        (f32::from(window.viewport_size().width) - 2. * side - 24.).clamp(104., 396.)
+    }
+
+    /// The room for the AI activity beside the search box.
     pub(super) fn activity_budget(&self, window: &Window) -> f32 {
-        let navigation = START + self.menu_width(window) * MENUS.len() as f32;
-        f32::from(window.viewport_size().width)
-            - navigation
-            - 2. * BUTTON
-            - 2. * SEARCH_GAP
-            - 104.
-            - tools(window)
+        let width = f32::from(window.viewport_size().width);
+        (width - self.search_width(window)) / 2. - SEARCH_GAP - tools(window)
     }
 
     pub(super) fn title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let ink = self.ink();
         let width = f32::from(window.viewport_size().width);
         let navigation_end = START + self.menu_width(window) * MENUS.len() as f32;
-        let left = navigation_end + 2. * BUTTON + SEARCH_GAP;
+        let left = self.search_start(window);
         let project = self
             .project_root()
             .map(|root| sidebar::folder_name(root::path(root)));
         let shortcut = self.settings().shortcuts.key(Action::Search);
         let right = tools(window) + self.activity_width(window);
-        let search_width = (width - 2. * left.max(right) - 24.).clamp(104., 396.);
+        let search_width = self.search_width(window);
         let show_key =
             !shortcut.is_empty() && search_width >= f32::from(self.settings().ui_extent(200.));
         let search =

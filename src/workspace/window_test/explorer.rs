@@ -248,8 +248,8 @@ pub(super) async fn other_scrollbars(t: Desktop, cx: &mut AsyncApp) {
     drag(half, bottom + 40., cx);
     assert_eq!(offset(cx).1, 0);
 
-    // The panes start below the message, whatever its length.
-    let pane = |error: Option<String>, cx: &mut AsyncApp| {
+    // The message floats over the panes and grows with its text.
+    let message = |error: Option<String>, cx: &mut AsyncApp| {
         t.handle
             .update(cx, |app, _, cx| {
                 app.error = error;
@@ -267,7 +267,8 @@ pub(super) async fn other_scrollbars(t: Desktop, cx: &mut AsyncApp) {
                 // Pixels do not match the sizes at every scale.
                 let gap = f32::from(grid.top()) - (area + crate::workspace::geometry::HEAD + 12.);
                 assert!(gap.abs() < 1., "{gap}");
-                area
+                assert_eq!(area, crate::workspace::geometry::TITLE);
+                app.error_size(app.pane_area(win).width, win).height
             })
             .unwrap()
     };
@@ -275,16 +276,33 @@ pub(super) async fn other_scrollbars(t: Desktop, cx: &mut AsyncApp) {
         .handle
         .update(cx, |app, _, _| f32::from(app.settings.ui_px(20.)))
         .unwrap();
-    let none = pane(None, cx);
-    let line = pane(Some("short".into()), cx);
-    assert_eq!(line, none + 16. + height_of_line);
-    let two = pane(Some("one\ntwo".into()), cx);
+    assert_eq!(message(None, cx), 0.);
+    let line = message(Some("short".into()), cx);
+    assert_eq!(line, 16. + height_of_line);
+    let two = message(Some("one\ntwo".into()), cx);
     assert!((two - line - height_of_line).abs() < 0.01, "{two}");
-    let wrapped = pane(Some("long ".repeat(60)), cx);
+    let wrapped = message(Some("long ".repeat(60)), cx);
     assert!(wrapped >= two - 0.01, "{wrapped}");
-    let most = pane(Some("long ".repeat(9000)), cx);
-    assert_eq!(most, none + height / 2.);
-    pane(None, cx);
+    let most = message(Some("long ".repeat(9000)), cx);
+    assert_eq!(most, height / 2.);
+    message(None, cx);
+    // Its button closes it.
+    message(Some("short".into()), cx);
+    let (x, y) = t
+        .handle
+        .update(cx, |app, win, _| {
+            let area = app.pane_area(win);
+            let width = app.error_size(area.width, win).width;
+            // Below the bar of the client that exited.
+            assert!(app.current().unwrap().restart_offer().is_some());
+            let top = area.top + crate::workspace::geometry::HEAD + 52.;
+            (area.left + (area.width + width) / 2. - 23., top + 18.)
+        })
+        .unwrap();
+    t.click(x, y, cx);
+    t.handle
+        .update(cx, |app, _, _| assert_eq!(app.error, None))
+        .unwrap();
 }
 
 /// A file that is longer than the window has a scrollbar that the mouse can use.
