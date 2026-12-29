@@ -519,6 +519,44 @@ pub(super) async fn lost_ssh_host(t: Desktop, cx: &mut gpui::AsyncApp) {
         .unwrap();
 }
 
+/// A session of this computer that could not be checked is kept, and trying again needs no login.
+pub(super) async fn unchecked_session(t: Desktop, cx: &mut gpui::AsyncApp) {
+    let id = t
+        .handle
+        .update(cx, |app, _, cx| {
+            let root = app.project_root().unwrap().to_owned();
+            let id = app
+                .register_session(root.clone(), "/tmp".into(), None, cx)
+                .unwrap();
+            let thread =
+                crate::SessionId::parse(Agent::Claude, "00000000-0000-0000-0000-000000000006");
+            let index = app.tabs.index_of(id).unwrap();
+            app.tabs[index].lose(Agent::Claude, thread.unwrap());
+            app.return_to_shell(index, cx);
+            app.rebuild_projects(&root, cx);
+            let tab = app.tabs.get(id).unwrap();
+            assert!(tab.disconnected && tab.lost_ai().is_some());
+            app.error = None;
+            app.reconnect(id, cx);
+            assert!(!app.reconnecting(id));
+            assert!(!app.tabs.get(id).unwrap().disconnected);
+            id
+        })
+        .unwrap();
+    // The session does not exist, so a shell opens and the window says why.
+    live::until(t.handle, cx, "the shell after the second check", |app| {
+        let tab = app.tabs.get(id).unwrap();
+        !tab.idle.sleeping && !tab.exited && !tab.disconnected && app.error.is_some()
+    })
+    .await;
+    t.handle
+        .update(cx, |app, _, cx| {
+            app.error = None;
+            app.close_now(id, cx);
+        })
+        .unwrap();
+}
+
 /// The menu bar of macOS stays available while the search is open.
 fn menu_commands_close_the_search(t: Desktop, cx: &mut gpui::AsyncApp) {
     t.handle

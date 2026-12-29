@@ -215,6 +215,22 @@ fn a_stuck_server_is_replaced() {
 
 #[test]
 #[ignore = "requires a native host or WSL"]
+fn records_that_cannot_be_read_now_are_an_error() {
+    let fixture = Fixture::new();
+    fixture.peer(
+        r#"dd bs=1 count=9 of=/dev/null 2>/dev/null
+printf '\005\000\000\000\001\000\000\000\003'
+exec cat >/dev/null"#,
+    );
+    let query = Query::default();
+    let id = "00000000-0000-0000-0000-000000000000";
+    let start = Instant::now();
+    check_session(&query, &test_host(), "claude", id, "/tmp", &[], None).unwrap_err();
+    assert!(start.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+#[ignore = "requires a native host or WSL"]
 fn an_install_removes_only_old_copies_that_no_process_runs() {
     let _fixture = Fixture::new();
     // The path in the home directory can lead through a link.

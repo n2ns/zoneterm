@@ -1,16 +1,18 @@
 //! Check a client's resume records in the user's home, without starting the client. Each
 //! check reads only metadata: a bounded prefix of a transcript or one database row.
 use rusqlite::types::Value;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, ToSql};
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, ToSql};
+use serde::Deserialize;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Whether `client` can resume session `id` in `cwd`, the resolved working directory. With
 /// `hibernate`, the session must also be idle. `env` reads the environment that the client
-/// would start with: a store moved by one of `store_env` is not the one checked here.
+/// would start with: a store moved by one of `store_env` is not the one checked here. An error
+/// means that the records could not be read now, for example because a database is locked.
 pub fn saved(
     home: &Path,
     client: &str,
@@ -19,12 +21,12 @@ pub fn saved(
     hibernate: bool,
     store_env: &str,
     env: impl Fn(&str) -> Option<OsString>,
-) -> bool {
+) -> io::Result<bool> {
     if store_env
         .split_whitespace()
         .any(|key| env(key).is_some_and(|value| !value.is_empty()))
     {
-        return false;
+        return Ok(false);
     }
     // ZoneTerm already checked the client's format. Allow only a single safe path component.
     let bytes = id.as_bytes();
@@ -34,9 +36,15 @@ pub fn saved(
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
     {
-        return false;
+        return Ok(false);
     }
-    check(client).is_some_and(|check| check(home, id, cwd, hibernate).unwrap_or(false))
+    let Some(check) = check(client) else {
+        return Ok(false);
+    };
+    match check(home, id, cwd, hibernate) {
+        Err(error) if temporary(&*error) => Err(io::Error::other(error.to_string())),
+        checked => Ok(checked.unwrap_or(false)),
+    }
 }
 
 type Check = fn(&Path, &str, &str, bool) -> Checked;
@@ -53,7 +61,29 @@ fn check(client: &str) -> Option<Check> {
 }
 
 type Checked = Result<bool, Box<dyn std::error::Error>>;
-type Row = serde_json::Map<String, serde_json::Value>;
+
+/// Whether the same check can succeed later. Any other error means that the records cannot be
+/// used.
+fn temporary(error: &(dyn std::error::Error + 'static)) -> bool {
+    use io::ErrorKind::*;
+    if let Some(error) = error.downcast_ref::<rusqlite::Error>() {
+        return matches!(
+            error.sqlite_error_code(),
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+        );
+    }
+    error.downcast_ref::<io::Error>().is_some_and(|error| {
+        !matches!(
+            error.kind(),
+            NotFound
+                | PermissionDenied
+                | NotADirectory
+                | IsADirectory
+                | InvalidFilename
+                | InvalidInput
+        )
+    })
+}
 
 fn claude(home: &Path, id: &str, cwd: &str, _: bool) -> Checked {
     // Claude replaces each UTF-16 unit of the folder that is no ASCII letter or digit.
@@ -84,16 +114,16 @@ fn claude(home: &Path, id: &str, cwd: &str, _: bool) -> Checked {
         path = found;
     }
     saved_jsonl(&path, |row| {
-        if row.get("sessionId").is_some_and(|v| v != id) {
+        if row.session.as_ref().is_some_and(|v| v != id) {
             return Some(false);
         }
         // Claude may write metadata and attachments before the first turn.
-        if !matches!(text(row, "type"), Some("user" | "assistant")) {
+        if !matches!(text(&row.kind), Some("user" | "assistant")) {
             return None;
         }
         Some(
-            text(row, "sessionId") == Some(id)
-                && text(row, "cwd").is_some_and(|folder| same_folder(folder, cwd)),
+            text(&row.session) == Some(id)
+                && text(&row.cwd).is_some_and(|folder| same_folder(folder, cwd)),
         )
     })
 }
@@ -238,9 +268,9 @@ fn pi(home: &Path, id: &str, cwd: &str, hibernate: bool) -> Checked {
     };
     saved_jsonl(&found, |row| {
         Some(
-            text(row, "type") == Some("session")
-                && text(row, "id") == Some(id)
-                && text(row, "cwd").is_some_and(|folder| same_folder(folder, cwd)),
+            text(&row.kind) == Some("session")
+                && text(&row.id) == Some(id)
+                && text(&row.cwd).is_some_and(|folder| same_folder(folder, cwd)),
         )
     })
 }
@@ -324,8 +354,8 @@ fn same_folder(recorded: &str, cwd: &str) -> bool {
     plain(recorded) == plain(cwd)
 }
 
-fn text<'a>(row: &'a Row, key: &str) -> Option<&'a str> {
-    row.get(key).and_then(|v| v.as_str())
+fn text(value: &Option<serde_json::Value>) -> Option<&str> {
+    value.as_ref()?.as_str()
 }
 
 /// A regular, readable, non-empty file that is not a symlink.
@@ -334,69 +364,41 @@ fn file(path: &Path) -> bool {
         && File::open(path).is_ok()
 }
 
+/// The most of a transcript that is read. The first prompt can hold several images.
+const TRANSCRIPT_LIMIT: u64 = 64 << 20;
+
+/// What a check needs from a transcript record. Everything else, such as the images of a prompt,
+/// is skipped without storing it. That also accepts the lone surrogates that Node writes for a
+/// truncated emoji.
+#[derive(Deserialize)]
+struct Record {
+    #[serde(rename = "type")]
+    kind: Option<serde_json::Value>,
+    #[serde(rename = "sessionId")]
+    session: Option<serde_json::Value>,
+    id: Option<serde_json::Value>,
+    cwd: Option<serde_json::Value>,
+}
+
 /// Check a transcript's first records. Directory encodings are lossy, so the original
 /// identity is checked in a bounded prefix, without full transcript validation. `verify`
 /// decides on a record, or returns `None` to read the next one.
-fn saved_jsonl(path: &Path, verify: impl Fn(&Row) -> Option<bool>) -> Checked {
+fn saved_jsonl(path: &Path, verify: impl Fn(&Record) -> Option<bool>) -> Checked {
     if !file(path) {
         return Ok(false);
     }
-    let mut remaining = 256 * 1024;
-    let mut stream = BufReader::new(File::open(path)?);
-    for _ in 0..64 {
-        let mut line = Vec::new();
-        (&mut stream)
-            .take(remaining + 1)
-            .read_until(b'\n', &mut line)?;
-        let length = line.len() as u64;
-        if line.is_empty() || length > remaining {
-            return Ok(false);
-        }
-        remaining -= length;
-        let serde_json::Value::Object(row) =
-            serde_json::from_slice(&replace_lone_surrogates(&line))?
-        else {
-            return Ok(false);
+    let input = BufReader::new(File::open(path)?.take(TRANSCRIPT_LIMIT));
+    for record in serde_json::Deserializer::from_reader(input).into_iter() {
+        let record = match record {
+            Ok(record) => record,
+            Err(error) if error.is_io() => return Err(io::Error::from(error).into()),
+            Err(_) => return Ok(false),
         };
-        if let Some(valid) = verify(&row) {
+        if let Some(valid) = verify(&record) {
             return Ok(valid);
         }
     }
     Ok(false)
-}
-
-/// Replace each `\uXXXX` escape of an unpaired UTF-16 surrogate with U+FFFD. Node writes one
-/// for a truncated emoji, and Python reads it, but serde_json refuses the whole record.
-fn replace_lone_surrogates(line: &[u8]) -> Vec<u8> {
-    let escape = |i: usize| -> Option<u16> {
-        let hex = line.get(i..i + 6)?.strip_prefix(b"\\u")?;
-        u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
-    };
-    let mut out = Vec::with_capacity(line.len());
-    let mut i = 0;
-    while i < line.len() {
-        if line[i] != b'\\' {
-            out.push(line[i]);
-            i += 1;
-            continue;
-        }
-        match escape(i) {
-            Some(0xD800..=0xDBFF) if matches!(escape(i + 6), Some(0xDC00..=0xDFFF)) => {
-                out.extend_from_slice(&line[i..i + 12]);
-                i += 12;
-            }
-            Some(0xD800..=0xDFFF) => {
-                out.extend_from_slice(b"\\uFFFD");
-                i += 6;
-            }
-            // Any other escape, including `\\`, which must not start a new one.
-            _ => {
-                out.extend_from_slice(&line[i..(i + 2).min(line.len())]);
-                i += 2;
-            }
-        }
-    }
-    out
 }
 
 /// The first row of a read-only query, or `None` when the database or the row is missing.
@@ -504,6 +506,17 @@ mod tests {
             hibernate: bool,
             stores: &str,
         ) -> bool {
+            self.checked(client, id, cwd, hibernate, stores).unwrap()
+        }
+
+        fn checked(
+            &self,
+            client: &str,
+            id: &str,
+            cwd: &str,
+            hibernate: bool,
+            stores: &str,
+        ) -> io::Result<bool> {
             saved(&self.root, client, id, cwd, hibernate, stores, |key| {
                 self.env.get(key).map(OsString::from)
             })
@@ -708,7 +721,6 @@ mod tests {
                 with(key, OTHER.into()),
                 // These paths map to the same directory name in both CLIs.
                 with("cwd", "/demo/a/b".into()),
-                with("padding", "x".repeat(512 * 1024).into()),
             ] {
                 home.write(&relative, &format!("{prefix}{invalid}\n"));
                 assert!(!home.saved(client, ID, false), "{client}");
@@ -738,6 +750,53 @@ mod tests {
                 home.env.clear();
             }
         }
+    }
+
+    #[test]
+    fn a_large_first_prompt_and_many_records_before_it_are_read() {
+        let home = Home::new("large");
+        let path = format!(".claude/projects/-demo-a-b/{ID}.jsonl");
+        // Claude writes a pasted screenshot into the record of the prompt.
+        let content = |id: &str| {
+            let image =
+                serde_json::json!({"type": "image", "source": {"data": "A".repeat(2 << 20)}});
+            serde_json::json!({
+                "message": {"role": "user", "content": [image]},
+                "type": "user", "sessionId": id, "cwd": CWD,
+            })
+        };
+        let metadata = serde_json::json!({"type": "attachment", "sessionId": ID}).to_string();
+        for lines in [0, 500] {
+            let before = format!("{metadata}\n").repeat(lines);
+            home.write(&path, &format!("{before}{}\n", content(ID)));
+            assert!(home.saved("claude", ID, false), "{lines}");
+            home.write(&path, &format!("{before}{}\n", content(OTHER)));
+            assert!(!home.saved("claude", ID, false), "{lines}");
+        }
+        // The end of the file is missing.
+        home.write(&path, &content(ID).to_string()[..1 << 20]);
+        assert!(!home.saved("claude", ID, false));
+    }
+
+    #[test]
+    fn a_locked_database_is_not_a_missing_session() {
+        let home = Home::new("locked");
+        sql_records(&home);
+        let check = || home.checked("codex", ID, CWD, false, STORES);
+        let db = Connection::open(home.root.join(".codex/state_5.sqlite")).unwrap();
+        db.pragma_update(None, "journal_mode", "WAL").unwrap();
+        db.execute("UPDATE threads SET archived=0", []).unwrap();
+        assert!(check().unwrap());
+        db.pragma_update(None, "locking_mode", "EXCLUSIVE").unwrap();
+        db.execute("UPDATE threads SET archived=0", []).unwrap();
+        assert!(check().is_err());
+        db.pragma_update(None, "locking_mode", "NORMAL").unwrap();
+        db.execute("UPDATE threads SET archived=0", []).unwrap();
+        assert!(check().unwrap());
+        // A newer client may use other tables. Trying again would not help.
+        db.execute("ALTER TABLE threads RENAME TO renamed", [])
+            .unwrap();
+        assert!(!check().unwrap());
     }
 
     #[test]

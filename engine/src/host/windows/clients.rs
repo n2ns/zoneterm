@@ -226,10 +226,12 @@ pub(in crate::host) fn check_session(
     let mut command = helper()?.command();
     command.args(["check-session", client, id, &super::native(cwd)]);
     command.arg(store_env.join(" "));
-    Ok(query
-        .run_for(&mut command, Duration::from_secs(6))?
-        .status
-        .success())
+    let output = query.run_for(&mut command, Duration::from_secs(6))?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(io::Error::other("the session records could not be read")),
+    }
 }
 
 #[cfg(test)]

@@ -364,7 +364,13 @@ impl Workspace {
     pub(crate) fn reconnect(&mut self, id: usize, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.get(id) {
             let host = self.hosts.host_of(&tab.directory).to_owned();
-            self.connect_host(&host, cx);
+            if host.is_ssh() {
+                self.connect_host(&host, cx);
+            } else {
+                // Only a session that could not be checked is lost on this computer.
+                self.error = None;
+                self.replace_disconnected(&host, cx);
+            }
         }
     }
 
@@ -372,11 +378,12 @@ impl Workspace {
         let lost = self
             .tabs
             .iter()
-            .filter(|tab| tab.disconnected && root::host(&tab.directory).as_ref() == Some(host));
+            .filter(|tab| tab.disconnected && self.hosts.host_of(&tab.directory) == *host);
         for id in lost.map(|tab| tab.id).collect::<Vec<_>>() {
             let tab = self.tabs.get_mut(id).unwrap();
             let (mut cwd, mut policy) = (tab.cwd.clone(), tab.launch_policy);
-            if self.settings.restore_ai
+            let local = !host.is_ssh();
+            if (self.settings.restore_ai || local)
                 && let Some((agent, thread, managed)) = tab.lost_ai()
             {
                 // As after a restart, the terminal checks and resumes its session when shown.
@@ -387,6 +394,7 @@ impl Workspace {
                 tab.reconnect(Session::dormant(), policy, cwd);
                 tab.track_launch(Some(crate::session::Launch::Resume(agent, thread)));
                 tab.idle.sleeping = true;
+                tab.idle.manual_resume = local;
                 self.pty_changed(id);
                 continue;
             }

@@ -43,7 +43,10 @@ fn handle(operation: u8, payload: &[u8]) -> (u8, Vec<u8>) {
             read_file(OsStr::from_bytes(&payload[8..]), limit)
         }
         CHECK_SESSION => match SessionCheck::decode(payload) {
-            Some(check) => (DATA, vec![u8::from(check_session(&check))]),
+            Some(check) => match check_session(&check) {
+                Ok(valid) => (DATA, vec![u8::from(valid)]),
+                Err(_) => (UNAVAILABLE, Vec::new()),
+            },
             None => (UNAVAILABLE, Vec::new()),
         },
         RUN_HELPER => run_helper(payload),
@@ -84,15 +87,15 @@ fn run_helper(args: &[u8]) -> (u8, Vec<u8>) {
     }
 }
 
-fn check_session(check: &SessionCheck) -> bool {
+fn check_session(check: &SessionCheck) -> io::Result<bool> {
     // Compare with the resolved directory, as the client records it.
     let Ok(cwd) = std::fs::canonicalize(check.cwd) else {
-        return false;
+        return Ok(false);
     };
     let (Some(cwd), Some(home)) = (cwd.to_str(), std::env::var_os("HOME")) else {
-        return false;
+        return Ok(false);
     };
-    cwd.starts_with('/')
+    Ok(cwd.starts_with('/')
         && Path::new(cwd).is_dir()
         && session::saved(
             home.as_ref(),
@@ -102,10 +105,10 @@ fn check_session(check: &SessionCheck) -> bool {
             check.launcher.is_some(),
             check.store_env,
             |key| std::env::var_os(key),
-        )
+        )?
         && check
             .launcher
-            .is_none_or(|shell| process::alone(shell, check.client))
+            .is_none_or(|shell| process::alone(shell, check.client)))
 }
 
 // <fcntl.h> on Linux.

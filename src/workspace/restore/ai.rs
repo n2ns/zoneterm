@@ -4,7 +4,10 @@ use crate::{Agent, SessionId, Tab, Workspace, root, session::Launch};
 use gpui::{AppContext, Context};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
-use std::io::ErrorKind::{NotFound, Unsupported};
+use std::io::{
+    self,
+    ErrorKind::{Interrupted, NotFound, Unsupported},
+};
 use zoneterm_engine::{ai::recovery::check_session, host::ssh};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -132,13 +135,10 @@ impl Workspace {
             let check = || check_session(&host, &cwd, agent, &thread, &query, None);
             let valid = if let Some(alias) = host.alias() {
                 // A terminal can wake long after the connection was lost.
-                ssh::connect(alias).and_then(|()| match check() {
-                    // Without n2n-server, terminals are plain shells.
-                    Err(error) if matches!(error.kind(), NotFound | Unsupported) => Ok(false),
-                    valid => valid.map_err(|_| unreachable()),
-                })
+                ssh::connect(alias).and_then(|()| verdict(check, 1))
             } else {
-                Ok(check().unwrap_or(false))
+                // A server that hung has been replaced by the second time.
+                verdict(check, 2)
             };
             (thread, valid)
         });
@@ -165,17 +165,27 @@ impl Workspace {
                         && app.hosts.host_of(&tab.directory) == name
                         && tab.matches_history(agent, &thread)
                 });
+                let refused = !valid && app.tabs[index].idle.manual_resume;
                 let launch = (valid
                     && (app.settings.restore_ai || app.tabs[index].idle.manual_resume)
                     && !already_open)
                     .then_some(Launch::Restore(agent, thread));
                 app.start_sleeping_tab(index, launch, cx);
+                if refused && app.error.is_none() {
+                    app.error = Some(
+                        tr!(
+                            "无法验证原会话，已打开普通终端",
+                            "Could not verify the session. A shell was opened instead."
+                        )
+                        .into(),
+                    );
+                }
             });
         })
         .detach();
     }
 
-    /// Keep the session for the next login.
+    /// Keep the session for the next login, or on this computer for the next try.
     fn lose_session(
         &mut self,
         index: usize,
@@ -192,18 +202,47 @@ impl Workspace {
     }
 }
 
-fn unreachable() -> String {
-    tr!(
-        "SSH 主机没有响应，暂时无法恢复会话",
-        "The SSH host does not respond, so the session cannot be resumed yet."
+/// Whether the session can be resumed, after up to `attempts` checks. An error keeps the session.
+fn verdict(check: impl Fn() -> io::Result<bool>, attempts: usize) -> Result<bool, String> {
+    for _ in 0..attempts {
+        match check() {
+            Ok(valid) => return Ok(valid),
+            // Without n2n-server, terminals are plain shells.
+            Err(error) if matches!(error.kind(), NotFound | Unsupported) => return Ok(false),
+            Err(error) if error.kind() == Interrupted => break,
+            Err(_) => {}
+        }
+    }
+    Err(tr!(
+        "暂时无法验证 AI 会话，已保留，可以重试",
+        "The AI session could not be checked yet. It is kept, so you can try again."
     )
-    .into()
+    .into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::session::LaunchPolicy;
+
+    #[test]
+    fn only_an_answer_or_a_missing_helper_gives_up_a_session() {
+        let run = |answers: Vec<io::Result<bool>>, attempts| {
+            let answers = std::cell::RefCell::new(answers.into_iter());
+            let checked = verdict(|| answers.borrow_mut().next().unwrap(), attempts);
+            (checked.ok(), answers.into_inner().count())
+        };
+        let timeout = || Err(io::ErrorKind::TimedOut.into());
+        assert_eq!(run(vec![timeout(), timeout()], 2), (None, 0));
+        assert_eq!(run(vec![timeout(), Ok(true)], 2), (Some(true), 0));
+        assert_eq!(run(vec![timeout(), Ok(true)], 1), (None, 1));
+        assert_eq!(run(vec![Ok(false), Ok(true)], 2), (Some(false), 1));
+        for kind in [NotFound, Unsupported] {
+            assert_eq!(run(vec![Err(kind.into())], 2), (Some(false), 0));
+        }
+        // The terminal was hidden or closed.
+        assert_eq!(run(vec![Err(Interrupted.into()), Ok(true)], 2), (None, 1));
+    }
 
     #[test]
     fn sleeping_and_deferred_tabs_keep_their_ids_without_raising_permissions() {

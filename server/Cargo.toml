@@ -10,7 +10,7 @@ description = "Helper commands and file and process checks for ZoneTerm, on the 
 base64 = "0.23.1"
 n2n-protocol = { path = "../protocol" }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-serde = "1.0.230"
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["unbounded_depth"] }
 sha2 = "0.11.3"
 

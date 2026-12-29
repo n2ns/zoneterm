@@ -48,7 +48,10 @@ pub fn main() -> i32 {
             0
         }
         ["check-session", client, id, cwd, stores] => {
-            i32::from(!check_session(client, id, cwd, stores))
+            match check_session(client, id, cwd, stores) {
+                Ok(valid) => i32::from(!valid),
+                Err(_) => 2,
+            }
         }
         ["launch", client, ..] => launch(client, &args[2..], None),
         ["restore", stores, client, ..] => launch(client, &args[3..], Some(stores)),
@@ -79,11 +82,11 @@ fn clients() {
     println!("n2n-probe-done");
 }
 
-fn check_session(client: &str, id: &str, cwd: &str, stores: &str) -> bool {
-    Path::new(cwd).is_dir()
+fn check_session(client: &str, id: &str, cwd: &str, stores: &str) -> std::io::Result<bool> {
+    Ok(Path::new(cwd).is_dir()
         && session::saved(&home(), client, id, cwd, false, stores, |key| {
             std::env::var_os(key)
-        })
+        })?)
 }
 
 /// The terminal of ZoneTerm that this process belongs to.

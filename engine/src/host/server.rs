@@ -650,8 +650,9 @@ pub(super) fn upload(
 }
 
 /// Whether `client` can resume session `id` in `cwd` on the host, and with a
-/// `launcher`, whether that launcher's foreground process is the idle client. An error means that the host did not answer, or with `NotFound` or `Unsupported` that
-/// it cannot run n2n-server.
+/// `launcher`, whether that launcher's foreground process is the idle client. An error means that
+/// the host did not answer or could not read the records now, or with `NotFound` or `Unsupported`
+/// that it cannot run n2n-server.
 pub fn check_session(
     query: &Query,
     host: &Host,
@@ -673,7 +674,10 @@ pub fn check_session(
         return Ok(false);
     };
     let reply = request(query, host, CHECK_SESSION, &payload, Duration::from_secs(6))?;
-    Ok(reply == (DATA, vec![1]))
+    match reply {
+        (DATA, valid) => Ok(valid == [1]),
+        _ => Err(io::Error::other("the session records could not be read")),
+    }
 }
 
 #[cfg(test)]

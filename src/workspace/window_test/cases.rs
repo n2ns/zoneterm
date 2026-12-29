@@ -105,6 +105,7 @@ impl Case {
                 launch::exercise(desktop, cx).await;
                 launch::ssh_hosts(desktop, cx).await;
                 launch::lost_ssh_host(desktop, cx).await;
+                launch::unchecked_session(desktop, cx).await;
                 launch::missing_own_host(desktop, cx);
             }
             Dialogs => {

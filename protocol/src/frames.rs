@@ -9,7 +9,8 @@ use std::io::{self, Read, Write};
 pub const READ_FILE: u8 = 1;
 
 /// Check that a client can resume a session. Payload: see [`SessionCheck`]. The reply
-/// holds one byte, 1 when the session can be resumed.
+/// holds one byte, 1 when the session can be resumed. It is `UNAVAILABLE` when the records could
+/// not be read now.
 pub const CHECK_SESSION: u8 = 2;
 
 /// Run one of the server's helper commands. Payload: its NUL-separated arguments. The reply

@@ -77,6 +77,11 @@ impl Workspace {
     /// Offer to log in again. It covers every terminal of the host that lost its connection.
     pub(super) fn reconnect_bar(&self, id: usize, ink: Ink, width: f32, cx: &Context<Self>) -> Div {
         let busy = self.reconnecting(id);
+        // On this computer only a session that could not be checked is lost.
+        let ssh = self
+            .tabs()
+            .get(id)
+            .is_some_and(|tab| self.hosts().host_of(&tab.directory).is_ssh());
         row()
             .absolute()
             .top(px(HEAD + 8.))
@@ -96,8 +101,10 @@ impl Workspace {
             .text_color(ink.rgb(TEXT))
             .child(div().min_w_0().truncate().child(if busy {
                 tr!("正在重新连接…", "Reconnecting…")
-            } else {
+            } else if ssh {
                 tr!("未连接", "Disconnected")
+            } else {
+                tr!("会话未恢复", "Session not resumed")
             }))
             .when(!busy, |s| {
                 s.child(
@@ -110,7 +117,11 @@ impl Workspace {
                         .cursor_pointer()
                         .text_color(ink.rgb(MINT))
                         .hover(move |s| s.bg(ink.rgb(HOVER)))
-                        .child(tr!("重新连接", "Reconnect"))
+                        .child(if ssh {
+                            tr!("重新连接", "Reconnect")
+                        } else {
+                            tr!("重试", "Retry")
+                        })
                         .on_click(cx.listener(move |app, _, _, cx| app.reconnect(id, cx))),
                 )
             })
