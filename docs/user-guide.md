@@ -218,9 +218,9 @@ The terminal supports 16 ANSI colors, 256 colors, RGB true color, and Chinese IM
 
 ZoneTerm keeps `settings.json`, `recent.json` and `pinned.json` in `%APPDATA%\N2N Terminal`, in `~/Library/Application Support/N2N Terminal` on macOS, or in `~/.config/zoneterm` on Linux. It tracks recent and pinned directories separately for each location.
 
-ZoneTerm saves settings in the background and merges independent changes from other windows. On Windows and Linux, open windows pick up changes to settings, recent directories, pins and AI history automatically. On macOS, another window shows them after its next start. Running shells and AI processes remain independent. Changes to auto-approval and clipboard access apply to new terminals only.
+ZoneTerm saves settings in the background and merges independent changes from other windows. Open windows pick up changes to settings, recent directories, pins and AI history automatically. Running shells and AI processes remain independent. Changes to auto-approval and clipboard access apply to new terminals only.
 
-If `settings.json` is invalid or unreadable at startup, for example because of an unknown field, the window turns off auto-approval and AI session restore and does not overwrite the file. On Windows and Linux, the window picks up the settings once you correct the file or restore access. On macOS, start ZoneTerm again.
+If `settings.json` is invalid or unreadable at startup, for example because of an unknown field, the window turns off auto-approval and AI session restore and does not overwrite the file. The window picks up the settings once you correct the file or restore access. On macOS, it does not notice a file that is [written in place](macos.md#known-limits). Start ZoneTerm again if nothing changes.
 
 Each instance reserves the lowest available window number until it exits. The first uses `window.json` and `layouts.json`. Additional instances use matching pairs such as `window-2.json` and `layouts-2.json`. Reopening a free number restores its own placement and layout.
 
