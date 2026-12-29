@@ -59,10 +59,34 @@ impl Workspace {
                 (columns, width.min(most))
             }
         };
-        let title = div()
-            .text_size(settings.ui_px(style::text::WELCOME))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(tr!("开始", "Get Started"));
+        // With a definite width, the line below the name is measured as it wraps.
+        let whole = if beside {
+            cards + gap + recent
+        } else if has_recent {
+            cards.max(recent)
+        } else {
+            cards
+        };
+        let title = row().w(whole).gap(px(18.)).child(app_icon(80.)).child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(settings.ui_px(style::text::WELCOME))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(crate::WINDOW_TITLE),
+                )
+                .child(
+                    div()
+                        .text_size(settings.ui_px(style::text::HEADING))
+                        .text_color(ink.rgb(MUTED))
+                        .child(tr!(
+                            "本地终端、SSH 主机和 AI 客户端，都在一个窗口里",
+                            "Local shells, SSH hosts and AI clients in one window"
+                        )),
+                ),
+        );
         let locations = div()
             .flex_none()
             .w(cards)
@@ -140,7 +164,7 @@ impl Workspace {
                     .my_auto()
                     .flex()
                     .flex_col()
-                    .gap(px(18.))
+                    .gap(px(28.))
                     .child(title)
                     .child(columns),
             )

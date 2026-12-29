@@ -40,7 +40,8 @@ pub(super) mod text {
     pub const DIALOG: f32 = 17.;
     pub const BRAND: f32 = 18.;
     pub const TITLE: f32 = 19.;
-    pub const WELCOME: f32 = 20.;
+    /// The name of the application on the start page.
+    pub const WELCOME: f32 = 28.;
 }
 
 /// The standard heights of rows for `Density::menu_row`.
