@@ -37,7 +37,8 @@ jobs:
           "windows": ["windows-latest"], "macos": ["macos-latest"],
           "all": ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "macos-latest"]}')[inputs.platform] }}
     runs-on: ${{ matrix.os }}
-    # About twice as long as a run without a cache.    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 15 || startsWith(matrix.os, 'windows') && 45 || 25 }}
+    # About twice as long as a run without a cache.
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 15 || startsWith(matrix.os, 'windows') && 45 || 25 }}
     steps:
       - uses: actions/checkout@v7
       # The version, components and targets are in rust-toolchain.toml.
