@@ -13,7 +13,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 | [docs/ssh.md](docs/ssh.md) | SSH hosts from the user's view |
 | [docs/ai-clients.md](docs/ai-clients.md) | AI client support by system, approval, status, sessions and hibernation |
 | [docs/cli-shortcuts.md](docs/cli-shortcuts.md) | Shortcuts of the AI clients and conflicts with ZoneTerm |
-| [docs/development.md](docs/development.md) | Build prerequisites, packages and test commands |
+| [docs/development.md](docs/development.md) | Build prerequisites, packages, checks, releases and test commands |
 | [docs/architecture.md](docs/architecture.md) | Modules, platform code and n2n-server |
 | [docs/macos.md](docs/macos.md) | macOS differences and limits, building and testing on a Mac |
 | [docs/linux.md](docs/linux.md) | Linux desktop differences and limits, AppImage requirements, building and testing |
@@ -59,7 +59,7 @@ Choose by task. Follow additional links only for the parts of the change that ne
 
 ## Verification
 
-Run Cargo from the repository root with the lockfile. Before project test runs, close old clients from this checkout and verify their exit. Leave other WSL sessions alone. For build prerequisites, see [docs/development.md](docs/development.md). For macOS builds and tests, see [docs/macos.md](docs/macos.md#building-and-testing-on-the-mac), and for Linux desktops [docs/linux.md](docs/linux.md#building).
+Run `cargo xtask check` before pushing a change. It checks only the system it runs on. GitHub checks the others when started by hand or by a release candidate tag. See [Checks](docs/development.md#checks) and [Releases](docs/development.md#releases). Run Cargo from the repository root with the lockfile. Before project test runs, close old clients from this checkout and verify their exit. Leave other WSL sessions alone. For build prerequisites, see [docs/development.md](docs/development.md). For macOS builds and tests, see [docs/macos.md](docs/macos.md#building-and-testing-on-the-mac), and for Linux desktops [docs/linux.md](docs/linux.md#building).
 
 For ZoneTerm UI tests on Windows, prefer native automation where permitted. Use Windows UI Automation to locate the intended control or notification, Win32 `SendInput` for mouse and keyboard input, and Rust integration tests to verify focus, session state and text. Use Computer Use for visual checks and exploratory interaction. When testing a system notification click, verify that Windows delivered `NIN_BALLOONUSERCLICK`. Report simulated callbacks separately.
 

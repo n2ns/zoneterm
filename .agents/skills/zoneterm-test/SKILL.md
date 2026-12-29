@@ -32,6 +32,8 @@ Verify the actual display of the launched process by its window handle, for exam
 
 ## Select focused checks
 
+Before pushing any code change, run `cargo xtask check` for the system you are on, and `--full` when the engine changed. The [development guide](../../../docs/development.md#checks) describes both and the check of other systems on GitHub, which costs quota: start it only when the user agrees. While working, use the focused checks below.
+
 Use PowerShell on Windows. For the [pre-test client check](../../../AGENTS.md#verification), verify executable paths and windows before closing clients. Respect close prompts. Documentation checks alone require no client shutdown.
 
 After checking the fixed paths above, create the private test root once per run. In the original user environment, run this helper from the repository root. Keep the same root and program names for retries. Use the cleanup rules above even when a command fails.
@@ -83,9 +85,7 @@ For server installation in WSL, check `cargo clippy --locked -p n2n-server --tar
 
 Run `python3 tests/agy.py` and `python3 tests/claude.py` for wrapper changes from the checkout in WSL. For server library tests use `Invoke-N2NRustTest -Package n2n-server`. In WSL build with `cargo test --locked --no-run -p n2n-server --lib --message-format=json`, copy the reported test executable to `${TMPDIR:-/tmp}/zoneterm-test-$UID/n2n-server-lib-n2n_server` and run that copy. Report real CLI checks separately.
 
-For shared changes broaden to `cargo fmt --check`, `cargo check --locked`, unfiltered runs of the relevant fixed binaries and `cargo clippy --locked --all-targets -- -D warnings` as appropriate. For documentation alone, check paths, formatting and links.
-
-Rustfmt may skip modules declared by the adapter registry macro. From PowerShell, also run `rustfmt --edition 2024 --check (Get-ChildItem engine/src/ai/adapters/*/mod.rs).FullName` for adapter changes.
+For documentation alone, check paths, formatting and links.
 
 ## Choose a Windows integration test
 

@@ -32,11 +32,10 @@ ZoneTerm runs on macOS 11 or later with local shells and SSH hosts. Testing cove
 Install:
 
 - Xcode with its Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`), which compiles GPUI's shaders.
-- Stable Rust from [rustup](https://rustup.rs/), with the target `x86_64-unknown-linux-musl`, and `aarch64-apple-darwin` on an Intel Mac.
+- [rustup](https://rustup.rs/), which installs the Rust version and targets in `rust-toolchain.toml` on first use.
 - [Zig](https://ziglang.org/) on `PATH`. The build compiles n2n-server for Linux with it, as on Windows.
 
 ```sh
-rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin
 git clone https://github.com/n2ns/zoneterm.git
 cd zoneterm
 sh macos/bundle.sh
@@ -45,10 +44,7 @@ sh macos/bundle.sh
 `macos/bundle.sh` builds `ZoneTerm.app` and signs it ad hoc. Add `--debug` for a debug build. To check a change, run:
 
 ```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-cargo test --locked -p zoneterm-engine --lib -- --include-ignored --test-threads=1 --skip claude_test --skip codex_test
+cargo xtask check --full
 sh .agents/skills/zoneterm-macos-test/scripts/window.sh
 sh macos/bundle.sh --debug
 ```

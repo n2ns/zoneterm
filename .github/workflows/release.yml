@@ -1,0 +1,130 @@
+name: Release
+
+# A tag such as v0.6.0-rc.1 is checked on every platform, packaged and published as a prerelease.
+# The tag v0.6.0 on the same commit then publishes the files of that prerelease.
+# See docs/development.md#releases.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      candidate: ${{ steps.tag.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with Cargo.toml
+        id: tag
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          number=${GITHUB_REF_NAME#"v$version-rc."}
+          if [ "$GITHUB_REF_NAME" = "v$version" ]; then
+            candidate=false
+          elif [ "$number" != "$GITHUB_REF_NAME" ] && [[ $number =~ ^[0-9]+$ ]]; then
+            candidate=true
+          else
+            echo "::error::Cargo.toml has version $version, which needs the tag v$version-rc.<number> or v$version"
+            exit 1
+          fi
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: version
+    if: needs.version.outputs.candidate == 'true'
+    uses: ./.github/workflows/check.yml
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+      # Inno Setup comes with the runner.
+      - run: .\windows\build-installer.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: target/installer/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  linux:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - run: sh linux/appimage.sh
+      - name: Check the glibc that the program requires
+        run: |
+          glibc=$(objdump -T target/release/zoneterm | grep -v '  w  ' | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
+          echo "$glibc"
+          [ "$(printf '%s\n' "$glibc" GLIBC_2.35 | sort -V | tail -n 1)" = GLIBC_2.35 ]
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: target/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 1
+
+  prerelease:
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease --title "$GITHUB_REF_NAME" --generate-notes
+
+  release:
+    needs: version
+    if: needs.version.outputs.candidate == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish the files of the latest release candidate of this commit
+        run: |
+          commit=$(git rev-parse HEAD)
+          # An annotated tag has a second line, ending in ^{}, with its commit.
+          candidates=$(git ls-remote origin "refs/tags/$GITHUB_REF_NAME-rc.*" |
+            awk -v commit="$commit" '$1 == commit { sub("refs/tags/", "", $2); sub(/\^\{\}$/, "", $2); print $2 }' |
+            sort -rV)
+          for candidate in $candidates; do
+            if gh release download "$candidate" --dir dist; then
+              previous=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
+              gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" \
+                --generate-notes ${previous:+--notes-start-tag "$previous"}
+              exit
+            fi
+          done
+          echo "::error::No release candidate of this commit has been published. Push $GITHUB_REF_NAME-rc.<number> on it, and run this job again when it is published."
+          exit 1

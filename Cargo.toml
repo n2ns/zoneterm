@@ -6,9 +6,9 @@ license = "Apache-2.0"
 publish = false
 
 # The application. `engine` runs the terminals without GPUI, and embeds n2n-server from `server`,
-# which its build script builds for the hosts. `protocol` is what the two share.
+# which its build script builds for the hosts. `protocol` is what the two share. `xtask` runs the checks.
 [workspace]
-members = ["engine", "protocol", "server"]
+members = ["engine", "protocol", "server", "xtask"]
 default-members = [".", "engine", "protocol"]
 
 [dependencies]

@@ -1,0 +1,7 @@
+# The same Rust everywhere, so that a new release cannot fail a tag with new Clippy warnings.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+# What engine/build.rs builds n2n-server for.
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "aarch64-apple-darwin"]

@@ -1,13 +1,26 @@
 name: Check
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Linux costs the least, macOS the most
+        type: choice
+        options: [linux, windows, macos, all]
+        default: linux
+  # release.yml checks every platform with it.
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: true
+  group: check-${{ github.ref }}-${{ inputs.platform }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -19,17 +32,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, macos-latest]
+        os: >-
+          ${{ fromJSON('{"linux": ["ubuntu-24.04", "ubuntu-24.04-arm"],
+          "windows": ["windows-latest"], "macos": ["macos-latest"],
+          "all": ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "macos-latest"]}')[inputs.platform] }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # About twice as long as a run without a cache. A minute on macOS costs the most.
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 15 || startsWith(matrix.os, 'windows') && 45 || 25 }}
     steps:
       - uses: actions/checkout@v7
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup default stable
-          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin
-      - uses: mlugg/setup-zig@v2
+      # The version, components and targets are in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.17.1
       - name: Install libraries, fonts and zsh
@@ -37,13 +51,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev fonts-dejavu-core fonts-noto-cjk zsh
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
-        if: matrix.os == 'ubuntu-24.04'
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked
-      # Apart from the others, whose features would change its JSON.
-      - run: cargo test --locked -p n2n-server
-      # Needs Node.js, which the runners have.
-      - run: cargo test --locked -p zoneterm-engine --lib -- --ignored extensions_sign
-        if: runner.os == 'Linux'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Every run can read the cache of main, but only its own tag or branch can read another.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo xtask check

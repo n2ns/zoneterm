@@ -84,6 +84,7 @@ Each implementation is selected at compile time with `#[cfg]` and the same funct
 | `engine/src/cli.rs`, `src/workspace/clients.rs` | Finding AI clients in PowerShell, and only when needed |
 | `engine/src/ai/adapters/opencode/install.sh` | AVX2 check through `/proc/cpuinfo` on Linux and `sysctl` on macOS |
 | `build.rs`, `engine/build.rs`, `app.rc`, `macos/`, `windows/` | Resources, icons and packages |
+| `xtask/` | The [checks](development.md#checks) that run here and on GitHub |
 
 Only `platform/windows/`, `desktop/windows/`, `host/` and Windows-only tests use `windows-sys`.
 

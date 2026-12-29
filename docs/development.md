@@ -4,14 +4,13 @@ This document covers building, packaging and testing ZoneTerm. For a Mac, also r
 
 ## Build on Windows
 
-Use the stable Rust `x86_64-pc-windows-msvc` toolchain (tested locally with Rust 1.100.1) with the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets (`rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin`), [Zig](https://ziglang.org/) on `PATH` (`winget install zig.zig`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux and for Macs with Apple silicon, with Zig for its bundled SQLite and Rust's own linker, and for Windows, and embeds all three in `zoneterm.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `zoneterm.exe`. Keep them with the executable. See [the ConPTY notes](../vendor/conpty/N2N.md).
+Use [rustup](https://rustup.rs/) with the `x86_64-pc-windows-msvc` host, which installs the Rust version and targets in `rust-toolchain.toml` on first use, [Zig](https://ziglang.org/) on `PATH` (`winget install zig.zig`), Visual Studio C++ Build Tools, and the Windows SDK. The build compiles `server/` for Linux and for Macs with Apple silicon, with Zig for its bundled SQLite and Rust's own linker, and for Windows, and embeds all three in `zoneterm.exe`. The first build requires network access to fetch the dependencies pinned in the lockfile. The build copies `conpty.dll` and `OpenConsole.exe` from `vendor/conpty` next to `zoneterm.exe`. Keep them with the executable. See [the ConPTY notes](../vendor/conpty/N2N.md).
 
 ```powershell
 cargo build --release --locked
-cargo fmt --check
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
 ```
+
+[Checks](#checks) describes how to test a change.
 
 A release build also collects the licenses of the Rust packages, the Rust library, musl and the syntax definitions in `licenses` next to the executable.
 
@@ -30,7 +29,7 @@ The programs are in `target/x86_64-pc-windows-msvc`. Run them, including the tes
 In WSL it needs Zig on `PATH`, `clang-cl`, `lld-link` and `llvm-rc` (`sudo apt install clang lld llvm`), and:
 
 ```sh
-rustup target add x86_64-pc-windows-msvc x86_64-unknown-linux-musl aarch64-apple-darwin
+rustup target add x86_64-pc-windows-msvc
 cargo install --locked cargo-xwin
 ```
 
@@ -87,19 +86,46 @@ objdump -T target/release/zoneterm | grep -v '  w  ' | grep -o 'GLIBC_[0-9.]*' |
 
 Weak symbols do not count, because the program runs without them.
 
-## Checks on GitHub
+## Checks
 
-`.github/workflows/check.yml` runs Clippy and the tests below that need no WSL, window or AI client on Linux, Windows and macOS. It runs only when started by hand: on GitHub, open **Actions > Check > Run workflow** and choose the branch, or run `gh workflow run check.yml --ref main`.
+Before pushing a change to `main`, run:
+
+```sh
+cargo xtask check
+```
+
+It checks only the system it runs on: formatting, Clippy and the tests that need no WSL, window or AI client. On Linux it needs [Node.js](https://nodejs.org/) for the test of the signatures in the client extensions, and Bash and zsh for the [wrapper tests](#wrapper-tests). It runs `rustfmt` on the AI adapters itself, because `cargo fmt` does not find modules that a macro declares. `xtask/src/main.rs` lists the commands. It stops at the first one that fails.
+
+`cargo xtask check --full` also runs the ignored tests of the engine, one at a time, except those that use model quota. On Windows they need a WSL distribution named `Ubuntu_26`, and run from `%TEMP%\zoneterm-test`, so that Windows Firewall asks about them only once. On Linux they need `dbus-run-session`. The [window test](#window-test) is separate, because it needs a desktop.
+
+`rust-toolchain.toml` sets the version of Rust, its components and the targets, which rustup installs on first use. To update Rust, change the version there and run the checks.
+
+### On GitHub
+
+`.github/workflows/check.yml` runs the same command. It starts only by hand, because the minutes of a private repository are limited. After changing code for another system, check that system: on GitHub, open **Actions > Check > Run workflow** and choose the platform, or run:
+
+```sh
+gh workflow run check.yml --ref main -f platform=windows
+```
+
+The platforms are `linux` (the default, on x86-64 and ARM64), `windows`, `macos` and `all`. macOS costs about ten times as much per minute as Linux. If a runner fails for a reason outside the code, use **Re-run failed jobs** instead of a new run.
+
+## Releases
+
+Pushing a tag that starts with `v` runs `.github/workflows/release.yml`. The version in the tag must be the one in `Cargo.toml`.
+
+1. Set the version in `Cargo.toml` and push it to `main`.
+2. Tag that commit `v<version>-rc.1` and push the tag. The workflow checks every platform, builds the Windows installer and the AppImage, and publishes them as a prerelease. If a step fails, it publishes nothing.
+3. Try the files of the prerelease.
+4. Tag the same commit `v<version>` and push the tag. The workflow publishes the files of its latest release candidate as the release, without building or testing again.
+
+If a candidate fails because of the code, fix it on `main`, run the check of the failed platform there, and tag the next candidate. Leave the old tag. If the final tag finds no candidate on its commit, push one there, and re-run the failed job when the candidate is published. The macOS bundle is not released, because it [runs only on the Mac that built it](macos.md).
 
 ## Tests
 
 `cargo test --locked` runs the tests that need no WSL, window or AI client, except those of n2n-server (`-p n2n-server`). The others are ignored by default. The [test skill](../.agents/skills/zoneterm-test/SKILL.md) describes how to select them, where to run the binaries and how to clean up.
 
-**Do not run all ignored tests at once.** `cargo test --locked -- --ignored` also starts real Claude and Codex sessions that send prompts and use model quota. For terminal and window tests without them, use:
-
-```powershell
-cargo test --locked -- --ignored --test-threads=1 --skip claude_test --skip codex_test
-```
+**Do not run all ignored tests at once.** `cargo test --locked -- --ignored` also starts real Claude and Codex sessions that send prompts and use model quota. Use `cargo xtask check --full` for those of the engine, and the command below for the window test.
 
 On Windows, the ignored tests need a WSL distribution named `Ubuntu_26`. The window, Claude and Codex tests also need a `~/_projects` directory in it. For the live tests, the clients must already trust it.
 

@@ -26,11 +26,10 @@ The port is new. It was tested on Ubuntu 24.04 in a virtual machine, with softwa
 
 ## Building
 
-Use the stable Rust `x86_64-unknown-linux-gnu` toolchain, the `x86_64-unknown-linux-musl` and `aarch64-apple-darwin` targets, [Zig](https://ziglang.org/) on `PATH` and a C compiler. The two targets and Zig build n2n-server, as [on Windows](development.md#build-on-windows). On ARM64, use the `aarch64-unknown-linux-gnu` toolchain and add the target `aarch64-unknown-linux-musl`. On Ubuntu:
+Use [rustup](https://rustup.rs/), which installs the Rust version and targets in `rust-toolchain.toml` on first use, [Zig](https://ziglang.org/) on `PATH` and a C compiler. The targets and Zig build n2n-server, as [on Windows](development.md#build-on-windows). On Ubuntu:
 
 ```sh
 sudo apt install build-essential pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev
-rustup target add x86_64-unknown-linux-musl aarch64-apple-darwin
 cargo build --release --locked
 ```
 
@@ -51,7 +50,7 @@ Shells in ZoneTerm do not inherit the variables of the AppImage runtime (`linux/
 
 ## Testing
 
-The test commands are in [development.md](development.md#tests). `USER` and `SHELL` must be set, as in any login session, and the tests of `known_hosts` need `ssh-keygen`.
+`cargo xtask check` and its option `--full` run the tests without a window, as [development.md](development.md#checks) describes. `SHELL` must be set, as in any login session, and so must `USER` when you run `cargo test` yourself. The tests of `known_hosts` need `ssh-keygen`.
 
 The test of the requests that keep the computer awake serves stand-ins for the desktop services, so run it on a bus of its own:
 

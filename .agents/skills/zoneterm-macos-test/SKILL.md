@@ -15,11 +15,7 @@ Run the relevant checks from that root on the Mac. These commands leave live AI 
 
 ```sh
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
-cargo fmt --all --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked -- --test-threads=1
-cargo test --locked -p n2n-server -- --test-threads=1
-cargo test --locked -p zoneterm-engine --lib -- --ignored --test-threads=1 --skip claude_test --skip codex_test
+cargo xtask check --full
 ```
 
 For workspace-wide checks use `cargo test --locked --workspace --no-fail-fast -- --test-threads=1`. Report this result separately. Cargo can unify dependency features across packages. If a server test fails only here, compare `cargo tree --locked --workspace -e features -i serde_json` with `cargo tree --locked -p n2n-server -e features -i serde_json` for JSON ordering issues. [engine/build.rs](../../../engine/build.rs) builds the embedded helper separately.
