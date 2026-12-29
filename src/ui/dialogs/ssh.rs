@@ -9,7 +9,7 @@ impl Workspace {
             .id(id)
             .cursor_pointer()
             .px(px(16.))
-            .h(px(34.).max(self.settings().ui_px(26.)))
+            .h(style::dialog_button(self.settings()))
             .rounded(px(style::corner::CONTROL))
             .bg(ink.rgb(if main { CONFIRM_BG } else { HOVER }))
             .hover(move |s| s.bg(ink.rgb(if main { CONFIRM_HOVER } else { MENU_HOVER })))

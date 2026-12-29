@@ -272,7 +272,7 @@ impl Workspace {
                     .border_color(ink.rgb(POPUP_BORDER))
                     .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     .child(field)
-                    .child(div().p(density.popup_padding(6.)).child(list)),
+                    .child(div().p(density.popup_padding()).child(list)),
             )
             .child(dialogs::press_guard(cx))
     }

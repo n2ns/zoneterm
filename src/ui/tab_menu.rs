@@ -51,7 +51,7 @@ impl Workspace {
             .id("context-popup")
             .w(self.tab_popup_width())
             .max_h(window.viewport_size().height - px(12.))
-            .p(px(4.))
+            .p(self.density().popup_padding())
             .rounded(px(style::corner::POPUP))
             .border_1()
             .border_color(ink.rgb(POPUP_BORDER))

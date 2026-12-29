@@ -154,9 +154,9 @@ impl Density {
         }
     }
 
-    /// The space around the list in a popup that has the `standard` one otherwise.
-    pub fn popup_padding(&self, standard: f32) -> gpui::Pixels {
-        px(if self.compact { 4. } else { standard })
+    /// The space around the content of every popup and menu.
+    pub fn popup_padding(&self) -> gpui::Pixels {
+        px(if self.compact { 4. } else { 5. })
     }
 
     /// The corners of a row that has `standard` ones in the standard interface.
@@ -259,7 +259,7 @@ mod tests {
                     settings.ui_extent(density.search_result) > lines,
                     "{ui_size} px"
                 );
-                let button = px(32.).max(settings.ui_px(26.));
+                let button = style::dialog_button(&settings);
                 assert!(px(density.picker_footer) > button, "{ui_size} px");
             }
         }

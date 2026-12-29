@@ -10,7 +10,7 @@ impl Workspace {
         self.menu_frame(window, cx)
             .right(px(RIGHT))
             .w(self.settings().ui_extent(340.))
-            .p(self.density().popup_padding(6.))
+            .p(self.density().popup_padding())
             .child(self.terminal_list(max, cx))
     }
 

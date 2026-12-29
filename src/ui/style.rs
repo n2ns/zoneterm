@@ -56,6 +56,11 @@ pub(super) mod menu {
     pub const LAUNCHER: f32 = 36.;
 }
 
+/// The height of the buttons in a dialog.
+pub(super) fn dialog_button(settings: &crate::settings::Settings) -> gpui::Pixels {
+    px(34.).max(settings.ui_px(26.))
+}
+
 impl Ink {
     /// The line between the groups of a menu.
     pub(super) fn separator(self) -> Div {

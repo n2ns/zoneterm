@@ -377,7 +377,7 @@ impl Workspace {
                         .max(px(4.)),
                 )
                 .w(px(width))
-                .p(px(4.))
+                .p(self.density().popup_padding())
         };
         let shortcut = |hint: &str| {
             div()
