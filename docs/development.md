@@ -102,13 +102,13 @@ It checks only the system it runs on: formatting, Clippy and the tests that need
 
 ### On GitHub
 
-`.github/workflows/check.yml` runs the same command. It starts only by hand, because the minutes of a private repository are limited. After changing code for another system, check that system: on GitHub, open **Actions > Check > Run workflow** and choose the platform, or run:
+`.github/workflows/check.yml` runs the same command. It starts only by hand. After changing code for another system, check that system: on GitHub, open **Actions > Check > Run workflow** and choose the platform, or run:
 
 ```sh
 gh workflow run check.yml --ref main -f platform=windows
 ```
 
-The platforms are `linux` (the default, on x86-64 and ARM64), `windows`, `macos` and `all`. macOS costs about ten times as much per minute as Linux. If a runner fails for a reason outside the code, use **Re-run failed jobs** instead of a new run.
+The platforms are `linux` (the default, on x86-64 and ARM64), `windows`, `macos` and `all`. If a runner fails for a reason outside the code, use **Re-run failed jobs** instead of a new run.
 
 ## Releases
 
