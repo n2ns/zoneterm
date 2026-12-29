@@ -1,4 +1,5 @@
 mod fonts;
+mod history;
 mod launch;
 mod storage;
 use crate::theme::{DirectoryThemes, TerminalDefault, Theme};
@@ -9,6 +10,7 @@ use crate::{Agent, i18n::LanguagePreference, root};
 pub(crate) use fonts::FontTarget;
 #[cfg(test)]
 use gpui::WindowAppearance;
+pub(crate) use history::HistoryLimit;
 pub(crate) use launch::LaunchDefault;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -59,6 +61,8 @@ pub(crate) struct Settings {
     pub hibernate: bool,
     #[serde(default = "Settings::default_enabled")]
     pub restore_ai: bool,
+    #[serde(default)]
+    pub ai_history_limit: HistoryLimit,
     #[serde(default)]
     pub system_notifications: bool,
     /// Whether programs in local and WSL terminals may read the clipboard.
@@ -145,6 +149,7 @@ impl Default for Settings {
             keep_awake: false,
             hibernate: false,
             restore_ai: Self::default_enabled(),
+            ai_history_limit: HistoryLimit::default(),
             system_notifications: false,
             clipboard_read: false,
             auto_allow: Default::default(),

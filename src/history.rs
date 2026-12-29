@@ -2,6 +2,7 @@ use crate::{Agent, SessionId, Status, Tab, session::LaunchPolicy, settings};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
+    path::Path,
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
@@ -14,6 +15,7 @@ use zoneterm_engine::host::Host;
 pub(crate) const FILE: &str = "ai-history.json";
 type FileData = BTreeMap<String, Vec<Conversation>>;
 type Snapshot = BTreeMap<String, Vec<Conversation<serde_json::Value>>>;
+type Open = HashSet<(&'static str, SessionId)>;
 type WriterSlot = Arc<Mutex<Option<Sender<()>>>>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +37,10 @@ pub(crate) struct Conversation<Id = SessionId> {
 impl Conversation {
     pub fn project_root(&self) -> &str {
         self.root.as_deref().unwrap_or(&self.directory)
+    }
+
+    fn key(&self) -> (&'static str, SessionId) {
+        (self.agent.command(), self.id.clone())
     }
 
     fn valid(&self) -> bool {
@@ -64,6 +70,15 @@ pub(crate) struct History {
 struct LocalEdits {
     pending: Vec<Conversation>,
     revision: u64,
+    retention: Retention,
+}
+
+/// What the shared list keeps when it is saved.
+#[derive(Clone, Default)]
+struct Retention {
+    limit: Option<usize>,
+    /// The sessions of this window's terminals.
+    open: Open,
 }
 
 impl LocalEdits {
@@ -106,7 +121,7 @@ impl History {
                     auto_approve: row.auto_approve,
                 })
             })
-            .filter(|item| item.valid() && seen.insert((item.agent.command(), item.id.clone())))
+            .filter(|item| item.valid() && seen.insert(item.key()))
             .collect()
     }
 
@@ -116,8 +131,23 @@ impl History {
     }
 
     pub(crate) fn apply_shared(&mut self, mut incoming: Vec<Conversation>) -> bool {
-        for item in self.local.lock().unwrap().pending.iter().rev() {
+        let mut local = self.local.lock().unwrap();
+        let kept: Open = incoming.iter().map(Conversation::key).collect();
+        // Another window does not know which sessions are open here, and may have dropped one.
+        let mut dropped = self.entries.clone();
+        dropped.retain(|item| {
+            let key = item.key();
+            local.retention.open.contains(&key) && !kept.contains(&key)
+        });
+        for item in dropped.iter().rev() {
+            update(&mut local.pending, item, true);
+        }
+        for item in local.pending.iter().rev() {
             update(&mut incoming, item, true);
+        }
+        drop(local);
+        if !dropped.is_empty() {
+            self.wake_writer();
         }
         if incoming == self.entries {
             return false;
@@ -160,7 +190,18 @@ impl History {
         })
     }
 
-    pub fn record(&mut self, tab: &Tab) -> bool {
+    /// Keep `limit` sessions, and those that `open` lists whatever their age.
+    pub fn record(
+        &mut self,
+        tab: &Tab,
+        limit: Option<usize>,
+        open: impl FnOnce() -> Vec<(Agent, SessionId)>,
+    ) -> bool {
+        let open = open().into_iter().map(|(a, id)| (a.command(), id));
+        self.local.lock().unwrap().retention = Retention {
+            limit,
+            open: open.collect(),
+        };
         let Some(item) = self.conversation(tab) else {
             return false;
         };
@@ -168,10 +209,15 @@ impl History {
             return false;
         }
         update(&mut self.local.lock().unwrap().pending, &item, true);
+        self.wake_writer();
+        true
+    }
+
+    fn wake_writer(&mut self) {
         let mut sender = self.sender.lock().unwrap();
         if let Some(tx) = sender.as_ref() {
             let _ = tx.send(());
-            return true;
+            return;
         }
         let (tx, rx) = mpsc::channel();
         let _ = tx.send(());
@@ -181,15 +227,18 @@ impl History {
         if let Ok(handle) = thread::Builder::new()
             .name("AI history".into())
             .spawn(move || {
-                persist(rx, slot, &local, Duration::from_secs(30), |batch| {
-                    save(&host, batch)
-                })
+                persist(
+                    rx,
+                    slot,
+                    &local,
+                    Duration::from_secs(30),
+                    |batch, retention| save(&host, batch, retention),
+                )
             })
         {
             *sender = Some(tx);
             self.writer = Some(handle);
         }
-        true
     }
 }
 
@@ -202,6 +251,10 @@ impl Drop for History {
     }
 }
 
+// The most recent entries stay where they are when their session is used again. Otherwise clients
+// that work side by side would rewrite the file in turn. No limit comes close to this number.
+const RECENT: usize = 128;
+
 // Even an empty conversation can have an ID. Wait for activity before adding it,
 // then allow title changes while the conversation is idle.
 fn update(entries: &mut Vec<Conversation>, item: &Conversation, started: bool) -> bool {
@@ -212,7 +265,7 @@ fn update(entries: &mut Vec<Conversation>, item: &Conversation, started: bool) -
         .iter()
         .position(|e| e.id == item.id && e.agent == item.agent)
     {
-        if entries[i] == *item {
+        if entries[i] == *item && (!started || i < RECENT) {
             return false;
         }
         entries.remove(i);
@@ -235,14 +288,82 @@ fn retire_if_idle(rx: &Receiver<()>, slot: &WriterSlot) -> Option<()> {
 
 /// Merge `pending` into this distribution's saved list. A file that can't be read is
 /// left alone.
-fn save(host: &Host, pending: &[Conversation]) -> std::io::Result<()> {
+fn save(host: &Host, pending: &[Conversation], retention: &Retention) -> std::io::Result<()> {
     settings::update(FILE, |file: &mut FileData| {
         let entries = file.entry(host.name().into_owned()).or_default();
-        for item in pending.iter().rev() {
-            update(entries, item, true);
-        }
+        merge(
+            entries,
+            pending,
+            retention,
+            settings::config_dir().as_deref(),
+        );
         Ok(())
     })
+}
+
+fn merge(
+    entries: &mut Vec<Conversation>,
+    pending: &[Conversation],
+    retention: &Retention,
+    layouts: Option<&Path>,
+) {
+    for item in pending.iter().rev() {
+        update(entries, item, true);
+    }
+    if let Some(limit) = retention.limit
+        && entries.len() > limit
+        && let Some(mut open) = layouts.map_or_else(|| Some(Open::new()), layout_sessions)
+    {
+        open.extend(retention.open.iter().cloned());
+        trim(entries, limit, &open);
+    }
+}
+
+/// Drop the least recently used entries above `limit`, except those of `open` sessions.
+fn trim(entries: &mut Vec<Conversation>, limit: usize, open: &Open) {
+    let mut excess = entries.len().saturating_sub(limit);
+    for i in (0..entries.len()).rev() {
+        if excess == 0 {
+            break;
+        }
+        if !open.contains(&entries[i].key()) {
+            entries.remove(i);
+            excess -= 1;
+        }
+    }
+}
+
+/// The sessions in the saved layouts of all windows, open or not.
+/// `None` if a layout cannot be read, because its sessions are unknown.
+fn layout_sessions(dir: &Path) -> Option<Open> {
+    fn collect(value: &serde_json::Value, open: &mut Open) {
+        match value {
+            serde_json::Value::Array(items) => items.iter().for_each(|item| collect(item, open)),
+            serde_json::Value::Object(fields) => {
+                if let Some(saved) = fields.get("resume")
+                    && let Some(agent) = saved.get("agent")
+                    && let Ok(agent) = Agent::deserialize(agent)
+                    && let Some(id) = saved.get("id").and_then(|id| id.as_str())
+                    && let Some(id) = SessionId::parse(agent, id)
+                {
+                    open.insert((agent.command(), id));
+                }
+                fields.values().for_each(|field| collect(field, open));
+            }
+            _ => (),
+        }
+    }
+    let mut open = Open::new();
+    for entry in std::fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("layouts") && name.ends_with(".json") {
+            let layout = std::fs::read(entry.path()).ok()?;
+            collect(&serde_json::from_slice(&layout).ok()?, &mut open);
+        }
+    }
+    Some(open)
 }
 
 // Coalesce the initial title and first rename on the background writer.
@@ -252,7 +373,7 @@ fn persist(
     slot: WriterSlot,
     local: &Mutex<LocalEdits>,
     idle: Duration,
-    mut save: impl FnMut(&[Conversation]) -> std::io::Result<()>,
+    mut save: impl FnMut(&[Conversation], &Retention) -> std::io::Result<()>,
 ) {
     // Only the shared list owns edits. A failed batch survives an idle timeout
     // and is retried even when the user never opens another conversation.
@@ -283,9 +404,12 @@ fn persist(
             }
             Err(RecvTimeoutError::Timeout) => (),
         }
-        let batch = local.lock().unwrap().pending.clone();
+        let (batch, retention) = {
+            let local = local.lock().unwrap();
+            (local.pending.clone(), local.retention.clone())
+        };
         if !batch.is_empty() {
-            let mut result = save(&batch);
+            let mut result = save(&batch, &retention);
             // A window can close during the first coalescing interval. Give a
             // transient sharing violation a bounded retry even on that first flush.
             if closing
@@ -297,7 +421,7 @@ fn persist(
                 })
             {
                 thread::sleep(Duration::from_millis(50));
-                result = save(&batch);
+                result = save(&batch, &retention);
             }
             match result {
                 Ok(()) => {
@@ -507,7 +631,7 @@ mod tests {
         drop(tx);
         let local = Mutex::new(LocalEdits {
             pending: vec![conversation()],
-            revision: 0,
+            ..Default::default()
         });
         let mut calls = 0;
         persist(
@@ -515,7 +639,7 @@ mod tests {
             WriterSlot::default(),
             &local,
             Duration::from_secs(30),
-            |_| {
+            |_, _| {
                 calls += 1;
                 if calls == 1 {
                     return Err(std::io::Error::from_raw_os_error(32));
@@ -546,7 +670,7 @@ mod tests {
                 slot.clone(),
                 &local,
                 Duration::from_millis(10),
-                |batch| {
+                |batch, _| {
                     batches.push(batch.to_vec());
                     if batches.len() == 1 {
                         if close {
@@ -584,6 +708,99 @@ mod tests {
         item.agent = Agent::Claude;
         assert!(update(&mut entries, &item, true));
         assert_eq!(entries.len(), 2);
+    }
+
+    fn sessions(numbers: impl IntoIterator<Item = u128>) -> Vec<Conversation> {
+        let item = |n| Conversation {
+            id: codex_id(n),
+            ..conversation()
+        };
+        numbers.into_iter().map(item).collect()
+    }
+
+    #[test]
+    fn a_full_history_drops_the_least_recently_used_sessions_that_are_not_open() {
+        let open = |ids: &[u128]| -> Open {
+            ids.iter()
+                .map(|&n| (Agent::Codex.command(), codex_id(n)))
+                .collect()
+        };
+        let mut entries = sessions(1..=6);
+        trim(&mut entries, 6, &open(&[]));
+        assert_eq!(entries, sessions(1..=6));
+        trim(&mut entries, 4, &open(&[6]));
+        assert_eq!(entries, sessions([1, 2, 3, 6]));
+        // More open sessions than the limit all stay.
+        trim(&mut entries, 1, &open(&[2, 3, 6]));
+        assert_eq!(entries, sessions([2, 3, 6]));
+        // The same ID of another client is another session.
+        let other = Open::from([(Agent::Claude.command(), codex_id(6))]);
+        trim(&mut entries, 2, &other);
+        assert_eq!(entries, sessions([2, 3]));
+    }
+
+    #[test]
+    fn an_open_session_that_another_window_dropped_returns() {
+        let mut history = History::default();
+        history.entries = sessions(1..=3);
+        let open = Open::from([(Agent::Codex.command(), codex_id(3))]);
+        history.local.lock().unwrap().retention.open = open;
+        assert!(history.apply_shared(sessions([1])));
+        assert_eq!(history.entries(), sessions([3, 1]));
+        assert!(history.writer.is_some());
+    }
+
+    #[test]
+    fn using_an_old_session_again_makes_it_recent() {
+        let count = RECENT as u128 + 10;
+        let mut entries = sessions(1..=count);
+        let old = entries.last().unwrap().clone();
+        // An open but unused session keeps its place.
+        assert!(!update(&mut entries, &old, false));
+        assert!(update(&mut entries, &old, true));
+        assert_eq!(entries[0], old);
+        assert_eq!(entries.len() as u128, count);
+        let recent = entries[RECENT - 1].clone();
+        assert!(!update(&mut entries, &recent, true));
+    }
+
+    #[test]
+    fn sessions_in_the_layouts_of_all_windows_count_as_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        assert_eq!(layout_sessions(dir.path()), Some(Open::new()));
+        let layout = |id| {
+            let saved = serde_json::json!({
+                "agent": Agent::Codex, "id": codex_id(id), "auto_approve": false
+            });
+            serde_json::json!({ "Ubuntu": { "tabs": [{ "resume": saved }, { "id": 2 }] } })
+        };
+        write("layouts.json", &layout(1).to_string());
+        write("layouts-2.json", &layout(2).to_string());
+        write("window.json", "{");
+        let expected = [1, 2].map(|n| (Agent::Codex.command(), codex_id(n)));
+        assert_eq!(layout_sessions(dir.path()), Some(expected.into()));
+        // A new session makes room for itself, but not at the cost of open ones.
+        let retention = Retention {
+            limit: Some(3),
+            open: [(Agent::Codex.command(), codex_id(4))].into(),
+        };
+        let saved = |retention: &Retention| {
+            let mut entries = sessions([5, 3, 4, 2, 1]);
+            merge(&mut entries, &sessions([6]), retention, Some(dir.path()));
+            entries
+        };
+        assert_eq!(saved(&retention), sessions([4, 2, 1]));
+        let wider = Retention {
+            limit: Some(5),
+            ..retention.clone()
+        };
+        assert_eq!(saved(&wider), sessions([6, 5, 4, 2, 1]));
+        assert_eq!(saved(&Retention::default()).len(), 6);
+        // Nothing is dropped while a layout cannot be read.
+        write("layouts-3.json", "{");
+        assert_eq!(layout_sessions(dir.path()), None);
+        assert_eq!(saved(&retention).len(), 6);
     }
 
     #[test]

@@ -50,8 +50,10 @@ impl Workspace {
             return;
         };
         let host = self.hosts.host_of(&tab.directory).to_owned();
+        let limit = self.settings.history_limit();
         let host = self.hosts.get_mut(&host);
-        if host.is_some_and(|host| host.history.record(tab)) {
+        let open = || self.tabs.iter().flat_map(Tab::sessions).collect();
+        if host.is_some_and(|host| host.history.record(tab, limit, open)) {
             self.refresh_shared_search(false, true);
         }
     }

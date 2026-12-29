@@ -1,5 +1,6 @@
 use super::*;
 use crate::i18n::LanguagePreference;
+use crate::settings::HistoryLimit;
 use crate::workspace::CliState;
 
 impl Workspace {
@@ -344,7 +345,7 @@ impl Workspace {
             )
     }
 
-    pub(super) fn ai_options(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn ai_options(&self, compact: bool, cx: &Context<Self>) -> Div {
         let ink = self.ink();
         div().flex().flex_col()
             .child(self.option(
@@ -395,6 +396,29 @@ impl Workspace {
                     self.toggle("settings-restore-ai", self.settings().restore_ai)
                         .on_click(cx.listener(|app, _, _, cx| app.toggle_restore_ai(cx))),
                 ),
+            )
+            .child(
+                self.option(
+                    tr!("AI 历史保留数量", "AI history size"),
+                    tr!(
+                        "每个位置分别计算。超出后，下次更新历史时先移除最久未使用的会话。AI 客户端自己的记录不受影响。",
+                        "Counted for each location. Above it, the next change to the history removes the least recently used sessions. The AI clients keep their own records."
+                    ),
+                    compact,
+                )
+                .child(self.choices(
+                    "settings-history-limit",
+                    [
+                        (HistoryLimit::Few, "500", None),
+                        (HistoryLimit::Normal, "1000", None),
+                        (HistoryLimit::Many, "5000", None),
+                        (HistoryLimit::Unlimited, tr!("不限制", "Unlimited"), None),
+                    ],
+                    self.settings().ai_history_limit,
+                    compact,
+                    |app, limit, _, cx| app.set_history_limit(limit, cx),
+                    cx,
+                )),
             )
     }
 }

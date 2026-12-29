@@ -446,6 +446,16 @@ impl Workspace {
         self.save_settings(cx);
     }
 
+    /// A shorter history drops sessions only when it is saved next, so a wrong click can be undone.
+    pub(crate) fn set_history_limit(
+        &mut self,
+        limit: settings::HistoryLimit,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.ai_history_limit = limit;
+        self.save_settings(cx);
+    }
+
     pub(crate) fn toggle_system_notifications(&mut self, cx: &mut Context<Self>) {
         self.settings.system_notifications = !self.settings.system_notifications;
         self.save_settings(cx);

@@ -192,7 +192,7 @@ impl Workspace {
             Section::General => self.general_options(width, cx),
             Section::Appearance => self.appearance_options(width, page.theme_scope, cx),
             Section::Fonts => self.font_options(compact, cx),
-            Section::Ai => self.ai_options(cx),
+            Section::Ai => self.ai_options(compact, cx),
             Section::Shortcuts => unreachable!("the shortcut editor is active"),
         };
         div()

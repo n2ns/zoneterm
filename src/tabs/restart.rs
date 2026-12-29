@@ -122,6 +122,18 @@ impl Tab {
         Some((offer.agent, offer.thread.clone()?, offer.auto_approve))
     }
 
+    /// Every session that this terminal runs, resumes or offers to resume.
+    pub(crate) fn sessions(&self) -> impl Iterator<Item = (Agent, SessionId)> {
+        let offer = self.restart.as_ref();
+        [
+            self.agent.zip(self.thread.clone()),
+            self.pending_resume(),
+            offer.and_then(|offer| Some((offer.agent, offer.thread.clone()?))),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
     /// Where that session belongs. A shell below its client can be elsewhere.
     pub(crate) fn lost_cwd(&self) -> Option<&str> {
         let offer = self.restart.as_ref().filter(|offer| offer.lost)?;
