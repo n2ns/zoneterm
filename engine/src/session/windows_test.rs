@@ -24,10 +24,26 @@ $hook.StandardInput.Close()
 $hook.WaitForExit()
 "#;
 
+/// Windows keeps a folder while a shell is in it, and the shell of a closed session ends a little
+/// later.
+struct Folder(tempfile::TempDir);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while self.0.path().exists() && Instant::now() < end {
+            if std::fs::remove_dir_all(self.0.path()).is_err() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+}
+
 struct Terminal {
     session: Session,
     _wake: async_channel::Receiver<()>,
-    _folder: tempfile::TempDir,
+    // Dropped after the session.
+    _folder: Folder,
 }
 
 impl Terminal {
@@ -61,7 +77,7 @@ impl Terminal {
         Self {
             session,
             _wake: wake,
-            _folder: folder,
+            _folder: Folder(folder),
         }
     }
 

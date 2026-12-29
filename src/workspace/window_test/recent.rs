@@ -505,12 +505,12 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     let root = crate::root::join(&Host::Windows, &folder);
     let wsl = handle
         .update(cx, |app, _, cx| {
-            app.choose_launch_default(None, Some(LaunchDefault::Agent(Agent::Codex)), cx);
+            app.choose_launch_default(None, Some(LaunchDefault::Shell), cx);
             app.hosts.get_mut(&Host::Windows).unwrap().start_directory = folder.clone();
             app.project_roots().map(str::to_owned).collect::<Vec<_>>()
         })
         .unwrap();
-    // The launcher of a WSL terminal offers the other locations. No AI client starts there.
+    // The launcher of a WSL terminal offers the other locations.
     handle
         .update(cx, |app, win, cx| {
             let target = crate::workspace::LaunchTarget::Current(TMP.into());
@@ -713,7 +713,7 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
             host.pinned = pinned;
         })
         .unwrap();
-    // Windows cannot remove the folder that a shell is in.
+    // Windows cannot remove the folder that a shell is in, and a closed one ends a little later.
     handle
         .update(cx, |app, _, cx| {
             for id in app
@@ -726,4 +726,9 @@ pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
             }
         })
         .unwrap();
+    live::until(handle, cx, "the end of the shells", |_| {
+        let _ = std::fs::remove_dir_all(temporary.path());
+        !temporary.path().exists()
+    })
+    .await;
 }
