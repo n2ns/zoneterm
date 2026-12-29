@@ -2,13 +2,14 @@
 
 # ZoneTerm
 
-English | [简体中文](README.zh-CN.md)
-
 **A native terminal for Windows, macOS and Linux that keeps your shells, SSH hosts and AI coding clients in one window.**
+
+[![License](https://img.shields.io/github/license/n2ns/zoneterm?style=flat&label=License&color=64748b)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/n2ns/zoneterm?style=flat&label=Stars&color=e3b341&logo=github)](#-star-history)
 
 ZoneTerm groups terminals by host and folder and brings the layout back when you start it again. While Codex, Claude Code and other AI clients work, it shows which ones are busy, finished or waiting for you. It is written in Rust with GPUI and the Alacritty terminal engine.
 
-[Quick start](#quick-start) · [User guide](docs/user-guide.md) · [AI clients](docs/ai-clients.md) · [SSH hosts](docs/ssh.md) · [Development](docs/development.md)
+[Quick start](#quick-start) · [User guide](docs/user-guide.md) · [AI clients](docs/ai-clients.md) · [SSH hosts](docs/ssh.md) · [Development](docs/development.md) · [简体中文](README.zh-CN.md)
 
 ## Features
 
@@ -18,6 +19,8 @@ ZoneTerm groups terminals by host and folder and brings the layout back when you
 - **Sessions that come back.** ZoneTerm resumes an AI session by its exact ID, in the same tab or at the next start. It never guesses which one you meant.
 - **Files beside the terminal.** Browse folders, preview code, Markdown and images, edit text files and drop files on a terminal to insert their paths.
 - **Your look and keys.** Set themes for the application, a workspace or a single tab, and change fonts and shortcuts. The interface is available in English and Simplified Chinese.
+
+⭐ If ZoneTerm saves you from hunting for the terminal that waits for you, [star ZoneTerm on GitHub](https://github.com/n2ns/zoneterm).
 
 ## Platforms
 
@@ -60,6 +63,15 @@ You can change the choice for each client in **Settings → AI Agents → Auto-a
 ## Security
 
 Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+
+## ⭐ Star History
+
+<a href="https://www.star-history.com/#n2ns/zoneterm&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=n2ns/zoneterm&amp;type=Date&amp;theme=dark">
+    <img src="https://api.star-history.com/svg?repos=n2ns/zoneterm&amp;type=Date" alt="ZoneTerm Star History" width="100%">
+  </picture>
+</a>
 
 ## Licenses
 

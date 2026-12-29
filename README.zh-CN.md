@@ -2,13 +2,14 @@
 
 # ZoneTerm
 
-[English](README.md) | 简体中文
-
 **适用于 Windows、macOS 和 Linux 的原生终端，把 shell、SSH 主机和 AI 编程客户端放进同一个窗口。**
+
+[![License](https://img.shields.io/github/license/n2ns/zoneterm?style=flat&label=License&color=64748b)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/n2ns/zoneterm?style=flat&label=Stars&color=e3b341&logo=github)](#-star-增长记录)
 
 ZoneTerm 按主机和目录给终端分组，下次启动时恢复原来的布局。Codex、Claude Code 等 AI 客户端工作时，你能看到哪个在忙、哪个已完成、哪个在等你。它用 Rust 编写，基于 GPUI 和 Alacritty 的终端引擎。
 
-[快速开始](#快速开始) · [使用指南](docs/user-guide.md) · [AI 客户端](docs/ai-clients.md) · [SSH 主机](docs/ssh.md) · [开发](docs/development.md)
+[快速开始](#快速开始) · [使用指南](docs/user-guide.md) · [AI 客户端](docs/ai-clients.md) · [SSH 主机](docs/ssh.md) · [开发](docs/development.md) · [English](README.md)
 
 除本页外，其他文档目前只有英文版。
 
@@ -20,6 +21,8 @@ ZoneTerm 按主机和目录给终端分组，下次启动时恢复原来的布�
 - **会话可以接着用。** ZoneTerm 按准确的会话 ID 恢复 AI 会话，可以在原标签里恢复，也可以在下次启动时恢复，从不猜测你要的是哪一个。
 - **文件就在终端旁边。** 浏览目录，预览代码、Markdown 和图片，编辑文本文件，把文件拖到终端即可插入路径。
 - **外观和按键随你设置。** 可以为整个应用、单个工作区或单个标签设置主题，也可以更换字体和快捷键。界面有简体中文和英文。
+
+⭐ 如果 ZoneTerm 帮你省去了到处找终端的麻烦，欢迎在 [GitHub 上给 ZoneTerm 点个 Star](https://github.com/n2ns/zoneterm)。
 
 ## 支持的系统
 
@@ -62,6 +65,15 @@ Linux 版是新加的，[测试还不多](docs/linux.md)。除 Windows 终端外
 ## 安全
 
 请按 [SECURITY.md](SECURITY.md) 的说明私下报告漏洞。
+
+## ⭐ Star 增长记录
+
+<a href="https://www.star-history.com/#n2ns/zoneterm&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=n2ns/zoneterm&amp;type=Date&amp;theme=dark">
+    <img src="https://api.star-history.com/svg?repos=n2ns/zoneterm&amp;type=Date" alt="ZoneTerm Star 增长记录" width="100%">
+  </picture>
+</a>
 
 ## 许可证
 
