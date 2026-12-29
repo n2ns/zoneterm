@@ -45,9 +45,9 @@ impl TerminalFocus {
 }
 
 impl Workspace {
-    pub(super) fn clear_tab_input(&mut self) {
+    pub(super) fn clear_tab_input(&mut self, cx: &mut Context<Self>) {
+        self.save_edit(cx);
         self.text.cancel_composition();
-        self.text.edit = None;
         self.pointer.pressed.clear();
     }
 
@@ -57,6 +57,9 @@ impl Workspace {
 
     pub(super) fn set_window_active(&mut self, active: bool, cx: &mut Context<Self>) {
         self.terminal_focus.active = active;
+        if !active {
+            self.save_edit(cx);
+        }
         self.report_focus();
         cx.notify();
     }
@@ -112,11 +115,11 @@ impl Workspace {
         }
         self.overlays.context_menu = None;
         self.yield_preview(cx);
-        if self.active() != Some(id) || self.text.edit.is_some() {
+        self.save_edit(cx);
+        if self.active() != Some(id) {
             self.text.cancel_composition();
         }
         self.projects.select_tab(&self.tabs, index);
-        self.text.edit = None;
         self.error = None;
         self.sync_visible_tabs(cx);
         self.pointer.pressed.clear();

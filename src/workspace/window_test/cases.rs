@@ -126,6 +126,7 @@ impl Case {
             Drag => {
                 two_tabs(desktop, cx);
                 dragging::exercise(desktop, cx).await;
+                renaming::exercise(desktop, cx);
             }
             Alerts => {
                 let single = two_tabs(desktop, cx);

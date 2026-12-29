@@ -143,13 +143,14 @@ impl Workspace {
                 } else {
                     match name {
                         "escape" => {
-                            self.text.edit = None;
-                            self.error = None;
+                            self.cancel_rename(cx);
                         }
                         "enter" => self.submit(cx),
                         "backspace" => {
-                            edit.pop();
+                            edit.backspace();
                         }
+                        // The caret stays at the end of the name.
+                        "left" | "right" | "home" | "end" => edit.selected = false,
                         "u" if m == Modifiers::control() => edit.clear(),
                         _ => return,
                     }

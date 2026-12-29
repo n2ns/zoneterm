@@ -45,7 +45,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             app.open_find(win, cx);
             app.begin_edit(cx);
             app.commit("name", cx);
-            assert_eq!(app.text.edit.as_deref(), Some("name"));
+            assert_eq!(app.renaming(), Some("name"));
             app.text.edit = None;
             app.open_search(win, cx);
             app.open_settings(win, cx);

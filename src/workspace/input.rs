@@ -60,12 +60,13 @@ impl Workspace {
     }
 
     pub(crate) fn begin_edit(&mut self, cx: &mut Context<Self>) {
+        self.save_edit(cx);
         self.text.cancel_composition();
         // The macOS menu bar can start this while another field has the text input.
         self.overlays.search = None;
         self.overlays.find = None;
         self.error = None;
-        self.text.edit = self.current().map(|_| String::new());
+        self.text.edit = self.current().map(Rename::new);
         cx.notify();
     }
 
@@ -73,14 +74,22 @@ impl Workspace {
         if !self.text.marked.is_empty() {
             return;
         }
-        if let Some(name) = self.text.edit.take()
-            && let Some(tab) = self.current_mut()
+        self.save_edit(cx);
+    }
+
+    /// Save the name when the field loses the input. An unfinished composition is dropped.
+    pub(crate) fn save_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(edit) = self.text.edit.take() else {
+            return;
+        };
+        self.text.cancel_composition();
+        if edit.text != edit.initial
+            && let Some(tab) = self.tabs.get_mut(edit.id)
         {
-            let name = name.trim();
+            let name = edit.text.trim();
             tab.name = (!name.is_empty()).then(|| name.into());
-            let id = tab.id;
-            self.record_history(id);
-            self.refresh_search_tab(id);
+            self.record_history(edit.id);
+            self.refresh_search_tab(edit.id);
         }
         cx.notify();
     }
@@ -106,11 +115,7 @@ impl Workspace {
                 .unwrap()
                 .insert_query(text),
             Field::Rename => {
-                self.text
-                    .edit
-                    .as_mut()
-                    .unwrap()
-                    .extend(text.chars().filter(|c| !c.is_control()));
+                self.text.edit.as_mut().unwrap().insert(text);
                 self.error = None;
             }
             Field::Terminal if paste => {
@@ -161,8 +166,49 @@ pub(crate) struct TextInput {
     pub marked: String,
     /// The selection inside the composition, in UTF-16 code units.
     pub marked_selection: Range<usize>,
-    /// The rename field's text while renaming the active terminal.
-    pub edit: Option<String>,
+    /// The rename field, which replaces the name in the tab of the active terminal.
+    pub edit: Option<Rename>,
+}
+
+pub(crate) struct Rename {
+    pub id: usize,
+    pub text: String,
+    /// The name shown when the field opened. Leaving it unchanged keeps an automatic title.
+    initial: String,
+    /// The whole name is selected, so typing replaces it.
+    pub selected: bool,
+}
+
+impl Rename {
+    fn new(tab: &crate::Tab) -> Self {
+        let name = tab.display_name();
+        Self {
+            id: tab.id,
+            text: name.clone(),
+            initial: name,
+            selected: true,
+        }
+    }
+
+    fn insert(&mut self, text: &str) {
+        if std::mem::take(&mut self.selected) {
+            self.text.clear();
+        }
+        self.text.extend(text.chars().filter(|c| !c.is_control()));
+    }
+
+    fn backspace(&mut self) {
+        if std::mem::take(&mut self.selected) {
+            self.text.clear();
+        } else {
+            self.text.pop();
+        }
+    }
+
+    fn clear(&mut self) {
+        self.selected = false;
+        self.text.clear();
+    }
 }
 
 impl TextInput {

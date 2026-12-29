@@ -27,6 +27,7 @@ impl Workspace {
     }
 
     pub(crate) fn request_window_close(&mut self, win: &Window, cx: &mut Context<Self>) -> bool {
+        self.save_edit(cx);
         if self.overlays.pending_close.is_some() {
             return false;
         }

@@ -52,8 +52,8 @@ impl Find {
 impl Workspace {
     pub(super) fn open_find(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.active() else { return };
+        self.save_edit(cx);
         self.text.cancel_composition();
-        self.text.edit = None;
         self.pointer.pressed.clear();
         self.overlays.find = Some(Find {
             id,

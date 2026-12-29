@@ -107,7 +107,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
             handle
                 .update(cx, |app, _, cx| {
                     app.commit("rename123", cx);
-                    assert_eq!(app.text.edit.as_deref(), Some("rename123"));
+                    assert_eq!(app.renaming(), Some("rename123"));
                     assert!(!app.sidebar.peeking && app.sidebar.hidden);
                 })
                 .unwrap();

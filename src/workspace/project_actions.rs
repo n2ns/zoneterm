@@ -41,7 +41,7 @@ impl Workspace {
         if !self.projects.select(index, &mut self.hosts) {
             return;
         }
-        self.clear_tab_input();
+        self.clear_tab_input(cx);
         self.overlays.context_menu = None;
         self.yield_preview(cx);
         self.overlays.menu = None;
@@ -109,7 +109,7 @@ impl Workspace {
             self.alerts.notifications.dismiss(id);
         }
         if !matches!(after, AfterClose::Background) {
-            self.clear_tab_input();
+            self.clear_tab_input(cx);
         }
         match after {
             AfterClose::Background => {}

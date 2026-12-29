@@ -209,6 +209,18 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(crate) fn rename_selected(&self) -> bool {
+        self.text.edit.as_ref().is_some_and(|edit| edit.selected)
+    }
+
+    /// Keep the name and continue at its end.
+    pub(crate) fn deselect_rename(&mut self, cx: &mut Context<Self>) {
+        if let Some(edit) = &mut self.text.edit {
+            edit.selected = false;
+            cx.notify();
+        }
+    }
+
     /// GPUI started dragging a tab.
     pub(crate) fn start_terminal_drag(&mut self, drag: super::pointer::TerminalDrag) {
         self.pointer.drag = Some(drag);
@@ -389,8 +401,13 @@ impl Workspace {
     }
 
     /// Where the IME candidate window anchors, measured while painting.
-    pub(crate) fn set_caret(&mut self, bounds: gpui::Bounds<Pixels>) {
-        self.text.caret = bounds;
+    pub(crate) fn set_caret(&mut self, bounds: gpui::Bounds<Pixels>, window: &mut Window) {
+        if self.text.caret != bounds {
+            self.text.caret = bounds;
+            if cfg!(target_os = "linux") || !self.text.marked.is_empty() {
+                window.invalidate_character_coordinates();
+            }
+        }
     }
 
     pub(crate) fn start_sidebar_drag(&mut self, offset: Pixels) {

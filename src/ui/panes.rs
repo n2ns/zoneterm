@@ -1,10 +1,16 @@
 use super::*;
 use crate::panes::Destination;
 use crate::settings::FontTarget;
-use gpui::{DispatchPhase, MouseMoveEvent};
+use crate::workspace::input::Rename;
+use gpui::{DispatchPhase, MouseMoveEvent, Pixels};
+use std::{cell::Cell, rc::Rc};
 
 pub(super) fn close_label() -> &'static str {
     tr!("关闭终端", "Close Terminal")
+}
+
+fn on_name(bounds: Bounds<Pixels>, x: Pixels) -> bool {
+    bounds.left() <= x && x < bounds.right()
 }
 
 const TOOL_WIDTH: f32 = 28.;
@@ -121,6 +127,9 @@ impl Workspace {
             STRIP
         });
         let pinned = self.tabs().is_pinned(id);
+        let renaming = self.text().edit.as_ref().filter(|edit| edit.id == id);
+        let name_bounds = Rc::new(Cell::new(Bounds::default()));
+        let measured = name_bounds.clone();
         row()
             .id(("terminal-tab", id))
             .map(|button| self.file_target(button, id, cx))
@@ -149,8 +158,14 @@ impl Workspace {
                 if this.tab_bar_zoom_requested(event) {
                     this.zoom_pane(id, win, cx);
                 } else {
+                    // The first click on another tab only selects it.
+                    let rename =
+                        this.active() == Some(id) && on_name(name_bounds.get(), event.position().x);
                     this.focus().focus(win, cx);
                     this.activate(id, cx);
+                    if rename {
+                        this.begin_edit(cx);
+                    }
                 }
             }))
             .on_mouse_down(
@@ -174,27 +189,83 @@ impl Workspace {
             .when(tab.has_activity() && !tab.idle.sleeping, |s| {
                 s.child(ink.dot(tab.status))
             })
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .text_size(px(self.settings().tab_size as f32))
-                    .line_height(px(self.settings().tab_size as f32 + 6.))
-                    .text_color(rgb(ink.tab_text(active, background)))
-                    .when(single || !active, |s| {
-                        let group = if single { "pane-header" } else { "pane-tab" };
-                        s.group_hover(group, move |s| {
-                            s.text_color(rgb(ink.tab_text(selected, ink.color(HOVER))))
+            .children(renaming.map(|edit| self.rename_field(edit, ink, cx)))
+            .when(renaming.is_none(), |s| {
+                s.child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .flex_1()
+                        .on_children_prepainted(move |children, _, _| measured.set(children[0]))
+                        .text_size(px(self.settings().tab_size as f32))
+                        .line_height(px(self.settings().tab_size as f32 + 6.))
+                        .text_color(rgb(ink.tab_text(active, background)))
+                        .when(single || !active, |s| {
+                            let group = if single { "pane-header" } else { "pane-tab" };
+                            s.group_hover(group, move |s| {
+                                s.text_color(rgb(ink.tab_text(selected, ink.color(HOVER))))
+                            })
                         })
-                    })
-                    .when(active, |s| s.font_weight(FontWeight::MEDIUM))
-                    .child(tab.display_name()),
-            )
+                        .when(active, |s| s.font_weight(FontWeight::MEDIUM))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .when(active, |s| s.cursor_text())
+                                .child(tab.display_name()),
+                        ),
+                )
+            })
             .when(pinned && width > 92., |s| {
                 s.child(ink.glyph("pinned", 12., MUTED))
             })
             .children(drop_files::chips(&tab.view.previews, id, width, cx))
+    }
+
+    /// The field that replaces the name in a tab. It stays inside the tab, so nothing moves.
+    fn rename_field(&self, edit: &Rename, ink: Ink, cx: &Context<Self>) -> Stateful<Div> {
+        let id = edit.id;
+        let size = self.settings().tab_size as f32;
+        row()
+            .id(("rename", id))
+            .flex_1()
+            .min_w_0()
+            .max_w(px(20. * size))
+            .h(px((size + 10.).min(HEAD - 4.)))
+            // The border and padding surround the name, whose text keeps its place.
+            .ml(px(-5.))
+            .px(px(4.))
+            .overflow_hidden()
+            .rounded(px(3.))
+            .border_1()
+            .border_color(ink.focus())
+            .bg(ink.rgb(colors::BACKGROUND))
+            .text_size(px(size))
+            .line_height(px(size + 6.))
+            .text_color(ink.rgb(TEXT))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_text()
+            // A press here must not drag the tab.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(
+                cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| this.save_edit(cx)),
+            )
+            .on_click(cx.listener(move |this, event: &ClickEvent, win, cx| {
+                cx.stop_propagation();
+                // The first click of a double click on the name opened this field.
+                if this.tab_bar_zoom_requested(event) && this.rename_selected() {
+                    this.zoom_pane(id, win, cx);
+                } else if event.click_count() == 1 {
+                    this.deselect_rename(cx);
+                }
+            }))
+            .child(self.text_field(
+                &edit.text,
+                tr!("终端名称", "Terminal name"),
+                edit.selected,
+                ink,
+                cx,
+            ))
     }
 
     pub(super) fn pane(
@@ -234,6 +305,14 @@ impl Workspace {
                 members[bar.start..bar.start + bar.count]
                     .iter()
                     .map(|&t| self.tab_label(t, t == id, bar.width, cx)),
+            )
+            // Without room for a tab, the field takes the free space of the title.
+            .children(
+                self.text()
+                    .edit
+                    .as_ref()
+                    .filter(|edit| bar.count == 0 && edit.id == id)
+                    .map(|edit| self.rename_field(edit, ink, cx).ml(px(2.))),
             )
             .child(
                 div()
@@ -326,12 +405,11 @@ impl Workspace {
             .border_color(rgb(divider))
             .when(rect.left > 0., |s| s.border_l_1())
             .when(rect.top > 0., |s| s.border_t_1())
-            .when(self.text().edit.is_none(), |s| s.child(header))
+            .child(header)
             .child(self.terminal(id, cx))
             .when_some(
                 tab.restart_offer().filter(|offer| {
                     offer.visible
-                        && self.text().edit.is_none()
                         && self
                             .overlays()
                             .find
@@ -340,7 +418,7 @@ impl Workspace {
                 }),
                 |s, offer| s.child(self.restart_bar(id, offer, ink, width, cx)),
             )
-            .when(tab.disconnected && self.text().edit.is_none(), |s| {
+            .when(tab.disconnected, |s| {
                 s.child(self.reconnect_bar(id, ink, width, cx))
             })
             .when_some(
@@ -462,7 +540,7 @@ impl Workspace {
         })?;
         let target = self.panes()[index];
         let members = self.panes().members(target);
-        if self.text().edit.is_none() && y - rect.top < HEAD {
+        if y - rect.top < HEAD {
             let bar = self.tab_bar(self.panes().groups(), target, rect);
             let offset =
                 x - rect.left - tab_gutter(rect.width) - if rect.left > 0. { 1. } else { 0. };
@@ -552,9 +630,7 @@ impl Workspace {
             );
         }
         let inserting = columns.len() > self.panes().len();
-        // Draw the preview only over the content. The rename field
-        // already occupies space outside the split container.
-        let header_height = if self.text().edit.is_none() { HEAD } else { 0. };
+        // Draw the preview only over the content.
         Some(
             div()
                 .absolute()
@@ -564,9 +640,7 @@ impl Workspace {
                 .child(
                     row()
                         .absolute()
-                        .top(px(rect.top
-                            + header_height
-                            + if rect.top > 0. { 1. } else { 0. }))
+                        .top(px(rect.top + HEAD + if rect.top > 0. { 1. } else { 0. }))
                         .bottom(px(area.height - rect.top - rect.height + TAB_TOP))
                         .left(px(left))
                         .w(px(frame_width))

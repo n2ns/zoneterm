@@ -179,7 +179,7 @@ impl Workspace {
             self.sidebar.collapsed.remove(&closed.root);
         }
         if closed.was_active {
-            self.clear_tab_input();
+            self.clear_tab_input(cx);
             if let Some(next) = closed.next {
                 // A shell that ends on its own does not interrupt an edit.
                 let edited = self.overlays.preview.take_if(|preview| preview.unsaved());

@@ -92,7 +92,7 @@ impl Workspace {
     ) {
         self.close_find(cx);
         self.text.cancel_composition();
-        self.text.edit = None;
+        self.save_edit(cx);
         self.overlays.menu = None;
         self.pointer.pressed.clear();
         self.focus.focus(win, cx);
@@ -226,7 +226,7 @@ impl Workspace {
         if target.deliver(&tab.session, |mode| {
             paste_bytes(&text, mode.contains(TermMode::BRACKETED_PASTE))
         }) {
-            self.text.edit = None;
+            self.save_edit(cx);
             self.close_find(cx);
             self.close_preview(win, cx);
         } else {

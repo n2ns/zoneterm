@@ -7,7 +7,7 @@ use gpui::{Window, px};
 pub(crate) const TITLE: f32 = 38.;
 /// The height of the status bar.
 pub(crate) const FOOT: f32 = 22.;
-/// The height of the title of a pane, and of the field that renames a terminal.
+/// The height of the title of a pane.
 pub(crate) const HEAD: f32 = 32.;
 /// The width of the buttons beside the sidebar, which stay when it is hidden.
 pub(crate) const RAIL_WIDTH: f32 = 48.;
@@ -55,9 +55,8 @@ impl Workspace {
     pub(crate) fn pane_area(&self, window: &Window) -> Area {
         let width = f32::from(window.viewport_size().width);
         let sidebar = self.rail_width(width, self.panes().layout().outer_count(self.panes().len()));
-        let top = if self.fullscreen() { 0. } else { TITLE }
-            + if self.text().edit.is_some() { HEAD } else { 0. }
-            + self.error_height(width - sidebar, window);
+        let top =
+            if self.fullscreen() { 0. } else { TITLE } + self.error_height(width - sidebar, window);
         Area {
             left: sidebar,
             top,

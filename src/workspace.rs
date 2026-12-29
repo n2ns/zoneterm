@@ -242,6 +242,7 @@ impl Workspace {
         self.tabs.get(self.active()?)
     }
 
+    #[cfg(any(test, feature = "window-test"))]
     pub(super) fn current_mut(&mut self) -> Option<&mut Tab> {
         self.tabs.get_mut(self.active()?)
     }

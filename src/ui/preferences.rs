@@ -70,7 +70,7 @@ impl Workspace {
                                         ElementInputHandler::new(bounds, view.clone()),
                                         cx,
                                     );
-                                    view.update(cx, |app, _| app.set_caret(bounds));
+                                    view.update(cx, |app, _| app.set_caret(bounds, win));
                                     win.paint_quad(gpui::fill(bounds, ink.rgb(MINT)));
                                 },
                             )

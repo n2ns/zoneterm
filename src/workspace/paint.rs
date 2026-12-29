@@ -1,8 +1,7 @@
 //! Painting a terminal grid, which also updates the terminal size and the IME caret.
 
-use super::geometry::TITLE;
 use super::*;
-use gpui::{Bounds, point, px, size};
+use gpui::{Bounds, px};
 
 impl Workspace {
     /// Paint terminal `id` into `bounds`, resizing its PTY to fit. `active` means it
@@ -59,16 +58,6 @@ impl Workspace {
         }
         if refresh {
             self.refresh_find(id, cx);
-        }
-        if self.text.edit.is_some() && Some(id) == self.projects.panes().visible().first().copied()
-        {
-            self.text.caret = Bounds::new(
-                point(
-                    bounds.left() + px(32.),
-                    px(if self.fullscreen() { 13. } else { TITLE + 13. }),
-                ),
-                size(px(2.), px(22.)),
-            );
         }
     }
 }

@@ -362,53 +362,6 @@ impl Workspace {
             )
             .child(self.inbox_button(cx))
     }
-
-    pub(crate) fn edit_header(&self, value: &str, cx: &Context<Self>) -> Div {
-        let ink = self.ink();
-        row()
-            .h(px(HEAD))
-            .bg(ink.rgb(STRIP))
-            .flex_none()
-            .w_full()
-            .px(px(14.))
-            .gap_2()
-            .child(ink.glyph("edit", 16., MINT))
-            .child(
-                row()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(32.))
-                    .px_2()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(ink.rgb(0x4fb89d))
-                    .bg(ink.rgb(colors::BACKGROUND))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_ellipsis_start()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .when(value.is_empty() && self.text().marked.is_empty(), |s| {
-                                s.text_color(ink.rgb(QUIET))
-                            })
-                            .child(if value.is_empty() && self.text().marked.is_empty() {
-                                tr!("终端名称", "Terminal name").to_owned()
-                            } else {
-                                format!("{}{}▏", value, self.composed().as_str())
-                            }),
-                    ),
-            )
-            .child(
-                ink.tool(0, "check", tr!("确认改名", "Rename"))
-                    .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
-            )
-            .child(
-                ink.tool(0, "close", tr!("取消", "Cancel"))
-                    .on_click(cx.listener(|this, _, _, cx| this.cancel_rename(cx))),
-            )
-    }
 }
 
 impl Workspace {
@@ -506,9 +459,6 @@ impl Render for Workspace {
             .flex_1()
             .min_w_0()
             .h_full()
-            .when_some(self.text().edit.as_deref(), |s, v| {
-                s.child(self.edit_header(v, cx))
-            })
             .when_some(self.error().clone(), |s, e| {
                 let height = self.error_height(area.width, window);
                 let message = div()
@@ -531,9 +481,7 @@ impl Render for Workspace {
                 s.child(self.file_preview(preview, cx))
             })
             .when(
-                self.overlays().preview.is_none()
-                    && self.panes().is_empty()
-                    && self.text().edit.is_none(),
+                self.overlays().preview.is_none() && self.panes().is_empty(),
                 |s| {
                     s.child(if self.tabs().is_empty() {
                         self.start_page(area.width, cx).into_any_element()

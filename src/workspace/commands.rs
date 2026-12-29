@@ -23,6 +23,10 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Every other command takes the input away from the rename field.
+        if action != Action::Paste {
+            self.save_edit(cx);
+        }
         if self.overlays.preview.is_some() {
             match action {
                 Action::Close => return self.close_preview(win, cx),

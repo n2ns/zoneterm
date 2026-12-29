@@ -19,11 +19,28 @@ impl Workspace {
         ink: Ink,
         cx: &Context<Self>,
     ) -> Div {
+        self.text_field(query, hint, false, ink, cx)
+    }
+
+    /// A one-line field with the caret at the end. The next input replaces a `selected` text.
+    pub(super) fn text_field(
+        &self,
+        query: &str,
+        hint: &'static str,
+        selected: bool,
+        ink: Ink,
+        cx: &Context<Self>,
+    ) -> Div {
         let view = cx.entity();
         let composed = self.composed();
         let (marked, caret) =
             crate::workspace::input::marked_text(&composed, self.text().marked_selection.end);
         let (before, after) = marked.split_at(caret);
+        let (query, selected) = if selected && !marked.is_empty() {
+            ("", false)
+        } else {
+            (query, selected)
+        };
         // GPUI copies the text that it draws and does not erase it. An answer that a login
         // shows, such as a one-time code, is drawn by character, so no copy holds all of it.
         let apart = self.overlays().prompt.as_ref().is_some_and(Prompt::echoes);
@@ -44,6 +61,7 @@ impl Workspace {
                     .text_ellipsis_start()
                     .overflow_hidden()
                     .whitespace_nowrap()
+                    .when(selected, |s| s.bg(ink.drop_fill(0x50)))
                     .when(apart, |s| s.flex().justify_end())
                     .children(pieces(query, before)),
             )
@@ -61,7 +79,7 @@ impl Workspace {
                             ElementInputHandler::new(bounds, view.clone()),
                             cx,
                         );
-                        view.update(cx, |app, _| app.set_caret(bounds));
+                        view.update(cx, |app, _| app.set_caret(bounds, win));
                         win.paint_quad(gpui::fill(bounds, ink.rgb(MINT)));
                     },
                 )

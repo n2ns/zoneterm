@@ -71,6 +71,7 @@ mod navigation;
 mod offscreen;
 mod picker;
 mod recent;
+mod renaming;
 // Notification clicks are simulated through the Windows tray.
 pub(crate) mod session_alerts;
 mod settings_page;
@@ -220,6 +221,12 @@ fn assert_split_themes(app: &Workspace, win: &gpui::Window) {
                 app.active()
             );
         }
+    }
+}
+
+impl Workspace {
+    fn renaming(&self) -> Option<&str> {
+        self.text.edit.as_ref().map(|edit| edit.text.as_str())
     }
 }
 

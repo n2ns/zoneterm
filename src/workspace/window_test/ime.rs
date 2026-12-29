@@ -157,7 +157,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     press(handle, cx, &[VK_N]).await;
     pause(cx, 300).await;
     let english = handle
-        .update(cx, |app, _, _| app.text.edit.as_deref() == Some("n"))
+        .update(cx, |app, _, _| app.renaming() == Some("n"))
         .unwrap();
     if english {
         press(handle, cx, &[VK_BACK]).await;
@@ -167,9 +167,7 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     }
     word(handle, cx, "nihao").await;
     handle
-        .update(cx, |app, _, _| {
-            assert_eq!(app.text.edit.as_deref(), Some("你好"))
-        })
+        .update(cx, |app, _, _| assert_eq!(app.renaming(), Some("你好")))
         .unwrap();
     press(handle, cx, &[VK_RETURN]).await;
     handle
@@ -231,7 +229,7 @@ async fn shells(handle: Handle, cx: &mut gpui::AsyncApp) {
     handle.update(cx, |app, _, cx| app.begin_edit(cx)).unwrap();
     pause(cx, 150).await;
     word(handle, cx, "zhongwen").await;
-    click(handle, cx, 1100., 52.).await;
+    press(handle, cx, &[VK_RETURN]).await;
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.current().unwrap().name.as_deref(), Some("中文"));
