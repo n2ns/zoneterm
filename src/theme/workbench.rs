@@ -77,7 +77,7 @@ pub(crate) const CURRENT: Color = Color::palette(0x262b2e, |p| p.selected);
 pub(crate) const SELECTED: Color = Color::palette(0x20332f, |p| p.accent_bg);
 pub(crate) const ACCENT_TINT: Color = Color::palette(0x182e2c, |p| p.accent_bg);
 pub(crate) const ACCENT_DEEP: Color = Color::palette(0x143933, |p| p.accent_bg);
-/// The main button of a page.
+/// The main button of a page, and the one that hands off to an AI.
 pub(crate) const ACTION_BG: Color = Color::palette(0x203e38, |p| p.accent_bg);
 pub(crate) const ACTION_HOVER: Color = Color::palette(0x2c534a, |p| p.accent_hover);
 /// The button that confirms a dialog.
