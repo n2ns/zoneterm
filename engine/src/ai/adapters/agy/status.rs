@@ -1,14 +1,16 @@
-pub(crate) use crate::ai::status::{NoOwner as Owner, NoRules as State, default_display_title as display_title};
+pub(crate) use crate::ai::status::{
+    NoOwner as Owner, NoRules as State, default_display_title as display_title,
+};
 use crate::ai::{
     activity::Status,
     status::{Clear, PROMPT_DEPTH, StatusSpec, Turn, common_line, scan},
 };
-use n2n_protocol::reports::Event;
 use alacritty_terminal::{
     grid::{Dimensions, Grid},
     index::Line,
     term::cell::{Cell, LineLength},
 };
+use n2n_protocol::reports::Event;
 
 pub(crate) const STATUS: StatusSpec = StatusSpec {
     source: crate::ai::status::Source::Extension,

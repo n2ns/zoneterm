@@ -1,5 +1,6 @@
 pub(crate) use crate::ai::status::{
-    NoOwner as Owner, NoRules as State, default_display_title as display_title, no_native_status as native_status,
+    NoOwner as Owner, NoRules as State, default_display_title as display_title,
+    no_native_status as native_status,
 };
 use crate::ai::{
     activity::Status,

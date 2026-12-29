@@ -50,8 +50,14 @@ mod tests {
             assert_eq!(decode(record.as_bytes()), Some(Event::Waiting));
             if !dialog.is_empty() {
                 let id = format!(":id=startup/{dialog}");
-                assert_eq!(decode(format!("{record}{id}").as_bytes()), Some(Event::Waiting));
-                assert_eq!(decode(format!("state=clear{id}").as_bytes()), Some(Event::Clear));
+                assert_eq!(
+                    decode(format!("{record}{id}").as_bytes()),
+                    Some(Event::Waiting)
+                );
+                assert_eq!(
+                    decode(format!("state=clear{id}").as_bytes()),
+                    Some(Event::Clear)
+                );
             }
         }
     }

@@ -1,6 +1,6 @@
+pub(crate) use super::rules::State;
 use crate::Status;
 use crate::ai::status::{Clear, PROMPT_DEPTH, StatusSpec, Turn, scan};
-pub(crate) use super::rules::State;
 pub(crate) use crate::ai::status::{
     NoOwner as Owner, common_footer as footer, default_display_title as display_title,
     no_native_status as native_status,

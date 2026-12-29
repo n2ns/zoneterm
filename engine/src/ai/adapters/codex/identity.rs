@@ -128,8 +128,8 @@ fn thread_id(argv: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use n2n_protocol::reports::signature;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use n2n_protocol::reports::signature;
 
     const TOKEN: &[u8] = b"dummy-token-replace-me";
     const NOW: u64 = 1795543200;

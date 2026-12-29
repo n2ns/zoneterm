@@ -1,6 +1,6 @@
 pub(crate) use super::identity::Owner;
-pub(crate) use crate::ai::status::{NoRules as State, common_footer as footer};
 use crate::ai::status::{Clear, StatusSpec, Turn};
+pub(crate) use crate::ai::status::{NoRules as State, common_footer as footer};
 use n2n_protocol::reports::{Event, osc};
 
 // Codex can report running during startup. Only done confirms a successful turn.

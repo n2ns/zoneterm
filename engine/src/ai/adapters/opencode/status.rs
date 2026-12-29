@@ -19,11 +19,11 @@ pub(crate) fn display_title<'a>(title: &'a str, _: &str) -> &'a str {
 
 #[cfg(test)]
 mod tests {
-    use n2n_protocol::reports::signature;
     use crate::ai::{
         activity::{Activity, Status},
         identity::Binding,
     };
+    use n2n_protocol::reports::signature;
     const FIRST: &str = "ses_012345abcdefABCxyz01234567";
     const SECOND: &str = "ses_012345abcdefABCxyz01234568";
 
