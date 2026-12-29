@@ -48,7 +48,7 @@ impl Workspace {
                         tr!("显示隐藏目录", "Show hidden directories")
                     },
                 )
-                .when(show_hidden, |s| s.bg(ink.rgb(0x20332f)))
+                .when(show_hidden, |s| s.bg(ink.rgb(SELECTED)))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden_directories(cx))),
             )
             .child(self.dialog_close(cancel, cx));
@@ -58,7 +58,7 @@ impl Workspace {
             .gap(px(9.))
             .rounded(px(7.))
             .px(px(5.))
-            .bg(ink.rgb(colors::BACKGROUND))
+            .bg(ink.rgb(CANVAS))
             .border_1()
             .border_color(ink.rgb(BORDER))
             .child(self.picker_host(picker, cx))
@@ -77,7 +77,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_size(self.settings().ui_px(13.))
-                    .text_color(ink.rgb(if offline { MUTED } else { 0xbcc1ca }))
+                    .text_color(ink.rgb(if offline { MUTED } else { PATH_TEXT }))
                     .child(if offline {
                         tr!("未连接", "Not connected").to_owned()
                     } else {
@@ -123,7 +123,7 @@ impl Workspace {
                     .px(px(9.))
                     .py(px(density.picker_recent.0))
                     .mb(px(density.picker_recent.1))
-                    .when(selected, |s| s.bg(ink.rgb(0x20332f)))
+                    .when(selected, |s| s.bg(ink.rgb(SELECTED)))
                     .when(!selected, |s| s.hover(move |s| s.bg(ink.rgb(HOVER))))
                     .child(
                         div()
@@ -198,7 +198,7 @@ impl Workspace {
                                                 .cursor_pointer()
                                                 .text_size(this.settings().ui_px(14.))
                                                 .text_color(ink.rgb(TEXT))
-                                                .when(selected, |s| s.bg(ink.rgb(0x20332f)))
+                                                .when(selected, |s| s.bg(ink.rgb(SELECTED)))
                                                 .when(!selected, |s| {
                                                     s.hover(move |s| s.bg(ink.rgb(HOVER)))
                                                 })
@@ -263,7 +263,7 @@ impl Workspace {
                     .rounded(px(6.))
                     .border_1()
                     .border_color(ink.rgb(BORDER))
-                    .text_color(ink.rgb(0xc4c8d0))
+                    .text_color(ink.rgb(SUBTLE))
                     .cursor_pointer()
                     .hover(move |s| s.bg(ink.rgb(HOVER)).text_color(ink.rgb(TEXT)))
                     .child(tr!("取消", "Cancel"))
@@ -277,9 +277,9 @@ impl Workspace {
                     .h(px(32.).max(self.settings().ui_px(26.)))
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(ink.rgb(0x395d53))
-                    .bg(ink.rgb(0x203b34))
-                    .text_color(ink.rgb(0xb4efda))
+                    .border_color(ink.rgb(CONFIRM_BORDER))
+                    .bg(ink.rgb(CONFIRM_BG))
+                    .text_color(ink.rgb(CONFIRM_TEXT))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(if failed {
                         tr!("重试", "Retry")
@@ -289,15 +289,18 @@ impl Workspace {
                     .when(!ready && !failed, |s| s.opacity(0.4))
                     .when(ready || failed, |s| {
                         s.cursor_pointer()
-                            .hover(move |s| s.bg(ink.rgb(0x284c42)).border_color(ink.rgb(0x517e70)))
-                            .active(move |s| s.bg(ink.rgb(0x1b312c)))
+                            .hover(move |s| {
+                                s.bg(ink.rgb(CONFIRM_HOVER))
+                                    .border_color(ink.rgb(CONFIRM_BORDER_HOVER))
+                            })
+                            .active(move |s| s.bg(ink.rgb(CONFIRM_PRESSED)))
                             .on_click(
                                 cx.listener(|this, _, win, cx| this.folder_key("enter", win, cx)),
                             )
                     }),
             );
         dialogs::dialog(
-            self.large_dialog(0x383a41, window)
+            self.large_dialog(POPUP_BORDER, window)
                 .px(px(18.))
                 .child(title)
                 .child(address)
@@ -337,7 +340,7 @@ impl Workspace {
             .cursor_pointer()
             .text_size(self.settings().ui_px(13.))
             .text_color(ink.rgb(MINT))
-            .bg(ink.rgb(0x20332f))
+            .bg(ink.rgb(SELECTED))
             .hover(move |s| s.bg(ink.rgb(HOVER)))
             .children(icon)
             .child(div().min_w_0().truncate().child(label))
@@ -385,7 +388,7 @@ impl Workspace {
             .rounded(px(8.))
             .shadow_md()
             .border_1()
-            .border_color(ink.rgb(0x383941))
+            .border_color(ink.rgb(POPUP_BORDER))
             .bg(ink.rgb(POPUP_BG))
             .text_size(self.settings().ui_px(13.))
             .text_color(ink.rgb(TEXT))
@@ -400,7 +403,7 @@ impl Workspace {
                         let selected = host.id == picker.host;
                         item()
                             .id(("picker-host", i))
-                            .when(selected, |s| s.bg(ink.rgb(0x20332f)))
+                            .when(selected, |s| s.bg(ink.rgb(SELECTED)))
                             .child(ink.glyph(host.icon(), 15., if selected { MINT } else { MUTED }))
                             .child(self.location_name(host))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -463,7 +466,7 @@ impl Workspace {
                     .flex_none()
                     .text_size(self.settings().ui_px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(ink.rgb(0xffaaa0))
+                    .text_color(ink.rgb(ERROR))
                     .child(if picker.connecting {
                         tr_fmt!("无法连接 {alias}", "Could not connect to {alias}")
                     } else {
@@ -483,7 +486,7 @@ impl Workspace {
                         .px(px(10.))
                         .py(px(7.))
                         .rounded(px(6.))
-                        .bg(ink.rgb(colors::BACKGROUND))
+                        .bg(ink.rgb(CANVAS))
                         .text_color(ink.rgb(TEXT))
                         .child(details.to_owned()),
                 )

@@ -114,7 +114,7 @@ impl Workspace {
             .px(gpui::relative(0.05))
             .py(body)
             .overflow_hidden()
-            .bg(ink.rgb(colors::BACKGROUND))
+            .bg(ink.rgb(CANVAS))
             .font(FontTarget::Markdown.font(settings))
             .text_size(body)
             .line_height(gpui::relative(1.5))
@@ -127,24 +127,16 @@ impl Workspace {
         let settings = self.settings();
         let body = FontTarget::Markdown.preview_size(settings);
         let border = ink.rgb(BORDER);
-        let foreground = ink.rgb(colors::FOREGROUND);
-        let rule = ink.rgb(colors::BACKGROUND).blend(foreground.opacity(0.25));
-        let link = rgb(readable(
-            if ink.light { 0x0969da } else { 0x58a6ff },
-            ink.color(colors::BACKGROUND),
-            Role::Alert,
-        ));
-        let literal = rgb(readable(
-            if ink.light { 0x8250df } else { 0xd2a8ff },
-            ink.color(HOVER),
-            Role::Alert,
-        ));
+        let foreground = ink.rgb(CANVAS_TEXT);
+        let rule = ink.rgb(CANVAS).blend(foreground.opacity(0.25));
+        let link = rgb(readable(ink.color(LINK), ink.color(CANVAS), Role::Alert));
+        let literal = rgb(readable(ink.color(CODE), ink.color(HOVER), Role::Alert));
         let code = StyleRefinement::default()
             .font(FontTarget::Preview.font(settings))
             .text_size(FontTarget::Preview.preview_size(settings));
         // Shrink columns and wrap cells first. Only the table scrolls when
         // its minimum column widths cannot fit in the current viewport.
-        let mut table = StyleRefinement::default().bg(ink.rgb(colors::BACKGROUND));
+        let mut table = StyleRefinement::default().bg(ink.rgb(CANVAS));
         table.overflow.x = Some(gpui::Overflow::Scroll);
         let style = TextViewStyle::default()
             .with_dark(!ink.light)

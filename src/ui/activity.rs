@@ -208,7 +208,7 @@ impl Workspace {
             .py(px(density.item_padding))
             .cursor_pointer()
             .hover(move |s| s.bg(ink.rgb(HOVER)))
-            .when(self.active() == Some(id), |s| s.bg(ink.rgb(0x262b2e)))
+            .when(self.active() == Some(id), |s| s.bg(ink.rgb(CURRENT)))
             .child(label)
             .when_some(reply.filter(|_| !two_lines), |s, text| {
                 s.child(details().truncate().child(text.to_string()))

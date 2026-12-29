@@ -193,7 +193,7 @@ async fn first_start(t: Desktop, cx: &mut gpui::AsyncApp) {
 }
 
 fn assert_split_themes(app: &Workspace, win: &gpui::Window) {
-    use crate::theme::{Ink, STRIP, Theme};
+    use crate::theme::{CANVAS, Ink, STRIP, Theme};
     let image = win.render_to_image().unwrap();
     let scale = image.width() as f32 / f32::from(win.viewport_size().width);
     // Sample below the label and tool glyphs, clear of the focus line.
@@ -207,7 +207,7 @@ fn assert_split_themes(app: &Workspace, win: &gpui::Window) {
         let bounds = app.tabs.get(id).unwrap().view.bounds;
         let ink = Ink::new(theme, win.appearance());
         let header = if app.active() == Some(id) {
-            colors::BACKGROUND
+            CANVAS
         } else {
             STRIP
         };

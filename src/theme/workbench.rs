@@ -1,18 +1,105 @@
-//! Map native dark UI colors to the active workbench palette.
+//! The colors of ZoneTerm's own interface in every theme.
 use super::Theme;
 use crate::colors;
 
-pub(crate) const MINT: u32 = 0x78e1c1;
-pub(crate) const TEXT: u32 = 0xe9e9ed;
-pub(crate) const MUTED: u32 = 0xa3a5af;
-pub(crate) const QUIET: u32 = 0x888b97;
-pub(crate) const BORDER: u32 = 0x2a2b31;
-pub(crate) const PANE_DIVIDER: u32 = 0x606b7c;
-pub(crate) const PANEL: u32 = 0x17181c;
-pub(crate) const HOVER: u32 = 0x24252b;
-pub(crate) const STRIP: u32 = 0x15161a;
-pub(crate) const TITLE_BG: u32 = 0x1b1c1e;
-pub(crate) const POPUP_BG: u32 = 0x202125;
+/// A color of ZoneTerm's own interface. Every one is a constant below, so none can miss a theme.
+#[derive(Clone, Copy)]
+pub(crate) struct Color {
+    dark: u32,
+    others: Others,
+}
+
+/// Where a color comes from outside the native dark theme.
+#[derive(Clone, Copy)]
+enum Others {
+    Palette(fn(&Workbench) -> u32),
+    /// The accent of a preset, and this color in the native light theme.
+    Accent(u32),
+    /// This color in every light theme, and the dark one in the others.
+    Fixed(u32),
+}
+
+impl Color {
+    const fn palette(dark: u32, pick: fn(&Workbench) -> u32) -> Self {
+        Self {
+            dark,
+            others: Others::Palette(pick),
+        }
+    }
+
+    const fn accent(dark: u32, light: u32) -> Self {
+        Self {
+            dark,
+            others: Others::Accent(light),
+        }
+    }
+
+    const fn fixed(dark: u32, light: u32) -> Self {
+        Self {
+            dark,
+            others: Others::Fixed(light),
+        }
+    }
+}
+
+/// The background of a terminal and of the pages in its place.
+pub(crate) const CANVAS: Color = Color::palette(colors::BACKGROUND, |p| p.background);
+pub(crate) const CANVAS_TEXT: Color = Color::palette(colors::FOREGROUND, |p| p.foreground);
+pub(crate) const TEXT: Color = Color::palette(0xe9e9ed, |p| p.text);
+/// Text between `TEXT` and `MUTED`.
+pub(crate) const SUBTLE: Color = Color::palette(0xc6c7ce, |p| p.subtle);
+pub(crate) const PATH_TEXT: Color = Color::palette(0xbcc1ca, |p| p.subtle);
+pub(crate) const HOST_TEXT: Color = Color::palette(0xb8bac3, |p| p.subtle);
+pub(crate) const MUTED: Color = Color::palette(0xa3a5af, |p| p.muted);
+pub(crate) const QUIET: Color = Color::palette(0x888b97, |p| p.quiet);
+pub(crate) const MINT: Color = Color::palette(0x78e1c1, |p| p.mint);
+pub(crate) const ACCENT: Color = Color::palette(0x4fb89d, |p| p.accent);
+pub(crate) const BORDER: Color = Color::palette(0x2a2b31, |p| p.border);
+/// The border of popups, menus and dialogs.
+pub(crate) const POPUP_BORDER: Color = Color::palette(0x383a41, |p| p.strong_border);
+pub(crate) const PANE_DIVIDER: Color = Color::palette(0x606b7c, |p| p.divider);
+pub(crate) const PANEL: Color = Color::palette(0x17181c, |p| p.panel);
+pub(crate) const STRIP: Color = Color::palette(0x15161a, |p| p.strip);
+pub(crate) const TITLE_BG: Color = Color::palette(0x1b1c1e, |p| p.title);
+pub(crate) const POPUP_BG: Color = Color::palette(0x202125, |p| p.inactive_title);
+pub(crate) const TAB_BG: Color = Color::palette(0x1b1c21, |p| p.tab);
+pub(crate) const FIELD_BG: Color = Color::palette(0x222329, |p| p.input);
+/// The row or button under the pointer.
+pub(crate) const HOVER: Color = Color::palette(0x24252b, |p| p.hover);
+pub(crate) const MENU_HOVER: Color = Color::palette(0x36373d, |p| p.raised);
+pub(crate) const RAISED: Color = Color::palette(0x34353a, |p| p.raised);
+pub(crate) const TOOL_HOVER: Color = Color::palette(0x303137, |p| p.raised);
+pub(crate) const CAPTION_HOVER: Color = Color::palette(0x323337, |p| p.raised);
+pub(crate) const CARD_HOVER: Color = Color::palette(0x303b48, |p| p.raised);
+/// The row of the current terminal or page.
+pub(crate) const CURRENT: Color = Color::palette(0x262b2e, |p| p.selected);
+/// The chosen entry of a list, a picker or a setting.
+pub(crate) const SELECTED: Color = Color::palette(0x20332f, |p| p.accent_bg);
+pub(crate) const ACCENT_TINT: Color = Color::palette(0x182e2c, |p| p.accent_bg);
+pub(crate) const ACCENT_DEEP: Color = Color::palette(0x143933, |p| p.accent_bg);
+/// The main button of a page.
+pub(crate) const ACTION_BG: Color = Color::palette(0x203e38, |p| p.accent_bg);
+pub(crate) const ACTION_HOVER: Color = Color::palette(0x2c534a, |p| p.accent_hover);
+/// The button that confirms a dialog.
+pub(crate) const CONFIRM_BG: Color = Color::palette(0x203b34, |p| p.accent_bg);
+pub(crate) const CONFIRM_HOVER: Color = Color::palette(0x284c42, |p| p.accent_hover);
+pub(crate) const CONFIRM_PRESSED: Color = Color::palette(0x1b312c, |p| p.accent_hover);
+pub(crate) const CONFIRM_TEXT: Color = Color::palette(0xb4efda, |p| p.mint);
+pub(crate) const CONFIRM_BORDER: Color = Color::accent(0x395d53, 0x8bc5b5);
+pub(crate) const CONFIRM_BORDER_HOVER: Color = Color::accent(0x517e70, 0x8bc5b5);
+pub(crate) const DANGER: Color = Color::fixed(0xff9d95, 0xb22c41);
+pub(crate) const ERROR: Color = Color::fixed(0xffaaa0, 0xb22c41);
+pub(crate) const DANGER_HOVER: Color = Color::fixed(0x6b343c, 0xffdadd);
+/// The button that closes or deletes, in every theme.
+pub(crate) const DELETE_BG: Color = Color::fixed(0xb12e42, 0xb12e42);
+pub(crate) const DELETE_HOVER: Color = Color::fixed(0xc6394d, 0xc6394d);
+pub(crate) const CAPTION_CLOSE: Color = Color::fixed(0xc42b1c, 0xc42b1c);
+pub(crate) const WHITE: Color = Color::fixed(0xffffff, 0xffffff);
+pub(crate) const LOGO_BG: Color = Color::fixed(0x22242a, 0x22242a);
+pub(crate) const FILE_BLUE: Color = Color::fixed(0x69b7ea, 0x176cab);
+pub(crate) const FILE_CONFIG: Color = Color::fixed(0xe5bd78, 0x905e10);
+pub(crate) const LINK: Color = Color::fixed(0x58a6ff, 0x0969da);
+pub(crate) const CODE: Color = Color::fixed(0xd2a8ff, 0x8250df);
 
 pub(super) struct Workbench {
     pub(super) background: u32,
@@ -87,39 +174,13 @@ impl Ink {
         self.preset().map(|p| p.accent)
     }
 
-    pub(crate) fn color(self, value: u32) -> u32 {
-        let palette = match self.preset() {
-            Some(palette) => palette,
-            None if self.light => &LIGHT,
-            None => return value,
-        };
-        match value {
-            colors::BACKGROUND => palette.background,
-            colors::FOREGROUND => palette.foreground,
-            TEXT => palette.text,
-            STRIP => palette.strip,
-            TITLE_BG => palette.title,
-            POPUP_BG => palette.inactive_title,
-            PANEL => palette.panel,
-            PANE_DIVIDER => palette.divider,
-            BORDER => palette.border,
-            0x373940 | 0x383941 | 0x393a40 | 0x383a41 => palette.strong_border,
-            0x1b1c21 => palette.tab,
-            0x222329 | 0x26272d => palette.input,
-            0x34353a | 0x303b48 | 0x36373d | 0x303137 | 0x323337 => palette.raised,
-            HOVER | 0x2b2c30 => palette.hover,
-            0x262b2e => palette.selected,
-            0x143933 | 0x182e2c | 0x20332f | 0x203b34 | 0x203e38 => palette.accent_bg,
-            0x1b312c | 0x284c42 | 0x2c534a => palette.accent_hover,
-            0x395d53 | 0x517e70 => self.accent().unwrap_or(0x8bc5b5),
-            0x4fb89d => palette.accent,
-            MINT | 0xb4efda => palette.mint,
-            0x6b343c | 0x673942 if self.light => 0xffdadd,
-            0xff9d95 | 0xffaaa0 if self.light => 0xb22c41,
-            QUIET => palette.quiet,
-            MUTED | 0xa2a4af | 0xaaacb6 | 0xa5b8b5 | 0xb2b3b9 => palette.muted,
-            0xc5cdd8 | 0xbcc1ca | 0xc4c8d0 | 0xb8bac3 | 0xb9bbc3 | 0xc6c7ce => palette.subtle,
-            _ => value,
+    pub(crate) fn color(self, color: Color) -> u32 {
+        match (color.others, self.preset()) {
+            (Others::Palette(pick), Some(palette)) => pick(palette),
+            (Others::Palette(pick), None) if self.light => pick(&LIGHT),
+            (Others::Accent(_), Some(palette)) => palette.accent,
+            (Others::Accent(light) | Others::Fixed(light), _) if self.light => light,
+            _ => color.dark,
         }
     }
 }

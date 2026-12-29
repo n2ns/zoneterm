@@ -16,8 +16,8 @@ impl Workspace {
                 .h(px(34.).max(self.settings().ui_px(26.)))
                 .rounded(px(6.))
                 .bg(ink.rgb(HOVER))
-                .hover(move |s| s.bg(ink.rgb(0x36373d)))
-                .text_color(ink.rgb(if allow { 0xff9d95 } else { TEXT }))
+                .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
+                .text_color(ink.rgb(if allow { DANGER } else { TEXT }))
                 .child(label)
                 .on_click(
                     cx.listener(move |app, _, win, cx| app.answer_approval(Some(allow), win, cx)),
@@ -42,7 +42,7 @@ impl Workspace {
                         .line_height(self.settings().ui_px(22.))
                         .text_color(ink.rgb(MUTED))
                         .child(tr_fmt!("适用于：{clients}", "Applies to: {clients}"))
-                        .child(div().text_color(ink.rgb(0xff9d95)).child(tr!(
+                        .child(div().text_color(ink.rgb(DANGER)).child(tr!(
                             "选择「自动允许」后，AI 可跳过确认执行命令、删除文件、请求提权或访问工作区外的文件。仅在信任所打开的目录时使用。",
                             "With auto-approval, AI can run commands, delete files, request elevation or access files outside the workspace without confirmation. Use it only in folders you trust."
                         )))

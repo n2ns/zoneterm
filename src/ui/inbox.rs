@@ -137,7 +137,7 @@ impl Workspace {
                 crate::root::label(&n.directory),
             )
             .id(("notice", n.serial))
-            .when(n.unread, |s| s.bg(ink.rgb(0x182e2c)))
+            .when(n.unread, |s| s.bg(ink.rgb(ACCENT_TINT)))
             .when(closed, |s| {
                 s.child(
                     div()

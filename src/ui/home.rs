@@ -167,7 +167,7 @@ impl Workspace {
                     .mt_auto()
                     .size(px(54.))
                     .justify_center()
-                    .bg(ink.rgb(0x182e2c))
+                    .bg(ink.rgb(ACCENT_TINT))
                     .rounded(px(15.))
                     .child(ink.glyph("terminal", 31., MINT)),
             )
@@ -189,7 +189,7 @@ impl Workspace {
                             .cursor_pointer()
                             .rounded(px(7.))
                             .bg(ink.rgb(HOVER))
-                            .hover(move |s| s.bg(ink.rgb(0x303b48)))
+                            .hover(move |s| s.bg(ink.rgb(CARD_HOVER)))
                             .px_3()
                             .py_2()
                             .gap_2()
@@ -274,14 +274,14 @@ impl Workspace {
                 .cursor_pointer()
                 .text_size(self.settings().ui_px(12.))
                 .when(primary, |s| {
-                    s.bg(ink.rgb(0x203e38))
+                    s.bg(ink.rgb(ACTION_BG))
                         .text_color(ink.rgb(MINT))
-                        .hover(move |s| s.bg(ink.rgb(0x2c534a)))
+                        .hover(move |s| s.bg(ink.rgb(ACTION_HOVER)))
                 })
                 .when(!primary, |s| {
                     s.bg(ink.rgb(HOVER))
                         .text_color(ink.rgb(TEXT))
-                        .hover(move |s| s.bg(ink.rgb(0x303b48)))
+                        .hover(move |s| s.bg(ink.rgb(CARD_HOVER)))
                 })
         };
         let buttons = row()

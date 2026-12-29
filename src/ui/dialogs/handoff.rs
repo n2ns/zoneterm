@@ -35,7 +35,7 @@ impl Workspace {
                         .border_1()
                         .border_color(ink.rgb(if selected { MINT } else { BORDER }))
                         .text_color(ink.rgb(if selected { MINT } else { TEXT }))
-                        .when(selected, |s| s.bg(ink.rgb(0x20332f)))
+                        .when(selected, |s| s.bg(ink.rgb(SELECTED)))
                         .when(target.is_some() && !selected, |s| s.opacity(0.4))
                         .when(target.is_none(), |s| {
                             s.cursor_pointer()
@@ -69,7 +69,7 @@ impl Workspace {
                     .h(px(34.))
                     .rounded(px(6.))
                     .bg(ink.rgb(HOVER))
-                    .hover(move |s| s.bg(ink.rgb(0x36373d)))
+                    .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                     .child(tr!("取消", "Cancel"))
                     .on_click(cx.listener(|app, _, win, cx| app.cancel_handoff(win, cx))),
             )
@@ -79,13 +79,13 @@ impl Workspace {
                     .px(px(14.))
                     .h(px(34.))
                     .rounded(px(6.))
-                    .bg(ink.rgb(0x203e38))
+                    .bg(ink.rgb(ACTION_BG))
                     .text_color(ink.rgb(MINT))
                     .child(action)
                     .when(!enabled, |s| s.opacity(0.6))
                     .when(enabled, |s| {
                         s.cursor_pointer()
-                            .hover(move |s| s.bg(ink.rgb(0x2c534a)))
+                            .hover(move |s| s.bg(ink.rgb(ACTION_HOVER)))
                             .on_click(cx.listener(move |app, event: &ClickEvent, win, cx| {
                                 if event.click_count() <= 1 {
                                     app.confirm_handoff(&step, win, cx)
@@ -125,7 +125,7 @@ impl Workspace {
                         .id("handoff-preview")
                         .flex_1()
                         .min_h_0()
-                        .bg(ink.rgb(colors::BACKGROUND))
+                        .bg(ink.rgb(CANVAS))
                         .p(px(12.))
                         .rounded(px(7.))
                         .font(FontTarget::Terminal.font(self.settings()))

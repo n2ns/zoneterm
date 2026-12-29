@@ -92,7 +92,7 @@ impl Workspace {
                 .rounded(px(7.))
                 .border_1()
                 .border_color(ink.rgb(BORDER))
-                .bg(ink.rgb(colors::BACKGROUND))
+                .bg(ink.rgb(CANVAS))
                 .hover(move |s| s.border_color(ink.rgb(QUIET)))
                 .on_click(cx.listener(move |app, _, _, cx| app.choose_font(target, cx)))
                 .child(
@@ -119,7 +119,7 @@ impl Workspace {
             .rounded(px(7.))
             .border_1()
             .border_color(ink.rgb(BORDER))
-            .bg(ink.rgb(colors::BACKGROUND))
+            .bg(ink.rgb(CANVAS))
             .child(step(-1))
             .child(
                 div()
@@ -299,7 +299,7 @@ impl Workspace {
                                         .rounded(px(6.))
                                         .cursor_pointer()
                                         .hover(move |s| s.bg(ink.rgb(HOVER)))
-                                        .when(active, |s| s.bg(ink.rgb(0x20332f)))
+                                        .when(active, |s| s.bg(ink.rgb(SELECTED)))
                                         .child(
                                             div().flex_1().min_w_0().truncate().child(font.clone()),
                                         )

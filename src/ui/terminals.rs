@@ -68,7 +68,7 @@ impl Workspace {
                             .text_size(self.settings().ui_px(14.))
                             .text_color(ink.rgb(if tab.exited { QUIET } else { TEXT }))
                             .cursor_pointer()
-                            .when(current, |s| s.bg(ink.rgb(0x20332f)))
+                            .when(current, |s| s.bg(ink.rgb(SELECTED)))
                             .hover(move |s| s.bg(ink.rgb(HOVER)))
                             .child(ink.session_icon(tab.agent))
                             .child(

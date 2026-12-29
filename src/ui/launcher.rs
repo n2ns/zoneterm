@@ -56,7 +56,7 @@ impl Workspace {
                     .id(id)
                     .cursor_pointer()
                     .py_2()
-                    .hover(move |s| s.bg(ink.rgb(0x2c534a)))
+                    .hover(move |s| s.bg(ink.rgb(ACTION_HOVER)))
             };
             let menu = Self::launch_menu_handler(target.clone(), bounds.clone(), cx);
             let arrow = Self::launch_menu_handler(target.clone(), bounds.clone(), cx);
@@ -64,7 +64,7 @@ impl Workspace {
                 .id("start")
                 .rounded(px(7.))
                 .overflow_hidden()
-                .bg(ink.rgb(0x203e38))
+                .bg(ink.rgb(ACTION_BG))
                 .on_mouse_down(MouseButton::Right, menu)
                 .child(
                     button("start-default")
@@ -159,7 +159,7 @@ impl Workspace {
                 .h(density.menu_row(px(36.), self.settings()))
                 .px(px(11.))
                 .gap(px(10.))
-                .hover(move |s| s.bg(ink.rgb(0x36373d)))
+                .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                 .text_color(ink.rgb(TEXT))
         };
         let caption = |text: String| {
@@ -215,7 +215,7 @@ impl Workspace {
                             .rounded(px(9.))
                             .border_1()
                             .border_color(ink.rgb(BORDER))
-                            .bg(ink.rgb(0x202125))
+                            .bg(ink.rgb(POPUP_BG))
                             .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                             .child(caption(tr_fmt!("在 {place} 里新建", "New in {place}")))
                             .children(entries.map(|(agent, launch, name)| {

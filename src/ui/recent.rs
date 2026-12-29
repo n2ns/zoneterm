@@ -159,7 +159,7 @@ impl Workspace {
                                     .justify_center()
                                     .rounded(px(5.))
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(ink.rgb(0x20332f)))
+                                    .hover(move |s| s.bg(ink.rgb(SELECTED)))
                                     .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                                         // As above, because pinned folders come first.
                                         if e.click_count() <= 1 {

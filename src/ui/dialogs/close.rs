@@ -106,7 +106,7 @@ impl Workspace {
             }
         };
         dialog(
-            self.small_dialog(0x383a41)
+            self.small_dialog(POPUP_BORDER)
                 .p(px(22.))
                 .gap(px(12.))
                 .child(self.dialog_title(title, Self::cancel_close, cx))
@@ -133,7 +133,7 @@ impl Workspace {
                                 .h(px(34.).max(self.settings().ui_px(26.)))
                                 .rounded(px(6.))
                                 .bg(ink.rgb(HOVER))
-                                .hover(move |s| s.bg(ink.rgb(0x36373d)))
+                                .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                                 .text_color(ink.rgb(TEXT))
                                 .child(tr!("取消", "Cancel"))
                                 .on_click(
@@ -149,7 +149,7 @@ impl Workspace {
                                     .h(px(34.).max(self.settings().ui_px(26.)))
                                     .rounded(px(6.))
                                     .bg(ink.rgb(HOVER))
-                                    .hover(move |s| s.bg(ink.rgb(0x36373d)))
+                                    .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                                     .text_color(ink.rgb(MINT))
                                     .child(label)
                                     .on_click(cx.listener(move |this, _, win, cx| {
@@ -164,9 +164,9 @@ impl Workspace {
                                 .px(px(16.))
                                 .h(px(34.).max(self.settings().ui_px(26.)))
                                 .rounded(px(6.))
-                                .bg(rgb(0xb12e42))
-                                .hover(|s| s.bg(rgb(0xc6394d)))
-                                .text_color(rgb(0xffffff))
+                                .bg(ink.rgb(DELETE_BG))
+                                .hover(move |s| s.bg(ink.rgb(DELETE_HOVER)))
+                                .text_color(ink.rgb(WHITE))
                                 .child(confirm)
                                 .on_click(cx.listener(move |this, _, win, cx| {
                                     this.confirm_close(target, win, cx)

@@ -23,7 +23,7 @@ pub(super) fn dialog(panel: Div, cancel: Cancel, cx: &Context<Workspace>) -> Div
         .items_center()
         .justify_center()
         .p(px(22.))
-        .bg(gpui::rgba(0x06080e85))
+        .bg(gpui::rgba(style::DIALOG_BACKDROP))
         .child(
             div()
                 .id("dialog-backdrop")
@@ -46,7 +46,7 @@ pub(super) fn press_guard(cx: &Context<Workspace>) -> Div {
         }))
 }
 
-fn panel(ink: Ink, border: u32) -> Div {
+fn panel(ink: Ink, border: Color) -> Div {
     div()
         .flex()
         .flex_col()
@@ -69,14 +69,14 @@ fn resize_glyph(ink: Ink) -> Div {
 impl Workspace {
     /// The width that all small dialogs share. A key fingerprint fits on a line. The height
     /// follows the content up to that of the window, so the content needs a part that scrolls.
-    fn small_dialog(&self, border: u32) -> Div {
+    fn small_dialog(&self, border: Color) -> Div {
         panel(self.ink(), border)
             .w(self.settings().ui_extent(480.))
             .max_w_full()
             .max_h_full()
     }
 
-    pub(super) fn large_dialog(&self, border: u32, window: &Window) -> Div {
+    pub(super) fn large_dialog(&self, border: Color, window: &Window) -> Div {
         let size = self.dialog_size(window);
         panel(self.ink(), border)
             .w(size.width)

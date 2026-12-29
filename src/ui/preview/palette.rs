@@ -1,10 +1,7 @@
 //! Shared syntax and bracket colors for read-only previews.
 use crate::{
-    colors::{
-        BACKGROUND,
-        contrast::{Role, readable},
-    },
-    theme::Ink,
+    colors::contrast::{Role, readable},
+    theme::{CANVAS, Ink},
     workspace::preview_content::{Line, Token},
 };
 use gpui::{HighlightStyle, Hsla, StyledText, rgb};
@@ -23,7 +20,7 @@ pub(in crate::ui) struct Palette {
 
 impl Palette {
     pub(super) fn new(ink: Ink) -> Self {
-        Self::on(ink.light, ink.color(BACKGROUND))
+        Self::on(ink.light, ink.color(CANVAS))
     }
 
     pub(in crate::ui) fn on(light: bool, background: u32) -> Self {

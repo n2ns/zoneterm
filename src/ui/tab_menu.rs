@@ -44,7 +44,7 @@ impl Workspace {
                 .child(div().min_w_0().truncate().child(label))
                 .when(!enabled, |s| s.opacity(0.4))
                 .when(enabled, |s| {
-                    s.cursor_pointer().hover(move |s| s.bg(ink.rgb(0x36373d)))
+                    s.cursor_pointer().hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                 })
         };
         let separator = || div().flex_none().h(px(1.)).my(px(4.)).bg(ink.rgb(BORDER));
@@ -55,8 +55,8 @@ impl Workspace {
             .p(px(4.))
             .rounded(px(8.))
             .border_1()
-            .border_color(ink.rgb(0x393a40))
-            .bg(ink.rgb(0x202125))
+            .border_color(ink.rgb(POPUP_BORDER))
+            .bg(ink.rgb(POPUP_BG))
             .shadow_lg()
             .on_any_mouse_down(|_, _, cx| cx.stop_propagation());
         let popup = match menu {

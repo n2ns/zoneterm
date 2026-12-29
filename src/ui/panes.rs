@@ -120,9 +120,9 @@ impl Workspace {
         let active = self.active() == Some(id);
         let single = selected && self.panes().members(id).len() == 1;
         let background = ink.color(if active {
-            colors::BACKGROUND
+            CANVAS
         } else if selected && !single {
-            0x1b1c21
+            TAB_BG
         } else {
             STRIP
         });
@@ -241,7 +241,7 @@ impl Workspace {
             .rounded(px(3.))
             .border_1()
             .border_color(ink.focus())
-            .bg(ink.rgb(colors::BACKGROUND))
+            .bg(ink.rgb(CANVAS))
             .text_size(px(size))
             .line_height(px(size + 6.))
             .text_color(ink.rgb(TEXT))
@@ -293,11 +293,7 @@ impl Workspace {
             .h(px(HEAD))
             .w_full()
             .font(FontTarget::Tab.font(self.settings()))
-            .bg(ink.rgb(if active_header {
-                colors::BACKGROUND
-            } else {
-                STRIP
-            }))
+            .bg(ink.rgb(if active_header { CANVAS } else { STRIP }))
             .group("pane-header")
             .when(members.len() == 1, |s| {
                 s.hover(move |s| s.bg(ink.rgb(HOVER)))
@@ -619,7 +615,7 @@ impl Workspace {
                             .top(px(rect.top + HEAD))
                             .h(px(30.))
                             .justify_center()
-                            .bg(ink.rgb(0x143933))
+                            .bg(ink.rgb(ACCENT_DEEP))
                             .text_size(self.settings().ui_px(13.))
                             .text_color(ink.rgb(MINT))
                             .child(
@@ -659,7 +655,7 @@ impl Workspace {
                                     .px(px(if frame_width < 120. { 6. } else { 12. }))
                                     .h(px(34.))
                                     .gap(px(7.))
-                                    .bg(ink.rgb(0x143933))
+                                    .bg(ink.rgb(ACCENT_DEEP))
                                     .text_size(self.settings().ui_px(13.))
                                     .text_color(ink.rgb(MINT))
                                     .child(ink.glyph(

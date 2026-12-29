@@ -23,10 +23,9 @@ pub(crate) mod recent;
 mod restart;
 pub(crate) mod scrollbar;
 pub(crate) mod sidebar;
+mod style;
 mod tree;
-use crate::theme::{
-    BORDER, HOVER, Ink, MINT, MUTED, PANE_DIVIDER, PANEL, POPUP_BG, QUIET, STRIP, TEXT, TITLE_BG,
-};
+use crate::theme::*;
 pub(crate) mod launcher;
 pub(crate) mod layout;
 pub(crate) mod preferences;
@@ -45,7 +44,7 @@ use crate::workspace::{
     preferences::page::Preferences,
     sidebar::SidebarView,
 };
-use crate::{Agent, Tab, Workspace, colors, root};
+use crate::{Agent, Tab, Workspace, root};
 use std::sync::{Arc, LazyLock};
 
 use crate::glyph::glyph;
@@ -120,7 +119,7 @@ impl Render for Tip {
             .shadow_md()
             .bg(ink.rgb(POPUP_BG))
             .border_1()
-            .border_color(ink.rgb(0x383941))
+            .border_color(ink.rgb(POPUP_BORDER))
             .font(face)
             .text_size(size)
             .text_color(ink.rgb(TEXT))
@@ -134,7 +133,11 @@ impl Ink {
     }
 
     fn tool_hover(self, name: &str) -> u32 {
-        self.color(if name == "close" { 0x6b343c } else { 0x303137 })
+        self.color(if name == "close" {
+            DANGER_HOVER
+        } else {
+            TOOL_HOVER
+        })
     }
 
     fn tool_icon(self, name: &'static str, side: f32, foreground: u32) -> gpui::Svg {
@@ -198,7 +201,7 @@ impl Ink {
         gpui::img(Arc::clone(logo))
             .when(
                 self.light && matches!(agent, Some(Agent::Codex | Agent::Pi)),
-                |s| s.bg(rgb(0x22242a)).rounded(px(5.)),
+                |s| s.bg(self.rgb(LOGO_BG)).rounded(px(5.)),
             )
             .size(px(18.))
             .flex_none()
@@ -306,7 +309,7 @@ impl Workspace {
                     .max_w(px(160.))
                     .truncate()
                     .mr(px(10.))
-                    .text_color(ink.rgb(0xb8bac3))
+                    .text_color(ink.rgb(HOST_TEXT))
                     .child(self.host().label().to_owned()),
             );
         bar.when(path.is_some(), |s| s.child(ink.glyph("folder", 14., QUIET)))
@@ -385,7 +388,7 @@ impl Workspace {
             .pl(px(ERROR_PADDING - ERROR_CLOSE))
             .pr(px(ERROR_CLOSE))
             .line_height(self.error_line())
-            .text_color(ink.rgb(0xff9d95))
+            .text_color(ink.rgb(DANGER))
             .child(text);
         // Lines are rounded to whole pixels, so a message that fits can seem longer.
         let fits = size.height < f32::from(window.viewport_size().height) / 2.;
@@ -455,8 +458,8 @@ impl Render for Workspace {
             .flex_col()
             .size_full()
             .relative()
-            .bg(ink.rgb(colors::BACKGROUND))
-            .text_color(ink.rgb(colors::FOREGROUND))
+            .bg(ink.rgb(CANVAS))
+            .text_color(ink.rgb(CANVAS_TEXT))
             .font(crate::settings::FontTarget::Interface.font(self.settings()))
             .text_size(px(self.settings().ui_size as f32))
             .track_focus(self.focus())

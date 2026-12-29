@@ -141,7 +141,7 @@ pub(super) fn controls(
     };
     let button = |area: WindowControlArea, data: &'static [u8], hover| {
         let highlight = match area {
-            WindowControlArea::Close => rgb(0xffffff),
+            WindowControlArea::Close => ink.rgb(WHITE),
             _ => ink.rgb(TEXT),
         };
         let control = row()
@@ -155,7 +155,7 @@ pub(super) fn controls(
                 svg()
                     .data(data)
                     .size(px(12.))
-                    .text_color(ink.rgb(0xc6c7ce))
+                    .text_color(ink.rgb(SUBTLE))
                     .group_hover("caption-button", move |s| s.text_color(highlight)),
             );
         // Windows skips native caption hit testing in full screen, and Linux has none.
@@ -180,12 +180,16 @@ pub(super) fn controls(
     };
     row()
         .flex_none()
-        .child(button(WindowControlArea::Min, icon!("M1 6.5h10"), 0x323337))
-        .child(button(WindowControlArea::Max, maximize, 0x323337))
+        .child(button(
+            WindowControlArea::Min,
+            icon!("M1 6.5h10"),
+            CAPTION_HOVER,
+        ))
+        .child(button(WindowControlArea::Max, maximize, CAPTION_HOVER))
         .child(button(
             WindowControlArea::Close,
             icon!("M1 1l10 10M11 1L1 11"),
-            0xc42b1c,
+            CAPTION_CLOSE,
         ))
         .into_any_element()
 }

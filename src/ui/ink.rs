@@ -70,10 +70,10 @@ impl Ink {
         gpui::rgba((self.accent().unwrap_or(0x56dcb5) << 8) | u32::from(alpha))
     }
 
-    pub(super) fn rgb(self, value: u32) -> gpui::Rgba {
-        gpui::rgb(self.color(value))
+    pub(super) fn rgb(self, color: Color) -> gpui::Rgba {
+        gpui::rgb(self.color(color))
     }
-    pub(super) fn glyph(self, name: &'static str, side: f32, color: u32) -> gpui::Svg {
+    pub(super) fn glyph(self, name: &'static str, side: f32, color: Color) -> gpui::Svg {
         glyph(name, side, self.color(color))
     }
     pub(super) fn status_color(self, status: crate::Status) -> u32 {
@@ -86,7 +86,7 @@ impl Ink {
             Failed => (0xf77880, 0xce3242),
         };
         let color = if self.light { pair.1 } else { pair.0 };
-        [TITLE_BG, PANEL, POPUP_BG, HOVER, 0x34353a]
+        [TITLE_BG, PANEL, POPUP_BG, HOVER, RAISED]
             .into_iter()
             .fold(color, |fg, key| readable(fg, self.color(key), Role::Alert))
     }
@@ -145,14 +145,14 @@ mod tests {
             let ink = Ink::new(theme, gpui::WindowAppearance::Dark);
             for status in crate::tabs::activity::PRIORITY {
                 let fg = ink.status_color(status);
-                for bg in [TITLE_BG, PANEL, POPUP_BG, HOVER, 0x34353a] {
+                for bg in [TITLE_BG, PANEL, POPUP_BG, HOVER, RAISED] {
                     assert_eq!(
                         readable(fg, ink.color(bg), Role::Alert),
                         fg,
                         "{theme:?} {status:?}"
                     );
                 }
-                for bg in [STRIP, colors::BACKGROUND, 0x1b1c21, 0x20332f, 0x262b2e] {
+                for bg in [STRIP, CANVAS, TAB_BG, SELECTED, CURRENT] {
                     assert_eq!(
                         readable(fg, ink.color(bg), Role::Icon),
                         fg,
@@ -179,15 +179,20 @@ mod tests {
                 .background;
             check(ink.idle_thumb(terminal), terminal, Role::Icon);
             // Active, selected in an unfocused pane, inactive, and hovered.
-            for key in [colors::BACKGROUND, 0x1b1c21, STRIP, HOVER] {
+            for (key, active, secondary) in [
+                (CANVAS, true, false),
+                (TAB_BG, true, true),
+                (STRIP, false, true),
+                (HOVER, true, true),
+            ] {
                 let bg = ink.color(key);
-                if key != STRIP {
+                if active {
                     check(ink.tab_text(true, bg), bg, Role::Text);
                 }
-                if matches!(key, 0x1b1c21 | STRIP | HOVER) {
+                if secondary {
                     let secondary = ink.tab_text(false, bg);
                     check(secondary, bg, Role::Inactive);
-                    if key != 0x1b1c21 {
+                    if bg != ink.color(TAB_BG) {
                         assert_eq!(secondary, ink.color(MUTED), "{theme:?}");
                     }
                     assert_ne!(secondary, ink.tab_text(true, bg), "{theme:?}");

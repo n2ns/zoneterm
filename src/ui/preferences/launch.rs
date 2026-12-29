@@ -81,7 +81,7 @@ impl Workspace {
                     .rounded(px(5.))
                     .text_size(self.settings().ui_px(13.))
                     .text_color(ink.rgb(if active { MINT } else { TEXT }))
-                    .bg(ink.rgb(if active { 0x20332f } else { colors::BACKGROUND }))
+                    .bg(ink.rgb(if active { SELECTED } else { CANVAS }))
                     .when(available && !active, |s| {
                         s.cursor_pointer()
                             .hover(move |s| s.bg(ink.rgb(HOVER)))

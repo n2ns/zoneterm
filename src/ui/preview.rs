@@ -40,9 +40,9 @@ impl Workspace {
         editor.state.update(cx, |state, cx| {
             state.set_line_number(numbers, window, cx);
             state.set_editor_style(InputEditorStyle {
-                foreground: ink.rgb(colors::FOREGROUND).into(),
+                foreground: ink.rgb(CANVAS_TEXT).into(),
                 muted_foreground: ink.rgb(MUTED).into(),
-                background: ink.rgb(colors::BACKGROUND).into(),
+                background: ink.rgb(CANVAS).into(),
                 border: ink.rgb(BORDER).into(),
                 selection: gpui::Hsla::from(ink.rgb(MINT)).opacity(0.3),
                 caret: ink.rgb(TEXT).into(),

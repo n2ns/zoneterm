@@ -101,13 +101,13 @@ impl Workspace {
                     .gap(px(6.))
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(ink.rgb(if confirm { 0xffaaa0 } else { BORDER }))
+                    .border_color(ink.rgb(if confirm { ERROR } else { BORDER }))
                     .text_size(self.settings().ui_px(13.))
-                    .text_color(ink.rgb(if confirm { 0xffaaa0 } else { TEXT }))
+                    .text_color(ink.rgb(if confirm { ERROR } else { TEXT }))
                     .child(ink.glyph(
                         if confirm { "check" } else { "recent" },
                         15.,
-                        if confirm { 0xffaaa0 } else { MUTED },
+                        if confirm { ERROR } else { MUTED },
                     ))
                     .child(if confirm {
                         tr!("确认恢复", "Confirm reset")
@@ -145,7 +145,7 @@ impl Workspace {
         let ink = self.ink();
         let visible = self.settings().shortcuts.filtered(&page.query);
         let (note, color) = if let Some(error) = &editor.error {
-            (error.clone(), 0xffaaa0)
+            (error.clone(), ERROR)
         } else if editor.confirm_reset {
             (
                 tr!(
@@ -153,7 +153,7 @@ impl Workspace {
                     "Reset all shortcuts, including hidden ones? Press Esc to cancel."
                 )
                 .into(),
-                0xffaaa0,
+                ERROR,
             )
         } else if let Some(action) = editor.recording {
             (
@@ -253,7 +253,7 @@ impl Workspace {
                             .min_h(px(if compact { 54. } else { 44. }))
                             .border_b_1()
                             .border_color(ink.rgb(BORDER))
-                            .when(recording, |s| s.bg(ink.rgb(0x20332f)))
+                            .when(recording, |s| s.bg(ink.rgb(SELECTED)))
                             .child(
                                 div()
                                     .flex_1()
@@ -283,7 +283,7 @@ impl Workspace {
                                     .rounded(px(6.))
                                     .border_1()
                                     .border_color(ink.rgb(if recording { MINT } else { BORDER }))
-                                    .bg(ink.rgb(colors::BACKGROUND))
+                                    .bg(ink.rgb(CANVAS))
                                     .text_size(self.settings().ui_px(13.))
                                     .text_color(ink.rgb(if recording || custom {
                                         MINT

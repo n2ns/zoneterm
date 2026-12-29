@@ -20,9 +20,9 @@ impl Workspace {
                     .size(px(15.))
                     .rounded_full()
                     .bg(if enabled && !self.light() {
-                        ink.rgb(colors::BACKGROUND)
+                        ink.rgb(CANVAS)
                     } else {
-                        rgb(0xffffff)
+                        ink.rgb(WHITE)
                     }),
             )
     }
@@ -79,7 +79,7 @@ impl Workspace {
             .rounded(px(6.))
             .p(px(3.))
             .gap(px(3.))
-            .bg(ink.rgb(colors::BACKGROUND))
+            .bg(ink.rgb(CANVAS))
             .children(
                 choices
                     .into_iter()
@@ -97,7 +97,7 @@ impl Workspace {
                             .cursor_pointer()
                             .text_size(self.settings().ui_px(13.))
                             .text_color(ink.rgb(color))
-                            .when(active, |s| s.bg(ink.rgb(0x20332f)))
+                            .when(active, |s| s.bg(ink.rgb(SELECTED)))
                             .when(!active, |s| {
                                 s.hover(move |s| s.bg(ink.rgb(HOVER)).text_color(ink.rgb(TEXT)))
                             })
@@ -360,7 +360,7 @@ impl Workspace {
                     .child(div().font_weight(FontWeight::MEDIUM).child(tr!("AI 自动允许", "Auto-approve")))
                     .child(div().text_size(self.settings().ui_px(13.)).text_color(ink.rgb(MUTED))
                         .child(tr!("仅对新终端生效，不修改 AI 配置。关闭后遵循各 CLI 的权限设置。", "New terminals only. CLI settings stay unchanged and apply when auto-approval is off.")))
-                    .child(div().text_size(self.settings().ui_px(13.)).text_color(ink.rgb(0xff9d95))
+                    .child(div().text_size(self.settings().ui_px(13.)).text_color(ink.rgb(DANGER))
                         .child(tr!("开启后，AI 可跳过确认执行命令、删除文件、请求提权或访问工作区外的文件。", "When enabled, AI can run commands, delete files, request elevation or access files outside the workspace without confirmation.")))
             )
             .children(Agent::ALL.map(|agent| self.cli_option(agent, cx)))

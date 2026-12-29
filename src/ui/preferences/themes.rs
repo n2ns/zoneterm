@@ -191,7 +191,7 @@ impl Workspace {
                 .rounded(px(5.))
                 .text_size(self.settings().ui_px(13.))
                 .text_color(ink.rgb(if active { MINT } else { MUTED }))
-                .when(active, |s| s.bg(ink.rgb(0x20332f)))
+                .when(active, |s| s.bg(ink.rgb(SELECTED)))
                 .hover(move |s| s.bg(ink.rgb(HOVER)))
                 .child(label)
         };

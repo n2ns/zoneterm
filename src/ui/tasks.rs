@@ -141,9 +141,9 @@ impl Workspace {
                     .justify_center()
                     .rounded(px(5.))
                     .cursor_pointer()
-                    .when(status == Status::Waiting, |s| s.bg(ink.rgb(0x34353a)))
+                    .when(status == Status::Waiting, |s| s.bg(ink.rgb(RAISED)))
                     .when(self.overlays().menu == Some(menu), |s| s.bg(ink.rgb(HOVER)))
-                    .hover(move |s| s.bg(ink.rgb(0x34353a)))
+                    .hover(move |s| s.bg(ink.rgb(RAISED)))
                     .child(ink.dot(status))
                     .when(labeled, |s| {
                         s.child(
@@ -221,7 +221,7 @@ impl Workspace {
                     .id(("task", id))
                     .cursor_pointer()
                     .when(self.active() == Some(id), |s| {
-                        s.bg(ink.rgb(0x20332f)).child(ink.glyph("check", 15., MINT))
+                        s.bg(ink.rgb(SELECTED)).child(ink.glyph("check", 15., MINT))
                     })
                     .hover(move |s| s.bg(ink.rgb(HOVER)))
                     .on_click(cx.listener(move |this, _, win, cx| {

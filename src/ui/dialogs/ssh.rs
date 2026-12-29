@@ -11,9 +11,9 @@ impl Workspace {
             .px(px(16.))
             .h(px(34.).max(self.settings().ui_px(26.)))
             .rounded(px(6.))
-            .bg(ink.rgb(if main { 0x203b34 } else { HOVER }))
-            .hover(move |s| s.bg(ink.rgb(if main { 0x284c42 } else { 0x36373d })))
-            .text_color(ink.rgb(if main { 0xb4efda } else { TEXT }))
+            .bg(ink.rgb(if main { CONFIRM_BG } else { HOVER }))
+            .hover(move |s| s.bg(ink.rgb(if main { CONFIRM_HOVER } else { MENU_HOVER })))
+            .text_color(ink.rgb(if main { CONFIRM_TEXT } else { TEXT }))
             .child(label)
     }
 
@@ -32,7 +32,7 @@ impl Workspace {
                 .px(px(10.))
                 .py(px(8.))
                 .rounded(px(6.))
-                .bg(ink.rgb(colors::BACKGROUND))
+                .bg(ink.rgb(CANVAS))
                 .text_color(ink.rgb(TEXT))
                 .child(algorithm.to_owned())
                 .child(div().child(fingerprint.to_owned()))
@@ -98,8 +98,8 @@ impl Workspace {
                             .px(px(10.))
                             .rounded(px(6.))
                             .border_1()
-                            .border_color(ink.rgb(0x4fb89d))
-                            .bg(ink.rgb(colors::BACKGROUND))
+                            .border_color(ink.rgb(ACCENT))
+                            .bg(ink.rgb(CANVAS))
                             .child(self.query_field(&prompt.shown(&prompt.text), "", ink, cx)),
                     ),
                 tr!("继续", "Continue"),
@@ -107,7 +107,7 @@ impl Workspace {
         };
         let cancel: Cancel = |app, _, cx| app.cancel_prompt(cx);
         Some(dialog(
-            self.small_dialog(0x383a41)
+            self.small_dialog(POPUP_BORDER)
                 .p(px(22.))
                 .gap(px(12.))
                 .child(self.dialog_title(title, cancel, cx))
@@ -115,7 +115,7 @@ impl Workspace {
                     prompt
                         .question
                         .note
-                        .map(|note| div().flex_none().text_color(ink.rgb(0xff9d95)).child(note)),
+                        .map(|note| div().flex_none().text_color(ink.rgb(DANGER)).child(note)),
                 )
                 .child(
                     div()
@@ -207,7 +207,7 @@ impl Workspace {
                                 .rounded(px(6.))
                                 .cursor_pointer()
                                 .text_color(ink.rgb(TEXT))
-                                .when(selected, |s| s.bg(ink.rgb(0x20332f)))
+                                .when(selected, |s| s.bg(ink.rgb(SELECTED)))
                                 .when(!selected, |s| s.hover(move |s| s.bg(ink.rgb(HOVER))))
                                 .on_click(cx.listener(move |this, _, _, cx| this.open_host(i, cx)))
                                 .child(ink.glyph(
@@ -241,7 +241,7 @@ impl Workspace {
         };
         let cancel: Cancel = |app, _, cx| app.host_key("escape", cx);
         dialog(
-            self.large_dialog(0x383a41, window)
+            self.large_dialog(POPUP_BORDER, window)
                 .p(px(18.))
                 .gap(px(10.))
                 .child(self.dialog_title(crate::shortcuts::Action::Connect.label(), cancel, cx))

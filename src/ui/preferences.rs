@@ -27,7 +27,7 @@ impl Workspace {
             .gap(px(8.))
             .px(px(10.))
             .rounded(px(6.))
-            .bg(ink.rgb(colors::BACKGROUND))
+            .bg(ink.rgb(CANVAS))
             .child(ink.glyph("search", 16., MUTED))
             .when(!page.searching(), |s| {
                 s.child(
@@ -157,7 +157,7 @@ impl Workspace {
                         .line_height(px(size + 6.))
                         .cursor_pointer()
                         .text_color(ink.rgb(if active { TEXT } else { MUTED }))
-                        .when(active, |s| s.bg(ink.rgb(0x262b2e)))
+                        .when(active, |s| s.bg(ink.rgb(CURRENT)))
                         .when(!active, |s| {
                             s.hover(move |s| s.bg(ink.rgb(HOVER)).text_color(ink.rgb(TEXT)))
                         })
@@ -219,7 +219,7 @@ impl Workspace {
             .flex_none()
             .w_full()
             .h(px(TITLE))
-            .bg(ink.rgb(crate::theme::TITLE_BG))
+            .bg(ink.rgb(TITLE_BG))
             .pl(px(2.))
             .child(titlebar::brand())
             .child(

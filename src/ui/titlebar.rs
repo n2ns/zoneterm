@@ -209,7 +209,7 @@ impl Workspace {
                     .rounded(px(5.))
                     .border_1()
                     .border_color(ink.rgb(BORDER))
-                    .bg(ink.rgb(0x222329))
+                    .bg(ink.rgb(FIELD_BG))
                     .text_color(ink.rgb(MUTED))
                     .text_size(self.settings().ui_px(12.))
                     .cursor_pointer()
@@ -262,10 +262,10 @@ impl Workspace {
                         .min(px(self.menu_width(window) / 2.55)),
                 )
                 .line_height(px(24.))
-                .text_color(ink.rgb(0xc6c7ce))
+                .text_color(ink.rgb(SUBTLE))
                 .hover(move |s| s.bg(ink.rgb(HOVER)).text_color(ink.rgb(TEXT)))
                 .when(self.overlays().menu == Some(menu), |s| {
-                    s.bg(ink.rgb(0x34353a)).text_color(ink.rgb(TEXT))
+                    s.bg(ink.rgb(RAISED)).text_color(ink.rgb(TEXT))
                 })
                 .on_click(cx.listener(move |this, _, win, cx| this.toggle_menu(menu, win, cx)))
                 .on_mouse_move(cx.listener(move |this, _, _, cx| {
@@ -296,7 +296,7 @@ impl Workspace {
         frame
             .bg(ink.rgb(POPUP_BG))
             .border_1()
-            .border_color(ink.rgb(0x393a40))
+            .border_color(ink.rgb(POPUP_BORDER))
             .rounded(px(8.))
             .shadow_lg()
             .occlude()
@@ -410,7 +410,7 @@ impl Workspace {
                 .rounded(px(4.))
                 .when(!enabled, |s| s.opacity(0.38))
                 .when(enabled, |s| {
-                    s.hover(move |s| s.bg(ink.rgb(0x36373d)))
+                    s.hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                         .on_click(invoke(action))
                 })
         };
@@ -472,7 +472,7 @@ impl Workspace {
                             .when(!active, |s| s.opacity(0.38))
                             .when(active, |s| {
                                 s.cursor_pointer()
-                                    .hover(move |s| s.bg(ink.rgb(0x36373d)))
+                                    .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                                     .on_click(invoke(action))
                             })
                     }),
@@ -519,7 +519,7 @@ impl Workspace {
                     .id("about")
                     .rounded(px(4.))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(ink.rgb(0x36373d)))
+                    .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                     .on_click(cx.listener(|app, _, win, cx| app.set_about(true, win, cx))),
                 ),
         }

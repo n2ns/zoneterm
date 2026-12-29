@@ -175,7 +175,7 @@ mod tests {
             (Theme::SolarizedLight, Scheme::SolarizedLight, 0xfdf6e3),
         ] {
             let ink = Ink::new(theme, WindowAppearance::Dark);
-            assert_eq!(ink.color(colors::BACKGROUND), background);
+            assert_eq!(ink.color(CANVAS), background);
             let palette = theme.palette(ink.light);
             assert!(std::ptr::eq(palette, scheme.palette(ink.light)));
             assert_eq!(palette.background, background);

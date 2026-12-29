@@ -74,9 +74,9 @@ impl Workspace {
             } else if active {
                 TEXT
             } else {
-                0xc6c7ce
+                SUBTLE
             }))
-            .when(active, |s| s.bg(ink.rgb(0x262b2e)))
+            .when(active, |s| s.bg(ink.rgb(CURRENT)))
             .when(!active, |s| s.hover(move |s| s.bg(ink.rgb(HOVER))))
             .map(|s| draggable(s, tab, true, cx))
             .drag_over::<TerminalDrag>(move |s, drag, _, cx| {
@@ -384,7 +384,7 @@ impl Workspace {
                 .justify_center()
                 .rounded(px(6.))
                 .cursor_pointer()
-                .when(active, |s| s.bg(ink.rgb(0x262b2e)))
+                .when(active, |s| s.bg(ink.rgb(CURRENT)))
                 .when(!active, |s| s.hover(move |s| s.bg(ink.rgb(HOVER))))
                 .tooltip(move |_, cx| cx.new(|_| Tip(label.into())).into())
                 .child(ink.tool_icon(
