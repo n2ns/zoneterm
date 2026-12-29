@@ -106,7 +106,7 @@ pub(crate) fn gradient(angle: f32, from: u32, to: u32) -> Background {
 struct Tip(gpui::SharedString);
 impl Render for Tip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (face, size) = interface_text(window, cx, 12.);
+        let (face, size) = interface_text(window, cx, style::text::SMALL);
         let ink = window
             .root::<Workspace>()
             .flatten()
@@ -115,7 +115,7 @@ impl Render for Tip {
         div()
             .px(px(10.))
             .py(px(6.))
-            .rounded(px(6.))
+            .rounded(px(style::corner::CONTROL))
             .shadow_md()
             .bg(ink.rgb(POPUP_BG))
             .border_1()
@@ -160,7 +160,7 @@ impl Ink {
             .flex_none()
             .justify_center()
             .cursor_pointer()
-            .rounded(px(4.))
+            .rounded(px(style::corner::SMALL))
             .hover(move |s| s.bg(rgb(hover)))
             .tooltip(move |_, cx| cx.new(|_| Tip(hint.into())).into())
             .child(self.tool_icon(
@@ -201,7 +201,7 @@ impl Ink {
         gpui::img(Arc::clone(logo))
             .when(
                 self.light && matches!(agent, Some(Agent::Codex | Agent::Pi)),
-                |s| s.bg(self.rgb(LOGO_BG)).rounded(px(5.)),
+                |s| s.bg(self.rgb(LOGO_BG)).rounded(px(style::corner::ROW)),
             )
             .size(px(18.))
             .flex_none()
@@ -220,7 +220,7 @@ impl Render for DragTab {
             .text_color(self.2.rgb(TEXT))
             .font(self.3.clone())
             .text_size(self.4)
-            .rounded(px(5.))
+            .rounded(px(style::corner::ROW))
             .py_2()
             .px_3()
             .gap_2()
@@ -290,7 +290,7 @@ impl Workspace {
             .border_t_1()
             .border_color(ink.rgb(BORDER))
             .bg(ink.rgb(TITLE_BG))
-            .text_size(self.settings().ui_px(12.))
+            .text_size(self.settings().ui_px(style::text::SMALL))
             .line_height(px(20.))
             .text_color(ink.rgb(MUTED))
             .child(
@@ -347,7 +347,7 @@ impl Workspace {
                     .h_full()
                     .w(self.settings().ui_extent(terminals::COUNT_WIDTH))
                     .justify_center()
-                    .rounded(px(4.))
+                    .rounded(px(style::corner::SMALL))
                     .when(count > 0, |s| {
                         s.cursor_pointer()
                             .when(self.overlays().menu == Some(Menu::Terminals), |s| {
@@ -399,7 +399,7 @@ impl Workspace {
                 .left(px(((width - size.width) / 2.).max(0.).round()))
                 .w(px(size.width))
                 .h(px(size.height))
-                .rounded(px(6.))
+                .rounded(px(style::corner::CONTROL))
                 .bg(ink.rgb(POPUP_BG))
                 .shadow_md()
                 .occlude()
@@ -414,7 +414,7 @@ impl Workspace {
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(px(6.))
+                        .rounded(px(style::corner::CONTROL))
                         .border_1()
                         .border_color(ink.rgb(BORDER)),
                 )

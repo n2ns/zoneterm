@@ -50,7 +50,7 @@ impl Workspace {
             .pl(px(8. + indent))
             // The scrollbar must not cover the button.
             .pr(px(scrollbar::WIDTH))
-            .rounded(self.density().corner(4.))
+            .rounded(self.density().corner(style::corner::SMALL))
             .when(!node.is_dir, |s| {
                 let path = gpui::SharedString::from(node.path.clone());
                 let file = path.clone();

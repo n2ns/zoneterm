@@ -206,12 +206,12 @@ impl Workspace {
                     .h(px(28.))
                     .justify_center()
                     .gap(px(7.))
-                    .rounded(px(5.))
+                    .rounded(px(style::corner::ROW))
                     .border_1()
                     .border_color(ink.rgb(BORDER))
                     .bg(ink.rgb(FIELD_BG))
                     .text_color(ink.rgb(MUTED))
-                    .text_size(self.settings().ui_px(12.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .cursor_pointer()
                     .hover(move |s| s.border_color(ink.rgb(QUIET)).text_color(ink.rgb(TEXT)))
                     .on_click(cx.listener(|this, _, win, cx| this.open_search(win, cx)))
@@ -227,9 +227,9 @@ impl Workspace {
                                 .max_w(px(search_width * 0.4))
                                 .truncate()
                                 .px(px(5.))
-                                .rounded(px(4.))
+                                .rounded(px(style::corner::SMALL))
                                 .bg(ink.rgb(HOVER))
-                                .text_size(self.settings().ui_px(11.))
+                                .text_size(self.settings().ui_px(style::text::TINY))
                                 .child(shortcut.to_owned()),
                         )
                     }),
@@ -254,11 +254,11 @@ impl Workspace {
                 .w(px(self.menu_width(window)))
                 .h(px(28.))
                 .flex_none()
-                .rounded(px(5.))
+                .rounded(px(style::corner::ROW))
                 .justify_center()
                 .text_size(
                     self.settings()
-                        .ui_px(14.)
+                        .ui_px(style::text::NAME)
                         .min(px(self.menu_width(window) / 2.55)),
                 )
                 .line_height(px(24.))
@@ -297,7 +297,7 @@ impl Workspace {
             .bg(ink.rgb(POPUP_BG))
             .border_1()
             .border_color(ink.rgb(POPUP_BORDER))
-            .rounded(px(8.))
+            .rounded(px(style::corner::POPUP))
             .shadow_lg()
             .occlude()
             .on_mouse_down_out(
@@ -382,13 +382,15 @@ impl Workspace {
         let shortcut = |hint: &str| {
             div()
                 .flex_none()
-                .text_size(self.settings().ui_px(12.))
+                .text_size(self.settings().ui_px(style::text::SMALL))
                 .text_color(ink.rgb(MUTED))
                 .child(hint.to_owned())
         };
         let line = |label: &'static str, hint: &str| {
             row()
-                .h(self.density().menu_row(px(32.), self.settings()))
+                .h(self
+                    .density()
+                    .menu_row(px(style::menu::TITLE_BAR), self.settings()))
                 .px(px(10.))
                 .gap(px(6.))
                 .justify_between()
@@ -407,7 +409,7 @@ impl Workspace {
             };
             line(label, key(action))
                 .id(("menu-action", action as usize))
-                .rounded(px(4.))
+                .rounded(self.density().corner(style::corner::SMALL))
                 .when(!enabled, |s| s.opacity(0.38))
                 .when(enabled, |s| {
                     s.hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
@@ -454,10 +456,12 @@ impl Workspace {
                     .map(|(mode, action, icon)| {
                         row()
                             .id(("layout-option", mode as usize))
-                            .h(self.density().menu_row(px(34.), self.settings()))
+                            .h(self
+                                .density()
+                                .menu_row(px(style::menu::ENTRY), self.settings()))
                             .px(px(10.))
                             .gap(px(10.))
-                            .rounded(px(4.))
+                            .rounded(self.density().corner(style::corner::SMALL))
                             .text_color(ink.rgb(TEXT))
                             .child(ink.glyph(icon, 16., MUTED))
                             .child(div().flex_1().min_w_0().truncate().child(action.label()))
@@ -477,7 +481,7 @@ impl Workspace {
                             })
                     }),
                 )
-                .child(div().h(px(1.)).my(px(4.)).bg(ink.rgb(BORDER)))
+                .child(ink.separator())
                 .child(item(Action::Fullscreen)),
             Menu::Help => popup()
                 .child(line(tr!("切换终端", "Switch Terminals"), key(Action::Next)))
@@ -510,14 +514,14 @@ impl Workspace {
                     tr!("切换全屏模式", "Toggle Full Screen"),
                     key(Action::Fullscreen),
                 ))
-                .child(div().h(px(1.)).my(px(4.)).bg(ink.rgb(BORDER)))
+                .child(ink.separator())
                 .child(
                     line(
                         tr!("关于 ZoneTerm", "About ZoneTerm"),
                         concat!("v", env!("CARGO_PKG_VERSION")),
                     )
                     .id("about")
-                    .rounded(px(4.))
+                    .rounded(self.density().corner(style::corner::SMALL))
                     .cursor_pointer()
                     .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                     .on_click(cx.listener(|app, _, win, cx| app.set_about(true, win, cx))),

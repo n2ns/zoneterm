@@ -143,7 +143,7 @@ impl Workspace {
             .pr(px(3.))
             .gap(px(if width > 130. { 6. } else { 4. }))
             .overflow_hidden()
-            .rounded_t(px(3.))
+            .rounded_t(px(style::corner::TAB))
             .cursor_pointer()
             // A single tab shares the header's idle and hover backgrounds with its tools.
             .when(!single, |s| s.bg(rgb(background)))
@@ -238,7 +238,7 @@ impl Workspace {
             .ml(px(-5.))
             .px(px(4.))
             .overflow_hidden()
-            .rounded(px(3.))
+            .rounded(px(style::corner::TAB))
             .border_1()
             .border_color(ink.focus())
             .bg(ink.rgb(CANVAS))
@@ -616,7 +616,7 @@ impl Workspace {
                             .h(px(30.))
                             .justify_center()
                             .bg(ink.rgb(ACCENT_DEEP))
-                            .text_size(self.settings().ui_px(13.))
+                            .text_size(self.settings().ui_px(style::text::BODY))
                             .text_color(ink.rgb(MINT))
                             .child(
                                 div()
@@ -647,16 +647,16 @@ impl Workspace {
                         .bg(ink.drop_fill(0x22))
                         .border_2()
                         .border_color(ink.focus())
-                        .rounded(px(6.))
+                        .rounded(px(style::corner::CONTROL))
                         .when(frame_width > 104., |s| {
                             s.child(
                                 row()
-                                    .rounded(px(7.))
+                                    .rounded(px(style::corner::FIELD))
                                     .px(px(if frame_width < 120. { 6. } else { 12. }))
                                     .h(px(34.))
                                     .gap(px(7.))
                                     .bg(ink.rgb(ACCENT_DEEP))
-                                    .text_size(self.settings().ui_px(13.))
+                                    .text_size(self.settings().ui_px(style::text::BODY))
                                     .text_color(ink.rgb(MINT))
                                     .child(ink.glyph(
                                         if inserting { "split" } else { "drag" },

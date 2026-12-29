@@ -171,7 +171,7 @@ impl Workspace {
                             .w_full()
                             .px(px(10.))
                             .gap(px(10.))
-                            .rounded(density.corner(5.))
+                            .rounded(density.corner(style::corner::ROW))
                             .cursor_pointer()
                             .when(selected, |s| s.bg(ink.rgb(SELECTED)))
                             .when(!selected, |s| s.hover(move |s| s.bg(ink.rgb(HOVER))))
@@ -197,7 +197,7 @@ impl Workspace {
                                             .overflow_hidden()
                                             .whitespace_nowrap()
                                             .text_color(ink.rgb(MUTED))
-                                            .text_size(self.settings().ui_px(12.))
+                                            .text_size(self.settings().ui_px(style::text::SMALL))
                                             .line_height(
                                                 self.settings().ui_px(density.search_lines.1),
                                             )
@@ -208,7 +208,7 @@ impl Workspace {
                                 div()
                                     .flex_none()
                                     .text_color(ink.rgb(MUTED))
-                                    .text_size(self.settings().ui_px(12.))
+                                    .text_size(self.settings().ui_px(style::text::SMALL))
                                     .child(kind),
                             )
                             .on_click(cx.listener(move |this, _, win, cx| {
@@ -222,10 +222,10 @@ impl Workspace {
                             } else {
                                 row()
                             }
-                            .h(density.menu_row(px(30.), self.settings()))
+                            .h(density.menu_row(px(style::menu::GROUP), self.settings()))
                             .px(px(10.))
                             .gap(px(8.))
-                            .text_size(self.settings().ui_px(12.))
+                            .text_size(self.settings().ui_px(style::text::SMALL))
                             .text_color(ink.rgb(MUTED))
                             .child(ink.glyph("folder", 15., MUTED))
                             .child(
@@ -266,7 +266,7 @@ impl Workspace {
                         .min(win.viewport_size().width - px(24.)))
                     .bg(ink.rgb(POPUP_BG))
                     .text_color(ink.rgb(TEXT))
-                    .rounded(px(10.))
+                    .rounded(px(style::corner::POPUP))
                     .shadow_lg()
                     .border_1()
                     .border_color(ink.rgb(POPUP_BORDER))

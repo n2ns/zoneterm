@@ -14,7 +14,7 @@ impl Workspace {
                 .cursor_pointer()
                 .px(px(16.))
                 .h(px(34.).max(self.settings().ui_px(26.)))
-                .rounded(px(6.))
+                .rounded(px(style::corner::CONTROL))
                 .bg(ink.rgb(HOVER))
                 .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                 .text_color(ink.rgb(if allow { DANGER } else { TEXT }))

@@ -21,7 +21,7 @@ impl Workspace {
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(self.settings().ui_px(19.))
+                                .text_size(self.settings().ui_px(style::text::TITLE))
                                 .text_color(ink.rgb(TEXT))
                                 .child(crate::WINDOW_TITLE),
                         )

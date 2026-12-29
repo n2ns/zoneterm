@@ -26,7 +26,7 @@ impl Workspace {
             .h(px(34.))
             .gap(px(8.))
             .px(px(10.))
-            .rounded(px(6.))
+            .rounded(px(style::corner::CONTROL))
             .bg(ink.rgb(CANVAS))
             .child(ink.glyph("search", 16., MUTED))
             .when(!page.searching(), |s| {
@@ -149,7 +149,7 @@ impl Workspace {
                         .flex_none()
                         .min_h(px(40.))
                         .mb(px(4.))
-                        .rounded(px(5.))
+                        .rounded(px(style::corner::ROW))
                         .gap(px(9.))
                         .when(icons_only, |s| s.justify_center())
                         .when(!icons_only, |s| s.pl(px(11.)))
@@ -228,9 +228,9 @@ impl Workspace {
                     .h(px(26.))
                     .px(px(8.))
                     .gap(px(6.))
-                    .rounded(px(5.))
+                    .rounded(px(style::corner::ROW))
                     .cursor_pointer()
-                    .text_size(self.settings().ui_px(13.))
+                    .text_size(self.settings().ui_px(style::text::BODY))
                     .hover(move |s| s.bg(ink.rgb(HOVER)))
                     .on_click(cx.listener(|this, _, _, cx| this.preference_key("back", cx)))
                     .child(ink.glyph("back", 15., MUTED))
@@ -296,7 +296,7 @@ impl Workspace {
                                     .child(
                                         div()
                                             .flex_1()
-                                            .text_size(self.settings().ui_px(19.))
+                                            .text_size(self.settings().ui_px(style::text::TITLE))
                                             .font_weight(FontWeight::MEDIUM)
                                             .child(title),
                                     )
@@ -305,7 +305,9 @@ impl Workspace {
                                         |s| {
                                             s.child(
                                                 div()
-                                                    .text_size(self.settings().ui_px(12.))
+                                                    .text_size(
+                                                        self.settings().ui_px(style::text::SMALL),
+                                                    )
                                                     .text_color(ink.rgb(QUIET))
                                                     .child(tr!(
                                                         "更改自动保存",
@@ -318,7 +320,9 @@ impl Workspace {
                                         s.child(
                                             div()
                                                 .ml(px(12.))
-                                                .text_size(self.settings().ui_px(12.))
+                                                .text_size(
+                                                    self.settings().ui_px(style::text::SMALL),
+                                                )
                                                 .text_color(ink.rgb(QUIET))
                                                 .child("Esc"),
                                         )

@@ -203,7 +203,7 @@ impl Workspace {
             .flex_none()
             .flex()
             .flex_col()
-            .rounded(density.corner(6.))
+            .rounded(density.corner(style::corner::CONTROL))
             .px(px(if compact { 5. } else { 8. }))
             .py(px(density.item_padding))
             .cursor_pointer()

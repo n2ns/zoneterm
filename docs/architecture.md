@@ -33,7 +33,7 @@ The application depends on the engine, and the engine and n2n-server on the shar
 | Path in `src/` | Responsibility |
 | --- | --- |
 | `workspace.rs`, `workspace/` | Window construction, GPUI event handling and coordination between projects, terminals and views. `window_test/` holds the window tests. |
-| `ui.rs`, `ui/` | View construction: title bar, sidebar, panes, menus, dialogs, settings pages. It keeps no state of its own. |
+| `ui.rs`, `ui/` | View construction: title bar, sidebar, panes, menus, dialogs, settings pages. It keeps no state of its own. Colors are named in `theme/workbench.rs`, corners, text sizes and menu rows in `ui/style.rs`, and what the compact style changes in `ui/density.rs`. Views use these names, not their own numbers. |
 | `screen.rs`, `screen/` | Capturing, caching and painting the terminal grid |
 | `desktop.rs`, `desktop/` | Services bound to the window: notifications, and placement and IME on Windows, quit handling and the menu bar on macOS, clipboard reads on Linux |
 | `settings.rs`, `settings/` | The settings model, fonts, launch defaults and merged writing |

@@ -27,9 +27,9 @@ impl Workspace {
         use crate::workspace::ContextMenu;
         // Keep the menu compact on short windows.
         let row_height = if window.viewport_size().height < px(430.) {
-            24.
+            style::menu::SHORT
         } else {
-            30.
+            style::menu::GROUP
         };
         let item = |icon: &'static str, label: &'static str, enabled: bool| {
             row()
@@ -38,7 +38,7 @@ impl Workspace {
                 .h(self.density().menu_row(px(row_height), self.settings()))
                 .px(px(10.))
                 .gap(px(10.))
-                .rounded(self.density().corner(4.))
+                .rounded(self.density().corner(style::corner::SMALL))
                 .text_color(ink.rgb(TEXT))
                 .child(ink.glyph(icon, 15., MUTED))
                 .child(div().min_w_0().truncate().child(label))
@@ -47,13 +47,12 @@ impl Workspace {
                     s.cursor_pointer().hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                 })
         };
-        let separator = || div().flex_none().h(px(1.)).my(px(4.)).bg(ink.rgb(BORDER));
         let popup = div()
             .id("context-popup")
             .w(self.tab_popup_width())
             .max_h(window.viewport_size().height - px(12.))
             .p(px(4.))
-            .rounded(px(8.))
+            .rounded(px(style::corner::POPUP))
             .border_1()
             .border_color(ink.rgb(POPUP_BORDER))
             .bg(ink.rgb(POPUP_BG))
@@ -109,7 +108,7 @@ impl Workspace {
                         true,
                         Self::open_tab_theme,
                     ))
-                    .child(separator())
+                    .child(ink.separator())
                     .when_some(index, |s, index| {
                         let count = self.panes().len();
                         let layout = self.panes().layout();
@@ -201,7 +200,7 @@ impl Workspace {
                             count > 1,
                             |app, id, win, cx| app.collapse(id, win, cx),
                         ))
-                        .child(separator())
+                        .child(ink.separator())
                     })
                     .child(item(
                         "close",
@@ -222,7 +221,7 @@ impl Workspace {
                     .when_some(
                         self.tabs().get(id).and_then(Tab::restart_offer),
                         |s, offer| {
-                            s.child(separator())
+                            s.child(ink.separator())
                                 .when(offer.thread.is_some(), |s| {
                                     s.child(item(
                                         "refresh",

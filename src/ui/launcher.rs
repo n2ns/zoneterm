@@ -62,7 +62,7 @@ impl Workspace {
             let arrow = Self::launch_menu_handler(target.clone(), bounds.clone(), cx);
             row()
                 .id("start")
-                .rounded(px(7.))
+                .rounded(px(style::corner::FIELD))
                 .overflow_hidden()
                 .bg(ink.rgb(ACTION_BG))
                 .on_mouse_down(MouseButton::Right, menu)
@@ -155,8 +155,8 @@ impl Workspace {
                 .id(id)
                 .flex_none()
                 .cursor_pointer()
-                .rounded(density.corner(5.))
-                .h(density.menu_row(px(36.), self.settings()))
+                .rounded(density.corner(style::corner::ROW))
+                .h(density.menu_row(px(style::menu::LAUNCHER), self.settings()))
                 .px(px(11.))
                 .gap(px(10.))
                 .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
@@ -168,7 +168,7 @@ impl Workspace {
                 .truncate()
                 .px(px(11.))
                 .py(px(density.caption_padding))
-                .text_size(self.settings().ui_px(12.))
+                .text_size(self.settings().ui_px(style::text::SMALL))
                 .text_color(ink.rgb(MUTED))
                 .child(text)
         };
@@ -212,7 +212,7 @@ impl Workspace {
                             .max_h(height)
                             .p(density.popup_padding(5.))
                             .shadow_lg()
-                            .rounded(px(9.))
+                            .rounded(px(style::corner::POPUP))
                             .border_1()
                             .border_color(ink.rgb(BORDER))
                             .bg(ink.rgb(POPUP_BG))
@@ -232,7 +232,7 @@ impl Workspace {
                             .when(elsewhere, |s| {
                                 let others =
                                     self.hosts().locations().filter(|other| other.id != host.id);
-                                s.child(self.menu_separator())
+                                s.child(ink.separator())
                                     .child(caption(
                                         tr!("在其他位置新建", "New in another location").to_owned(),
                                     ))
@@ -271,11 +271,6 @@ impl Workspace {
             )
     }
 
-    fn menu_separator(&self) -> Div {
-        let color = self.ink().rgb(BORDER);
-        div().flex_none().h(px(1.)).my(px(4.)).bg(color)
-    }
-
     /// The name of a location and, at the right, its kind.
     pub(super) fn location_name(&self, host: &HostContext) -> Div {
         let ink = self.ink();
@@ -293,7 +288,7 @@ impl Workspace {
             .child(
                 div()
                     .flex_none()
-                    .text_size(self.settings().ui_px(12.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .text_color(ink.rgb(MUTED))
                     .child(host.kind()),
             )

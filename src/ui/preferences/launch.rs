@@ -17,7 +17,7 @@ impl Workspace {
             .child(
                 div()
                     .text_color(self.ink().rgb(MUTED))
-                    .text_size(self.settings().ui_px(13.))
+                    .text_size(self.settings().ui_px(style::text::BODY))
                     .child(tr!(
                         "点击 +、打开新工作区或分屏时使用默认选项，右键点击 + 可临时选择其他类型。",
                         "The default applies to +, new workspaces and new panes. Right-click + to choose another type."
@@ -78,8 +78,8 @@ impl Workspace {
                     .id((id, index))
                     .min_h(px(34.))
                     .px(px(10.))
-                    .rounded(px(5.))
-                    .text_size(self.settings().ui_px(13.))
+                    .rounded(px(style::corner::ROW))
+                    .text_size(self.settings().ui_px(style::text::BODY))
                     .text_color(ink.rgb(if active { MINT } else { TEXT }))
                     .bg(ink.rgb(if active { SELECTED } else { CANVAS }))
                     .when(available && !active, |s| {

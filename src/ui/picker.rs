@@ -33,7 +33,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(self.settings().ui_px(15.))
+                    .text_size(self.settings().ui_px(style::text::HEADING))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink.rgb(TEXT))
                     .child(tr!("打开目录", "Open Folder")),
@@ -56,7 +56,7 @@ impl Workspace {
             .h(px(density.picker_address))
             .flex_none()
             .gap(px(9.))
-            .rounded(px(7.))
+            .rounded(px(style::corner::FIELD))
             .px(px(5.))
             .bg(ink.rgb(CANVAS))
             .border_1()
@@ -76,7 +76,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(self.settings().ui_px(13.))
+                    .text_size(self.settings().ui_px(style::text::BODY))
                     .text_color(ink.rgb(if offline { MUTED } else { PATH_TEXT }))
                     .child(if offline {
                         tr!("未连接", "Not connected").to_owned()
@@ -118,7 +118,7 @@ impl Workspace {
                 div()
                     .id(("recent-dir", i))
                     .flex_none()
-                    .rounded(px(6.))
+                    .rounded(density.corner(style::corner::CONTROL))
                     .cursor_pointer()
                     .px(px(9.))
                     .py(px(density.picker_recent.0))
@@ -167,7 +167,7 @@ impl Workspace {
                 s.flex()
                     .items_center()
                     .justify_center()
-                    .text_size(self.settings().ui_px(13.))
+                    .text_size(self.settings().ui_px(style::text::BODY))
                     .text_color(ink.rgb(MUTED))
                     .child(message.to_owned())
             })
@@ -191,12 +191,15 @@ impl Workspace {
                                             row()
                                                 .id(("folder-entry", i))
                                                 .w_full()
-                                                .h(density.menu_row(px(35.), this.settings()))
+                                                .h(density.menu_row(
+                                                    px(style::menu::PICKER),
+                                                    this.settings(),
+                                                ))
                                                 .px(px(10.))
                                                 .gap(px(10.))
-                                                .rounded(px(6.))
+                                                .rounded(density.corner(style::corner::CONTROL))
                                                 .cursor_pointer()
-                                                .text_size(this.settings().ui_px(14.))
+                                                .text_size(this.settings().ui_px(style::text::NAME))
                                                 .text_color(ink.rgb(TEXT))
                                                 .when(selected, |s| s.bg(ink.rgb(SELECTED)))
                                                 .when(!selected, |s| {
@@ -247,7 +250,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(self.settings().ui_px(12.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .line_height(self.settings().ui_px(16.))
                     .text_color(ink.rgb(MUTED))
                     .when(!offline && width >= self.settings().ui_extent(520.), |s| {
@@ -260,7 +263,7 @@ impl Workspace {
                     .flex_none()
                     .px(px(13.))
                     .h(px(32.).max(self.settings().ui_px(26.)))
-                    .rounded(px(6.))
+                    .rounded(px(style::corner::CONTROL))
                     .border_1()
                     .border_color(ink.rgb(BORDER))
                     .text_color(ink.rgb(SUBTLE))
@@ -275,7 +278,7 @@ impl Workspace {
                     .flex_none()
                     .px(px(13.))
                     .h(px(32.).max(self.settings().ui_px(26.)))
-                    .rounded(px(6.))
+                    .rounded(px(style::corner::CONTROL))
                     .border_1()
                     .border_color(ink.rgb(CONFIRM_BORDER))
                     .bg(ink.rgb(CONFIRM_BG))
@@ -336,9 +339,9 @@ impl Workspace {
             .h(px(26.))
             .px(px(9.))
             .gap(px(6.))
-            .rounded(px(5.))
+            .rounded(px(style::corner::ROW))
             .cursor_pointer()
-            .text_size(self.settings().ui_px(13.))
+            .text_size(self.settings().ui_px(style::text::BODY))
             .text_color(ink.rgb(MINT))
             .bg(ink.rgb(SELECTED))
             .hover(move |s| s.bg(ink.rgb(HOVER)))
@@ -363,14 +366,14 @@ impl Workspace {
         let dimensions = self.dialog_size(window);
         // Below the address.
         let top = px(density.picker_title + density.picker_address + 5.);
-        let row_height = px(34.).max(self.settings().ui_px(28.));
+        let row_height = px(style::menu::ENTRY).max(self.settings().ui_px(28.));
         let item = || {
             row()
                 .flex_none()
                 .h(density.menu_row(row_height, self.settings()))
                 .px(px(10.))
                 .gap(px(10.))
-                .rounded(px(5.))
+                .rounded(density.corner(style::corner::ROW))
                 .cursor_pointer()
                 .hover(move |s| s.bg(ink.rgb(HOVER)))
         };
@@ -385,12 +388,12 @@ impl Workspace {
             .flex()
             .flex_col()
             .p(density.popup_padding(5.))
-            .rounded(px(8.))
+            .rounded(px(style::corner::POPUP))
             .shadow_md()
             .border_1()
             .border_color(ink.rgb(POPUP_BORDER))
             .bg(ink.rgb(POPUP_BG))
-            .text_size(self.settings().ui_px(13.))
+            .text_size(self.settings().ui_px(style::text::BODY))
             .text_color(ink.rgb(TEXT))
             .child(
                 div()
@@ -412,7 +415,7 @@ impl Workspace {
                     }))
                     .map(|area| scrollbar::scrolled(ink, area)),
             )
-            .child(div().flex_none().h(px(1.)).my(px(4.)).bg(ink.rgb(BORDER)))
+            .child(ink.separator())
             .child(
                 item()
                     .id("picker-connect")
@@ -459,12 +462,12 @@ impl Workspace {
             .gap(px(10.))
             .px(px(9.))
             .py(px(8.))
-            .text_size(self.settings().ui_px(13.))
+            .text_size(self.settings().ui_px(style::text::BODY))
             .line_height(self.settings().ui_px(21.))
             .child(
                 div()
                     .flex_none()
-                    .text_size(self.settings().ui_px(15.))
+                    .text_size(self.settings().ui_px(style::text::HEADING))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink.rgb(ERROR))
                     .child(if picker.connecting {
@@ -485,7 +488,7 @@ impl Workspace {
                         .flex_none()
                         .px(px(10.))
                         .py(px(7.))
-                        .rounded(px(6.))
+                        .rounded(px(style::corner::CONTROL))
                         .bg(ink.rgb(CANVAS))
                         .text_color(ink.rgb(TEXT))
                         .child(details.to_owned()),

@@ -64,9 +64,9 @@ impl Workspace {
             .flex_none()
             .justify_center()
             .gap(px(5.))
-            .rounded(px(7.))
+            .rounded(px(style::corner::FIELD))
             .cursor_pointer()
-            .text_size(self.settings().ui_px(12.))
+            .text_size(self.settings().ui_px(style::text::SMALL))
             .text_color(ink.rgb(MUTED))
             .hover(move |s| s.bg(ink.rgb(HOVER)).text_color(ink.rgb(TEXT)))
             .on_click(cx.listener(move |app, _, _, cx| match control {
@@ -89,7 +89,7 @@ impl Workspace {
                 .gap(px(9.))
                 .px(px(11.))
                 .cursor_pointer()
-                .rounded(px(7.))
+                .rounded(px(style::corner::FIELD))
                 .border_1()
                 .border_color(ink.rgb(BORDER))
                 .bg(ink.rgb(CANVAS))
@@ -105,7 +105,7 @@ impl Workspace {
                 .child(ink.glyph("down", 15., MUTED))
                 .into_any_element(),
             FontControl::LineHeight => middle
-                .text_size(self.settings().ui_px(12.))
+                .text_size(self.settings().ui_px(style::text::SMALL))
                 .text_color(ink.rgb(MUTED))
                 .child(format!("{} px", self.metrics().cell_h))
                 .into_any_element(),
@@ -116,14 +116,14 @@ impl Workspace {
             .flex_none()
             .px(px(4.))
             .justify_between()
-            .rounded(px(7.))
+            .rounded(px(style::corner::FIELD))
             .border_1()
             .border_color(ink.rgb(BORDER))
             .bg(ink.rgb(CANVAS))
             .child(step(-1))
             .child(
                 div()
-                    .text_size(self.settings().ui_px(13.))
+                    .text_size(self.settings().ui_px(style::text::BODY))
                     .child(format!("{value}{unit}")),
             )
             .child(step(1));
@@ -184,7 +184,7 @@ impl Workspace {
                         div()
                             .w(self.settings().ui_extent(if compact { 66. } else { 138. }))
                             .flex_none()
-                            .text_size(self.settings().ui_px(12.))
+                            .text_size(self.settings().ui_px(style::text::SMALL))
                             .text_color(ink.rgb(QUIET))
                             .child(tr!("预览", "Preview")),
                     )
@@ -210,7 +210,7 @@ impl Workspace {
                             row()
                                 .flex_none()
                                 .gap(px(10.))
-                                .text_size(self.settings().ui_px(13.))
+                                .text_size(self.settings().ui_px(style::text::BODY))
                                 .child(tr!("显示行号", "Show line numbers"))
                                 .child(switch),
                         )
@@ -227,7 +227,7 @@ impl Workspace {
             .child(
                 div()
                     .mt(px(6.))
-                    .text_size(self.settings().ui_px(12.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .text_color(self.ink().rgb(MUTED))
                     .child(if cfg!(target_os = "macos") {
                         tr!(
@@ -296,7 +296,7 @@ impl Workspace {
                                         .h(px((size + 12.).max(35.)))
                                         .px(px(10.))
                                         .gap(px(12.))
-                                        .rounded(px(6.))
+                                        .rounded(px(style::corner::CONTROL))
                                         .cursor_pointer()
                                         .hover(move |s| s.bg(ink.rgb(HOVER)))
                                         .when(active, |s| s.bg(ink.rgb(SELECTED)))

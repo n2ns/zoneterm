@@ -179,20 +179,22 @@ mod tests {
                 .background;
             check(ink.idle_thumb(terminal), terminal, Role::Icon);
             // Active, selected in an unfocused pane, inactive, and hovered.
-            for (key, active, secondary) in [
-                (CANVAS, true, false),
-                (TAB_BG, true, true),
-                (STRIP, false, true),
-                (HOVER, true, true),
+            // Whether a tab with this background has the name of the active one, and of the others
+            // with the plain color.
+            for (key, active, plain) in [
+                (CANVAS, true, None),
+                (TAB_BG, true, Some(false)),
+                (STRIP, false, Some(true)),
+                (HOVER, true, Some(true)),
             ] {
                 let bg = ink.color(key);
                 if active {
                     check(ink.tab_text(true, bg), bg, Role::Text);
                 }
-                if secondary {
+                if let Some(plain) = plain {
                     let secondary = ink.tab_text(false, bg);
                     check(secondary, bg, Role::Inactive);
-                    if bg != ink.color(TAB_BG) {
+                    if plain {
                         assert_eq!(secondary, ink.color(MUTED), "{theme:?}");
                     }
                     assert_ne!(secondary, ink.tab_text(true, bg), "{theme:?}");

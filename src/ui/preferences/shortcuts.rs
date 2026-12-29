@@ -14,7 +14,7 @@ impl Workspace {
                     .id((id, action as usize))
                     .min_h(px(27.))
                     .px(px(7.))
-                    .rounded(px(5.))
+                    .rounded(px(style::corner::ROW))
                     .text_color(ink.rgb(MUTED))
                     .child(name)
                     .when(!enabled, |s| s.opacity(0.36))
@@ -30,7 +30,7 @@ impl Workspace {
             .w(self.settings().ui_extent(124.))
             .flex_none()
             .justify_between()
-            .text_size(self.settings().ui_px(12.))
+            .text_size(self.settings().ui_px(style::text::SMALL))
             .child(control(
                 "clear-shortcut",
                 tr!("清除", "Clear"),
@@ -80,7 +80,7 @@ impl Workspace {
                             .id("clear-shortcut-query")
                             .size(px(22.))
                             .justify_center()
-                            .rounded(px(4.))
+                            .rounded(px(style::corner::SMALL))
                             .cursor_pointer()
                             .hover(move |s| s.bg(ink.rgb(HOVER)))
                             .child(ink.glyph("close", 14., MUTED))
@@ -99,10 +99,10 @@ impl Workspace {
                     .flex_none()
                     .justify_center()
                     .gap(px(6.))
-                    .rounded(px(6.))
+                    .rounded(px(style::corner::CONTROL))
                     .border_1()
                     .border_color(ink.rgb(if confirm { ERROR } else { BORDER }))
-                    .text_size(self.settings().ui_px(13.))
+                    .text_size(self.settings().ui_px(style::text::BODY))
                     .text_color(ink.rgb(if confirm { ERROR } else { TEXT }))
                     .child(ink.glyph(
                         if confirm { "check" } else { "recent" },
@@ -199,7 +199,7 @@ impl Workspace {
                     .flex_none()
                     .min_h(px(46.))
                     .line_height(self.settings().ui_px(18.))
-                    .text_size(self.settings().ui_px(13.))
+                    .text_size(self.settings().ui_px(style::text::BODY))
                     .text_color(ink.rgb(color))
                     .child(div().flex_1().min_w_0().child(note)),
             )
@@ -208,8 +208,8 @@ impl Workspace {
                     .when(stacked, |s| s.hidden())
                     .h(px(32.))
                     .bg(ink.rgb(STRIP))
-                    .rounded(px(5.))
-                    .text_size(self.settings().ui_px(12.))
+                    .rounded(px(style::corner::ROW))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .text_color(ink.rgb(MUTED))
                     .child(div().flex_1().child(tr!("操作", "Action")))
                     .child(label(tr!("当前快捷键", "Current shortcut"), key_width))
@@ -266,7 +266,9 @@ impl Workspace {
                                             .line_height(self.settings().ui_px(18.))
                                             .child(
                                                 div()
-                                                    .text_size(self.settings().ui_px(12.))
+                                                    .text_size(
+                                                        self.settings().ui_px(style::text::SMALL),
+                                                    )
                                                     .text_color(ink.rgb(MUTED))
                                                     .child(format!("{default_label}  {default}")),
                                             )
@@ -280,11 +282,11 @@ impl Workspace {
                                     .justify_center()
                                     .flex_none()
                                     .cursor_pointer()
-                                    .rounded(px(6.))
+                                    .rounded(px(style::corner::CONTROL))
                                     .border_1()
                                     .border_color(ink.rgb(if recording { MINT } else { BORDER }))
                                     .bg(ink.rgb(CANVAS))
-                                    .text_size(self.settings().ui_px(13.))
+                                    .text_size(self.settings().ui_px(style::text::BODY))
                                     .text_color(ink.rgb(if recording || custom {
                                         MINT
                                     } else if binding.is_empty() {
@@ -301,7 +303,7 @@ impl Workspace {
                             .when(!compact, |s| {
                                 s.child(
                                     label(default, key_width)
-                                        .text_size(self.settings().ui_px(13.))
+                                        .text_size(self.settings().ui_px(style::text::BODY))
                                         .text_color(ink.rgb(MUTED)),
                                 )
                             })

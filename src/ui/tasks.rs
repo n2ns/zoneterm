@@ -133,13 +133,13 @@ impl Workspace {
                     .w(px(width))
                     .flex_none()
                     .gap(px(if compact { 1. } else { 4. }))
-                    .text_size(
-                        self.settings()
-                            .ui_px(13.)
-                            .min(px(if compact { 11. } else { 13. })),
-                    )
+                    .text_size(self.settings().ui_px(style::text::BODY).min(px(if compact {
+                        style::text::TINY
+                    } else {
+                        style::text::BODY
+                    })))
                     .justify_center()
-                    .rounded(px(5.))
+                    .rounded(px(style::corner::ROW))
                     .cursor_pointer()
                     .when(status == Status::Waiting, |s| s.bg(ink.rgb(RAISED)))
                     .when(self.overlays().menu == Some(menu), |s| s.bg(ink.rgb(HOVER)))
@@ -179,7 +179,7 @@ impl Workspace {
             .child(
                 div()
                     .text_color(ink.rgb(MUTED))
-                    .text_size(self.settings().ui_px(12.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .child(count.to_string()),
             );
         let list = div()
@@ -213,7 +213,7 @@ impl Workspace {
                         s.child(
                             div()
                                 .flex_none()
-                                .text_size(self.settings().ui_px(12.))
+                                .text_size(self.settings().ui_px(style::text::SMALL))
                                 .text_color(ink.rgb(MUTED))
                                 .child(activity::elapsed(tab.status_since.elapsed().as_secs())),
                         )

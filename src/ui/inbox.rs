@@ -9,7 +9,7 @@ impl Workspace {
         ink.tool(0, "bell", tr!("通知中心", "Notifications"))
             .w(px(WIDTH))
             .h_full()
-            .rounded(px(4.))
+            .rounded(px(style::corner::SMALL))
             .relative()
             .when(self.overlays().menu == Some(Menu::Inbox), |s| {
                 s.bg(ink.rgb(HOVER))
@@ -65,7 +65,7 @@ impl Workspace {
             .px(px(10.))
             .gap(px(8.))
             .flex_none()
-            .text_size(self.settings().ui_px(13.))
+            .text_size(self.settings().ui_px(style::text::BODY))
             .text_color(ink.rgb(TEXT))
             .child(
                 div()
@@ -80,10 +80,10 @@ impl Workspace {
                             .id("inbox-read")
                             .h(px(26.).max(self.settings().ui_px(22.)))
                             .px(px(6.))
-                            .rounded(px(5.))
+                            .rounded(px(style::corner::ROW))
                             .cursor_pointer()
                             .text_color(ink.rgb(MUTED))
-                            .text_size(self.settings().ui_px(12.))
+                            .text_size(self.settings().ui_px(style::text::SMALL))
                             .hover(move |s| s.bg(ink.rgb(HOVER)))
                             .child(tr!("全部已读", "Mark all as read"))
                             .on_click(cx.listener(|this, _, _, cx| this.mark_all_read(cx))),
@@ -100,7 +100,7 @@ impl Workspace {
                     .px(px(10.))
                     .gap(px(8.))
                     .text_color(ink.rgb(QUIET))
-                    .text_size(self.settings().ui_px(12.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .child(ink.glyph("folder", 14., QUIET))
                     .child(
                         div()
@@ -120,7 +120,7 @@ impl Workspace {
                     .line_above(row(), ink)
                     .h(px(density.popup_empty))
                     .justify_center()
-                    .text_size(self.settings().ui_px(13.))
+                    .text_size(self.settings().ui_px(style::text::BODY))
                     .text_color(ink.rgb(QUIET))
                     .child(tr!("暂无通知", "No notifications")),
             );
@@ -142,7 +142,7 @@ impl Workspace {
                 s.child(
                     div()
                         .flex_none()
-                        .text_size(self.settings().ui_px(11.))
+                        .text_size(self.settings().ui_px(style::text::TINY))
                         .text_color(ink.rgb(QUIET))
                         .child(tr!("已关闭", "Closed")),
                 )

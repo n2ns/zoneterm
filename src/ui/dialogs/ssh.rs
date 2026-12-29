@@ -10,7 +10,7 @@ impl Workspace {
             .cursor_pointer()
             .px(px(16.))
             .h(px(34.).max(self.settings().ui_px(26.)))
-            .rounded(px(6.))
+            .rounded(px(style::corner::CONTROL))
             .bg(ink.rgb(if main { CONFIRM_BG } else { HOVER }))
             .hover(move |s| s.bg(ink.rgb(if main { CONFIRM_HOVER } else { MENU_HOVER })))
             .text_color(ink.rgb(if main { CONFIRM_TEXT } else { TEXT }))
@@ -31,7 +31,7 @@ impl Workspace {
             div()
                 .px(px(10.))
                 .py(px(8.))
-                .rounded(px(6.))
+                .rounded(px(style::corner::CONTROL))
                 .bg(ink.rgb(CANVAS))
                 .text_color(ink.rgb(TEXT))
                 .child(algorithm.to_owned())
@@ -96,7 +96,7 @@ impl Workspace {
                         row()
                             .h(px(36.).max(self.settings().ui_px(28.)))
                             .px(px(10.))
-                            .rounded(px(6.))
+                            .rounded(px(style::corner::CONTROL))
                             .border_1()
                             .border_color(ink.rgb(ACCENT))
                             .bg(ink.rgb(CANVAS))
@@ -173,7 +173,10 @@ impl Workspace {
     ) -> Div {
         let ink = self.ink();
         let density = self.density();
-        let row_height = density.menu_row(px(35.).max(self.settings().ui_px(28.)), self.settings());
+        let row_height = density.menu_row(
+            px(style::menu::PICKER).max(self.settings().ui_px(28.)),
+            self.settings(),
+        );
         let count = picker.names.as_ref().map_or(0, Vec::len);
         let message = |text: &'static str| {
             div()
@@ -204,7 +207,7 @@ impl Workspace {
                                 .px(px(10.))
                                 .py(px(density.host_padding))
                                 .gap(px(10.))
-                                .rounded(px(6.))
+                                .rounded(density.corner(style::corner::CONTROL))
                                 .cursor_pointer()
                                 .text_color(ink.rgb(TEXT))
                                 .when(selected, |s| s.bg(ink.rgb(SELECTED)))
@@ -228,7 +231,9 @@ impl Workspace {
                                         .children(others.iter().map(|name| {
                                             div()
                                                 .max_w_full()
-                                                .text_size(self.settings().ui_px(12.))
+                                                .text_size(
+                                                    self.settings().ui_px(style::text::SMALL),
+                                                )
                                                 .text_color(ink.rgb(MUTED))
                                                 .child(name.clone())
                                         })),
@@ -250,7 +255,7 @@ impl Workspace {
                     s.child(
                         div()
                             .flex_none()
-                            .text_size(self.settings().ui_px(12.))
+                            .text_size(self.settings().ui_px(style::text::SMALL))
                             .text_color(ink.rgb(MUTED))
                             .child(tr!("连接后选择目录", "Choose a folder after connecting")),
                     )

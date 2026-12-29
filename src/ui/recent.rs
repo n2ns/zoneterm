@@ -55,7 +55,7 @@ impl Workspace {
                     .h(px(25.).max(self.settings().ui_px(21.)))
                     .gap_2()
                     .text_color(ink.rgb(MUTED))
-                    .text_size(self.settings().ui_px(12.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .child(ink.glyph("recent", 14., MUTED))
                     .child(tr!("最近打开", "Recent Folders"))
                     .child(div().flex_1().h(px(1.)).bg(ink.rgb(BORDER))),
@@ -65,7 +65,7 @@ impl Workspace {
                     div()
                         .px(px(10.))
                         .py(px(8.))
-                        .text_size(self.settings().ui_px(13.))
+                        .text_size(self.settings().ui_px(style::text::BODY))
                         .text_color(ink.rgb(MUTED))
                         .child(tr!("还没有打开过目录", "No folders opened yet")),
                 )
@@ -84,7 +84,7 @@ impl Workspace {
                             .flex_none()
                             .h(px(40.))
                             .w_full()
-                            .rounded(px(6.))
+                            .rounded(px(style::corner::CONTROL))
                             .pr(px(4.))
                             .hover(move |s| s.bg(ink.rgb(HOVER)))
                             .child(
@@ -96,7 +96,7 @@ impl Workspace {
                                     .px(px(10.))
                                     .gap(px(12.))
                                     .cursor_pointer()
-                                    .text_size(self.settings().ui_px(13.))
+                                    .text_size(self.settings().ui_px(style::text::BODY))
                                     .text_color(ink.rgb(TEXT))
                                     .on_click(cx.listener(move |this, _, win, cx| {
                                         this.focus().focus(win, cx);
@@ -117,7 +117,7 @@ impl Workspace {
                                             .min_w_0()
                                             .flex_1()
                                             .truncate()
-                                            .text_size(self.settings().ui_px(12.))
+                                            .text_size(self.settings().ui_px(style::text::SMALL))
                                             .text_color(ink.rgb(MUTED))
                                             .child(shown),
                                     )
@@ -128,7 +128,7 @@ impl Workspace {
                                             .min_w(self.settings().ui_extent(70.))
                                             .max_w(self.settings().ui_extent(110.))
                                             .gap(px(5.))
-                                            .text_size(self.settings().ui_px(12.))
+                                            .text_size(self.settings().ui_px(style::text::SMALL))
                                             .text_color(ink.rgb(MUTED))
                                             .child(ink.glyph(host.icon(), 13., MUTED))
                                             .child(
@@ -157,7 +157,7 @@ impl Workspace {
                                     .size(px(TOOL_SIDE))
                                     .flex_none()
                                     .justify_center()
-                                    .rounded(px(5.))
+                                    .rounded(px(style::corner::ROW))
                                     .cursor_pointer()
                                     .hover(move |s| s.bg(ink.rgb(SELECTED)))
                                     .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {

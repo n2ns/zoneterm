@@ -55,7 +55,7 @@ impl Workspace {
                     .child(div().child(title))
                     .when_some(hint, |s, hint| {
                         s.child(
-                            hint.text_size(self.settings().ui_px(13.))
+                            hint.text_size(self.settings().ui_px(style::text::BODY))
                                 .text_color(ink.rgb(MUTED)),
                         )
                     }),
@@ -76,7 +76,7 @@ impl Workspace {
             .w(px(if compact { 348. } else { 402. }))
             .when(self.stack_options(compact), |s| s.w_full())
             .flex_none()
-            .rounded(px(6.))
+            .rounded(px(style::corner::CONTROL))
             .p(px(3.))
             .gap(px(3.))
             .bg(ink.rgb(CANVAS))
@@ -93,9 +93,9 @@ impl Workspace {
                             .min_h(px(34.))
                             .justify_center()
                             .gap(px(6.))
-                            .rounded(px(4.))
+                            .rounded(px(style::corner::SMALL))
                             .cursor_pointer()
-                            .text_size(self.settings().ui_px(13.))
+                            .text_size(self.settings().ui_px(style::text::BODY))
                             .text_color(ink.rgb(color))
                             .when(active, |s| s.bg(ink.rgb(SELECTED)))
                             .when(!active, |s| {
@@ -293,7 +293,7 @@ impl Workspace {
                         s.child(
                             div()
                                 .truncate()
-                                .text_size(self.settings().ui_px(12.))
+                                .text_size(self.settings().ui_px(style::text::SMALL))
                                 .text_color(ink.rgb(MUTED))
                                 .child(message),
                         )
@@ -313,10 +313,10 @@ impl Workspace {
                         .min_w(self.settings().ui_extent(76.))
                         .min_h(px(30.))
                         .justify_center()
-                        .rounded(px(5.))
+                        .rounded(px(style::corner::ROW))
                         .border_1()
                         .border_color(ink.rgb(BORDER))
-                        .text_size(self.settings().ui_px(13.))
+                        .text_size(self.settings().ui_px(style::text::BODY))
                         .text_color(ink.rgb(MINT))
                         .cursor_pointer()
                         .hover(move |s| s.bg(ink.rgb(HOVER)))
@@ -358,9 +358,9 @@ impl Workspace {
             .child(
                 div().flex().flex_col().flex_none().min_h(px(100.)).py(px(16.)).gap(px(6.))
                     .child(div().font_weight(FontWeight::MEDIUM).child(tr!("AI 自动允许", "Auto-approve")))
-                    .child(div().text_size(self.settings().ui_px(13.)).text_color(ink.rgb(MUTED))
+                    .child(div().text_size(self.settings().ui_px(style::text::BODY)).text_color(ink.rgb(MUTED))
                         .child(tr!("仅对新终端生效，不修改 AI 配置。关闭后遵循各 CLI 的权限设置。", "New terminals only. CLI settings stay unchanged and apply when auto-approval is off.")))
-                    .child(div().text_size(self.settings().ui_px(13.)).text_color(ink.rgb(DANGER))
+                    .child(div().text_size(self.settings().ui_px(style::text::BODY)).text_color(ink.rgb(DANGER))
                         .child(tr!("开启后，AI 可跳过确认执行命令、删除文件、请求提权或访问工作区外的文件。", "When enabled, AI can run commands, delete files, request elevation or access files outside the workspace without confirmation.")))
             )
             .children(Agent::ALL.map(|agent| self.cli_option(agent, cx)))

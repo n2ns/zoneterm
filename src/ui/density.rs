@@ -242,14 +242,17 @@ mod tests {
         for ui_size in min..=max {
             settings.ui_size = ui_size;
             // From the menu of a tab to the launcher.
-            for standard in [30., 36.].map(px) {
+            for standard in [style::menu::GROUP, style::menu::LAUNCHER].map(px) {
                 assert_eq!(STANDARD.menu_row(standard, &settings), standard);
                 let compact = COMPACT.menu_row(standard, &settings);
                 assert!(compact < standard, "{ui_size} px");
                 assert!(compact >= px(ui_size as f32 + 6.), "{ui_size} px");
             }
             // The menu of a tab has lower rows in a short window.
-            assert_eq!(COMPACT.menu_row(px(24.), &settings), px(24.));
+            assert_eq!(
+                COMPACT.menu_row(px(style::menu::SHORT), &settings),
+                px(style::menu::SHORT)
+            );
             for density in [&STANDARD, &COMPACT] {
                 let lines = settings.ui_px(density.search_lines.0 + density.search_lines.1);
                 assert!(

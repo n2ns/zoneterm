@@ -36,10 +36,10 @@ impl Workspace {
                     };
                     list = list.child(
                         line.id(("terminal-folder", folder.index))
-                            .h(density.menu_row(px(30.), self.settings()))
+                            .h(density.menu_row(px(style::menu::GROUP), self.settings()))
                             .px(px(9.))
                             .gap(px(7.))
-                            .text_size(self.settings().ui_px(12.))
+                            .text_size(self.settings().ui_px(style::text::SMALL))
                             .text_color(ink.rgb(MUTED))
                             .child(ink.glyph("folder", 14., MUTED))
                             .child(
@@ -60,12 +60,12 @@ impl Workspace {
                     list = list.child(
                         row()
                             .id(("switch-terminal", id))
-                            .h(density.menu_row(px(34.), self.settings()))
+                            .h(density.menu_row(px(style::menu::ENTRY), self.settings()))
                             .pl(px(20.))
                             .pr(px(10.))
                             .gap(px(9.))
-                            .rounded(density.corner(5.))
-                            .text_size(self.settings().ui_px(14.))
+                            .rounded(density.corner(style::corner::ROW))
+                            .text_size(self.settings().ui_px(style::text::NAME))
                             .text_color(ink.rgb(if tab.exited { QUIET } else { TEXT }))
                             .cursor_pointer()
                             .when(current, |s| s.bg(ink.rgb(SELECTED)))

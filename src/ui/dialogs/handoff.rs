@@ -31,7 +31,7 @@ impl Workspace {
                         .h(px(38.))
                         .gap(px(6.))
                         .justify_center()
-                        .rounded(px(6.))
+                        .rounded(px(style::corner::CONTROL))
                         .border_1()
                         .border_color(ink.rgb(if selected { MINT } else { BORDER }))
                         .text_color(ink.rgb(if selected { MINT } else { TEXT }))
@@ -54,7 +54,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(self.settings().ui_px(12.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .text_color(ink.rgb(MUTED))
                     .child(tr!(
                         "仅填入选中的文字，不会自动发送。",
@@ -67,7 +67,7 @@ impl Workspace {
                     .cursor_pointer()
                     .px(px(14.))
                     .h(px(34.))
-                    .rounded(px(6.))
+                    .rounded(px(style::corner::CONTROL))
                     .bg(ink.rgb(HOVER))
                     .hover(move |s| s.bg(ink.rgb(MENU_HOVER)))
                     .child(tr!("取消", "Cancel"))
@@ -78,7 +78,7 @@ impl Workspace {
                     .id("handoff-confirm")
                     .px(px(14.))
                     .h(px(34.))
-                    .rounded(px(6.))
+                    .rounded(px(style::corner::CONTROL))
                     .bg(ink.rgb(ACTION_BG))
                     .text_color(ink.rgb(MINT))
                     .child(action)
@@ -97,7 +97,7 @@ impl Workspace {
             self.large_dialog(BORDER, window)
                 .gap(px(12.))
                 .p(px(18.))
-                .text_size(self.settings().ui_px(13.))
+                .text_size(self.settings().ui_px(style::text::BODY))
                 .text_color(ink.rgb(TEXT))
                 .child(
                     row()
@@ -106,7 +106,7 @@ impl Workspace {
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(self.settings().ui_px(16.))
+                                .text_size(self.settings().ui_px(style::text::HANDOFF))
                                 .child(tr!("交接给 AI", "Hand Off to AI")),
                         )
                         .child(
@@ -114,7 +114,7 @@ impl Workspace {
                                 .min_w_0()
                                 .flex_1()
                                 .truncate()
-                                .text_size(self.settings().ui_px(12.))
+                                .text_size(self.settings().ui_px(style::text::SMALL))
                                 .text_color(ink.rgb(MUTED))
                                 .child(draft.directory.clone()),
                         )
@@ -127,7 +127,7 @@ impl Workspace {
                         .min_h_0()
                         .bg(ink.rgb(CANVAS))
                         .p(px(12.))
-                        .rounded(px(7.))
+                        .rounded(px(style::corner::FIELD))
                         .font(FontTarget::Terminal.font(self.settings()))
                         .text_size(FontTarget::Terminal.preview_size(self.settings()))
                         .line_height(px(self.metrics().cell_h))

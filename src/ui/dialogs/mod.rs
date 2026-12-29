@@ -50,7 +50,7 @@ fn panel(ink: Ink, border: Color) -> Div {
     div()
         .flex()
         .flex_col()
-        .rounded(px(12.))
+        .rounded(px(style::corner::DIALOG))
         .shadow_lg()
         .border_1()
         .border_color(ink.rgb(border))
@@ -100,7 +100,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(self.settings().ui_px(17.))
+                    .text_size(self.settings().ui_px(style::text::DIALOG))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(self.ink().rgb(TEXT))
                     .child(title),

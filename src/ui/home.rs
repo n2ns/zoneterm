@@ -60,7 +60,7 @@ impl Workspace {
             }
         };
         let title = div()
-            .text_size(settings.ui_px(20.))
+            .text_size(settings.ui_px(style::text::WELCOME))
             .font_weight(FontWeight::SEMIBOLD)
             .child(tr!("开始", "Get Started"));
         let locations = div()
@@ -168,14 +168,14 @@ impl Workspace {
                     .size(px(54.))
                     .justify_center()
                     .bg(ink.rgb(ACCENT_TINT))
-                    .rounded(px(15.))
+                    .rounded(px(style::corner::LOGO))
                     .child(ink.glyph("terminal", 31., MINT)),
             )
             .child(
                 div()
                     .flex_none()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(self.settings().ui_px(18.))
+                    .text_size(self.settings().ui_px(style::text::BRAND))
                     .child(tr!("此工作区暂无终端", "No terminals in this workspace")),
             )
             .child(
@@ -187,7 +187,7 @@ impl Workspace {
                         row()
                             .id("browse")
                             .cursor_pointer()
-                            .rounded(px(7.))
+                            .rounded(px(style::corner::FIELD))
                             .bg(ink.rgb(HOVER))
                             .hover(move |s| s.bg(ink.rgb(CARD_HOVER)))
                             .px_3()
@@ -218,7 +218,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .justify_between()
-            .rounded(px(9.))
+            .rounded(px(style::corner::CARD))
             .border_1()
             .border_color(ink.rgb(BORDER))
             .bg(ink.rgb(PANEL))
@@ -239,7 +239,7 @@ impl Workspace {
                 .child(
                     div()
                         .truncate()
-                        .text_size(self.settings().ui_px(12.))
+                        .text_size(self.settings().ui_px(style::text::SMALL))
                         .text_color(ink.rgb(MUTED))
                         .child(detail.to_owned()),
                 ),
@@ -270,9 +270,9 @@ impl Workspace {
                 .h(px(30.).max(self.settings().ui_px(26.)))
                 .px(px(6.))
                 .whitespace_nowrap()
-                .rounded(px(6.))
+                .rounded(px(style::corner::CONTROL))
                 .cursor_pointer()
-                .text_size(self.settings().ui_px(12.))
+                .text_size(self.settings().ui_px(style::text::SMALL))
                 .when(primary, |s| {
                     s.bg(ink.rgb(ACTION_BG))
                         .text_color(ink.rgb(MINT))

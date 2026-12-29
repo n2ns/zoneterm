@@ -15,7 +15,7 @@ impl Workspace {
                 .id(label)
                 .size(px(25.))
                 .justify_center()
-                .rounded(px(4.))
+                .rounded(px(style::corner::SMALL))
                 .cursor_pointer()
                 .text_color(ink.rgb(if active { MINT } else { MUTED }))
                 .when(active, |s| s.bg(ink.rgb(HOVER)))
@@ -37,7 +37,7 @@ impl Workspace {
             .border_1()
             .border_color(ink.rgb(BORDER))
             .text_color(ink.rgb(TEXT))
-            .text_size(self.settings().ui_px(13.))
+            .text_size(self.settings().ui_px(style::text::BODY))
             .whitespace_nowrap()
             .occlude()
             .on_mouse_down_out(
@@ -48,7 +48,7 @@ impl Workspace {
             .child(
                 div()
                     .text_color(ink.rgb(MUTED))
-                    .text_size(self.settings().ui_px(12.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
                     .max_w(px((width - 140.).clamp(27., 130.)))
                     .text_ellipsis()
                     .overflow_hidden()

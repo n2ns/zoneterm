@@ -172,12 +172,12 @@ impl Workspace {
                     .mt(body * 0.55)
                     .whitespace_normal()
                     .line_height(gpui::relative(1.5))
-                    .rounded(px(6.)),
+                    .rounded(px(style::corner::CONTROL)),
             )
             .with_inline_code_style(
                 code.text_color(literal)
                     .bg(ink.rgb(HOVER))
-                    .rounded(px(4.))
+                    .rounded(px(style::corner::SMALL))
                     .px(px(4.)),
             )
             .with_blockquote_style(StyleRefinement::default().border_l_4().border_color(border))

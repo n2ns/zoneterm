@@ -4,7 +4,7 @@ use gpui::{ExternalPaths, StyledImage};
 
 impl Render for Preview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (font, text_size) = interface_text(window, cx, 12.);
+        let (font, text_size) = interface_text(window, cx, style::text::SMALL);
         let ink = window
             .root::<Workspace>()
             .flatten()
@@ -14,10 +14,10 @@ impl Render for Preview {
             .flex()
             .flex_col()
             .font(font)
-            .w(px(260.).max(text_size * (260. / 12.)))
+            .w(px(260.).max(text_size * (260. / style::text::SMALL)))
             .p(px(8.))
             .gap(px(6.))
-            .rounded(px(8.))
+            .rounded(px(style::corner::POPUP))
             .shadow_md()
             .bg(ink.rgb(PANEL))
             .border_1()
@@ -32,7 +32,7 @@ impl Render for Preview {
             )
             .child(
                 div()
-                    .text_size(text_size * (11. / 12.))
+                    .text_size(text_size * (style::text::TINY / style::text::SMALL))
                     .text_color(ink.rgb(MUTED))
                     .child(tr!(
                         "点击缩略图移除预览",
@@ -64,7 +64,7 @@ pub(super) fn chips(
                 .size(px(22.))
                 .flex_none()
                 .overflow_hidden()
-                .rounded(px(4.))
+                .rounded(px(style::corner::SMALL))
                 .cursor_pointer()
                 .child(
                     gpui::img(image)
