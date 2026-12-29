@@ -8,7 +8,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 
 | Document | Owns |
 | --- | --- |
-| [README.md](README.md) | Introduction, platforms, quick start and the index of documents |
+| [README.md](README.md) | Introduction, platforms, quick start and the index of documents. [README.zh-CN.md](README.zh-CN.md) is its Chinese translation. Change both together |
 | [docs/user-guide.md](docs/user-guide.md) | Window, workspaces, panes, shortcuts, files, appearance and settings |
 | [docs/ssh.md](docs/ssh.md) | SSH hosts from the user's view |
 | [docs/ai-clients.md](docs/ai-clients.md) | AI client support by system, approval, status, sessions and hibernation |
@@ -39,7 +39,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 - Send user input through `Session::input` and protocol replies through `Session::reply`. Input returns to the bottom. Background output, replies, pane switches and resizing should preserve the reader's position.
 - Keep process startup and blocking I/O off the GPUI thread. Release grid locks before expensive rendering. Closing a terminal must only reap its own processes.
 - Keep AI adapters local to each launch. Never infer a Codex thread from a directory or timestamp. Leave ambiguous IDs unset and clear stale bindings on exit. Manual titles take precedence.
-- Write documentation in English. Use `tr!` or `tr_fmt!` from `engine/src/i18n.rs` for UI text, Chinese first and English second. System language defaults to English outside Chinese locales.
+- Write documentation in English, except the Chinese README. Use `tr!` or `tr_fmt!` from `engine/src/i18n.rs` for UI text, Chinese first and English second. System language defaults to English outside Chinese locales.
 - Keep platform code where [docs/architecture.md](docs/architecture.md#platform-code) lists it. Add Windows API calls, `wsl.exe` commands, `/proc` reads and Bash-only shell code only to those files, or to `host/`, `platform/`, `desktop/`, `integration/` and `server/`. Keep shared logic free of them. `server/` is n2n-server, which runs inside WSL, on macOS and Linux desktops, on SSH hosts with x86-64 Linux or macOS, and as the wrapper of AI clients on Windows itself. It speaks the frame format in `protocol/src/frames.rs`. Its library holds the resume record checks and helper commands. Keep its dependencies to ones that build statically for Linux musl.
 - Define configurable actions in `src/shortcuts.rs` and encode terminal keys in `src/keys.rs`. Keep plain Tab available to the shell. Show shortcut hints only in the top menus, the search box, the sidebar layout menu and settings.
 
