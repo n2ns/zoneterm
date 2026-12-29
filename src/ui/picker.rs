@@ -11,6 +11,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Div {
         let ink = self.ink();
+        let density = self.density();
         let dimensions = self.dialog_size(window);
         let width = dimensions.width;
         let show_hidden = self.settings().show_hidden_directories;
@@ -23,7 +24,7 @@ impl Workspace {
         let path = &picker.path;
         let cancel: dialogs::Cancel = |app, win, cx| app.folder_key("escape", win, cx);
         let title = row()
-            .h(px(50.))
+            .h(px(density.picker_title))
             .flex_none()
             .gap(px(10.))
             .child(ink.glyph("folder-open", 19., MINT))
@@ -52,7 +53,7 @@ impl Workspace {
             )
             .child(self.dialog_close(cancel, cx));
         let address = row()
-            .h(px(36.))
+            .h(px(density.picker_address))
             .flex_none()
             .gap(px(9.))
             .rounded(px(7.))
@@ -93,7 +94,7 @@ impl Workspace {
             .font(FontTarget::Sidebar.font(self.settings()))
             .w((width * 0.32).min(px(225.)).max(px(9. * sidebar)))
             .min_h_0()
-            .my(px(10.))
+            .my(px(density.picker_margin))
             .pr(px(10.))
             .border_r_1()
             .border_color(ink.rgb(BORDER))
@@ -120,8 +121,8 @@ impl Workspace {
                     .rounded(px(6.))
                     .cursor_pointer()
                     .px(px(9.))
-                    .py(px(6.))
-                    .mb(px(2.))
+                    .py(px(density.picker_recent.0))
+                    .mb(px(density.picker_recent.1))
                     .when(selected, |s| s.bg(ink.rgb(0x20332f)))
                     .when(!selected, |s| s.hover(move |s| s.bg(ink.rgb(HOVER))))
                     .child(
@@ -148,7 +149,7 @@ impl Workspace {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .my(px(10.))
+            .my(px(density.picker_margin))
             .when_some(picker.error.as_deref(), |s, message| {
                 s.child(self.picker_failure(picker, message))
             })
@@ -190,7 +191,7 @@ impl Workspace {
                                             row()
                                                 .id(("folder-entry", i))
                                                 .w_full()
-                                                .h(px(35.))
+                                                .h(density.menu_row(px(35.), this.settings()))
                                                 .px(px(10.))
                                                 .gap(px(10.))
                                                 .rounded(px(6.))
@@ -237,7 +238,7 @@ impl Workspace {
                 )
             });
         let footer = row()
-            .h(px(60.))
+            .h(px(density.picker_footer))
             .flex_none()
             .gap(px(10.))
             .border_t_1()
@@ -355,11 +356,15 @@ impl Workspace {
     /// The hosts to browse below the address, and an entry that connects another one.
     fn picker_hosts(&self, picker: &FolderPicker, window: &Window, cx: &Context<Self>) -> Div {
         let ink = self.ink();
+        let density = self.density();
         let dimensions = self.dialog_size(window);
+        // Below the address.
+        let top = px(density.picker_title + density.picker_address + 5.);
+        let row_height = px(34.).max(self.settings().ui_px(28.));
         let item = || {
             row()
                 .flex_none()
-                .h(px(34.).max(self.settings().ui_px(28.)))
+                .h(density.menu_row(row_height, self.settings()))
                 .px(px(10.))
                 .gap(px(10.))
                 .rounded(px(5.))
@@ -370,13 +375,13 @@ impl Workspace {
         let menu = div()
             .absolute()
             .left(px(18.))
-            .top(px(91.))
+            .top(top)
             .w(self.settings().ui_extent(260.))
-            .max_h(dimensions.height - px(105.))
+            .max_h(dimensions.height - top - px(14.))
             .occlude()
             .flex()
             .flex_col()
-            .p(px(5.))
+            .p(density.popup_padding(5.))
             .rounded(px(8.))
             .shadow_md()
             .border_1()

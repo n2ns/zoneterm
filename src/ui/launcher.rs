@@ -113,6 +113,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Div {
         let ink = self.ink();
+        let density = self.density();
         let host = self.target_host(target);
         // The AI clients of an SSH host follow after the login.
         let pending = if host.connecting {
@@ -154,8 +155,8 @@ impl Workspace {
                 .id(id)
                 .flex_none()
                 .cursor_pointer()
-                .rounded(px(5.))
-                .h(px(36.))
+                .rounded(density.corner(5.))
+                .h(density.menu_row(px(36.), self.settings()))
                 .px(px(11.))
                 .gap(px(10.))
                 .hover(move |s| s.bg(ink.rgb(0x36373d)))
@@ -166,7 +167,7 @@ impl Workspace {
                 .flex_none()
                 .truncate()
                 .px(px(11.))
-                .py(px(5.))
+                .py(px(density.caption_padding))
                 .text_size(self.settings().ui_px(12.))
                 .text_color(ink.rgb(MUTED))
                 .child(text)
@@ -209,7 +210,7 @@ impl Workspace {
                             .flex_col()
                             .w(self.settings().ui_extent(236.))
                             .max_h(height)
-                            .p(px(5.))
+                            .p(density.popup_padding(5.))
                             .shadow_lg()
                             .rounded(px(9.))
                             .border_1()

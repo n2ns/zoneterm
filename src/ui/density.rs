@@ -19,8 +19,6 @@ pub(super) struct Density {
     pub item_padding: f32,
     /// Added to the font size for the line height of the name and the details of an AI session.
     pub item_leading: (f32, f32),
-    /// The space around the lists of notifications and tasks.
-    pub popup_padding: f32,
     popup_header: f32,
     /// The row with the current folder in the list of notifications.
     pub popup_folder: f32,
@@ -29,6 +27,21 @@ pub(super) struct Density {
     pub notice: f32,
     pub notice_title: (f32, f32),
     pub notice_detail: (f32, f32),
+    /// The query and the results of the search. A result has two texts with these line heights.
+    pub search_field: f32,
+    pub search_result: f32,
+    pub search_lines: (f32, f32),
+    /// The caption of a group in a menu has this space above and below it.
+    pub caption_padding: f32,
+    /// The parts of the folder picker.
+    pub picker_title: f32,
+    pub picker_address: f32,
+    pub picker_footer: f32,
+    pub picker_margin: f32,
+    /// The space inside a recent folder there, and below it.
+    pub picker_recent: (f32, f32),
+    /// The space above and below the names of an SSH host.
+    pub host_padding: f32,
 }
 
 const STANDARD: Density = Density {
@@ -41,13 +54,22 @@ const STANDARD: Density = Density {
     gap: 2.,
     item_padding: 6.,
     item_leading: (7., 5.),
-    popup_padding: 5.,
     popup_header: 36.,
     popup_folder: 34.,
     popup_empty: 72.,
     notice: 50.,
     notice_title: (14., 20.),
     notice_detail: (12., 17.),
+    search_field: 44.,
+    search_result: 44.,
+    search_lines: (19., 16.),
+    caption_padding: 5.,
+    picker_title: 50.,
+    picker_address: 36.,
+    picker_footer: 60.,
+    picker_margin: 10.,
+    picker_recent: (6., 2.),
+    host_padding: 4.,
 };
 
 // The least heights leave room for the buttons in a row, which keep their size.
@@ -61,13 +83,22 @@ const COMPACT: Density = Density {
     gap: 1.,
     item_padding: 3.,
     item_leading: (5., 3.),
-    popup_padding: 4.,
     popup_header: 28.,
     popup_folder: 28.,
     popup_empty: 48.,
     notice: 38.,
     notice_title: (13., 18.),
     notice_detail: (12., 16.),
+    search_field: 36.,
+    search_result: 36.,
+    search_lines: (18., 16.),
+    caption_padding: 3.,
+    picker_title: 42.,
+    picker_address: 32.,
+    picker_footer: 48.,
+    picker_margin: 6.,
+    picker_recent: (3., 1.),
+    host_padding: 2.,
 };
 
 impl Density {
@@ -111,6 +142,21 @@ impl Density {
         } else {
             height
         }
+    }
+
+    /// The height of a row in a menu or a picker that has the `standard` one in the standard
+    /// interface. The icons in it keep their size.
+    pub fn menu_row(&self, standard: gpui::Pixels, settings: &Settings) -> gpui::Pixels {
+        if self.compact {
+            px(26.).max(settings.ui_px(20.)).min(standard)
+        } else {
+            standard
+        }
+    }
+
+    /// The space around the list in a popup that has the `standard` one otherwise.
+    pub fn popup_padding(&self, standard: f32) -> gpui::Pixels {
+        px(if self.compact { 4. } else { standard })
     }
 
     /// The corners of a row that has `standard` ones in the standard interface.
@@ -185,6 +231,33 @@ mod tests {
                 // "Mark all as read" is in the header.
                 let button = px(26.).max(settings.ui_px(22.));
                 assert!(density.popup_header(&settings) >= button, "{ui_size} px");
+            }
+        }
+    }
+
+    #[test]
+    fn compact_menus_are_lower_and_fit_their_text_at_every_font_size() {
+        let (min, max) = FontTarget::Interface.limits();
+        let mut settings = Settings::default();
+        for ui_size in min..=max {
+            settings.ui_size = ui_size;
+            // From the menu of a tab to the launcher.
+            for standard in [30., 36.].map(px) {
+                assert_eq!(STANDARD.menu_row(standard, &settings), standard);
+                let compact = COMPACT.menu_row(standard, &settings);
+                assert!(compact < standard, "{ui_size} px");
+                assert!(compact >= px(ui_size as f32 + 6.), "{ui_size} px");
+            }
+            // The menu of a tab has lower rows in a short window.
+            assert_eq!(COMPACT.menu_row(px(24.), &settings), px(24.));
+            for density in [&STANDARD, &COMPACT] {
+                let lines = settings.ui_px(density.search_lines.0 + density.search_lines.1);
+                assert!(
+                    settings.ui_extent(density.search_result) > lines,
+                    "{ui_size} px"
+                );
+                let button = px(32.).max(settings.ui_px(26.));
+                assert!(px(density.picker_footer) > button, "{ui_size} px");
             }
         }
     }

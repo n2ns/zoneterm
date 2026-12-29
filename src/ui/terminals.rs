@@ -10,12 +10,14 @@ impl Workspace {
         self.menu_frame(window, cx)
             .right(px(RIGHT))
             .w(self.settings().ui_extent(340.))
-            .p(px(6.))
+            .p(self.density().popup_padding(6.))
             .child(self.terminal_list(max, cx))
     }
 
     fn terminal_list(&self, max: f32, cx: &Context<Self>) -> scrollbar::Scrolled {
         let ink = self.ink();
+        let density = self.density();
+        let mut first = true;
         let mut list = div().id("terminal-list").max_h(px(max));
         // Include terminals in collapsed directories and use the
         // same pinned order as the sidebar and terminal cycling.
@@ -27,10 +29,14 @@ impl Workspace {
                         continue;
                     }
                     let path: gpui::SharedString = root::label(folder.root).into();
-                    list = list.child(
+                    let line = if std::mem::take(&mut first) {
                         row()
-                            .id(("terminal-folder", folder.index))
-                            .h(px(30.))
+                    } else {
+                        density.line_above(row(), ink)
+                    };
+                    list = list.child(
+                        line.id(("terminal-folder", folder.index))
+                            .h(density.menu_row(px(30.), self.settings()))
                             .px(px(9.))
                             .gap(px(7.))
                             .text_size(self.settings().ui_px(12.))
@@ -54,11 +60,11 @@ impl Workspace {
                     list = list.child(
                         row()
                             .id(("switch-terminal", id))
-                            .h(px(34.))
+                            .h(density.menu_row(px(34.), self.settings()))
                             .pl(px(20.))
                             .pr(px(10.))
                             .gap(px(9.))
-                            .rounded(px(5.))
+                            .rounded(density.corner(5.))
                             .text_size(self.settings().ui_px(14.))
                             .text_color(ink.rgb(if tab.exited { QUIET } else { TEXT }))
                             .cursor_pointer()

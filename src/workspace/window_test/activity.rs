@@ -321,6 +321,17 @@ fn compact_interface(t: Desktop, original: usize, second: usize, cx: &mut gpui::
             .update(cx, |app, _, _| assert_eq!(app.active(), Some(id), "{y}"))
             .unwrap();
     }
+    // In the standard interface this is on the heading of the second folder.
+    let (right, bottom) = t.viewport(cx);
+    t.open_terminals(cx);
+    t.click(right - 200., bottom - 93., cx);
+    t.handle
+        .update(cx, |app, _, cx| {
+            assert!(app.overlays.menu.is_none());
+            assert_eq!(app.active(), Some(original));
+            app.activate(second, cx);
+        })
+        .unwrap();
     assert_eq!(toggle(cx), compact);
 }
 

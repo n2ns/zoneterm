@@ -304,7 +304,7 @@ impl Workspace {
                 .settings()
                 .ui_extent(354.)
                 .min(window.viewport_size().width - px(right + 6.)))
-            .p(px(self.density().popup_padding))
+            .p(self.density().popup_padding(5.))
             .child(header)
             .child(
                 div()

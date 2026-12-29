@@ -45,8 +45,8 @@ impl Workspace {
                 self.option(
                     tr!("紧凑界面", "Compact interface"),
                     tr!(
-                        "缩小侧边栏、AI 活动、通知和任务列表的行距。不影响终端内容。",
-                        "Use less space in the sidebar, AI Activity, notifications and task lists. Terminals stay the same."
+                        "缩小侧边栏、菜单、搜索、通知和选择列表的行距。不影响标签栏和终端。",
+                        "Use less space in the sidebar, menus, search, notifications and pickers. Tab bars and terminals stay the same."
                     ),
                     compact,
                 )

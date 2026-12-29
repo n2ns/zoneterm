@@ -172,7 +172,8 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Div {
         let ink = self.ink();
-        let row_height = px(35.).max(self.settings().ui_px(28.));
+        let density = self.density();
+        let row_height = density.menu_row(px(35.).max(self.settings().ui_px(28.)), self.settings());
         let count = picker.names.as_ref().map_or(0, Vec::len);
         let message = |text: &'static str| {
             div()
@@ -201,7 +202,7 @@ impl Workspace {
                                 .flex_none()
                                 .min_h(row_height)
                                 .px(px(10.))
-                                .py(px(4.))
+                                .py(px(density.host_padding))
                                 .gap(px(10.))
                                 .rounded(px(6.))
                                 .cursor_pointer()

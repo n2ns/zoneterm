@@ -98,6 +98,7 @@ impl Workspace {
             return div();
         };
         let ink = self.ink();
+        let density = self.density();
         let hint = if search.history {
             tr!(
                 "搜索 AI 历史 · 名称、目录或 AI",
@@ -110,7 +111,7 @@ impl Workspace {
             )
         };
         let field = row()
-            .h(px(44.))
+            .h(px(density.search_field))
             .px(px(14.))
             .flex_none()
             .gap(px(10.))
@@ -166,11 +167,11 @@ impl Workspace {
                         };
                         let item = row()
                             .id(("search-result", i))
-                            .h(self.settings().ui_extent(44.))
+                            .h(self.settings().ui_extent(density.search_result))
                             .w_full()
                             .px(px(10.))
                             .gap(px(10.))
-                            .rounded(px(5.))
+                            .rounded(density.corner(5.))
                             .cursor_pointer()
                             .when(selected, |s| s.bg(ink.rgb(0x20332f)))
                             .when(!selected, |s| s.hover(move |s| s.bg(ink.rgb(HOVER))))
@@ -184,7 +185,9 @@ impl Workspace {
                                     .child(
                                         div()
                                             .truncate()
-                                            .line_height(self.settings().ui_px(19.))
+                                            .line_height(
+                                                self.settings().ui_px(density.search_lines.0),
+                                            )
                                             .text_color(ink.rgb(if selected { MINT } else { TEXT }))
                                             .child(entry.title.clone()),
                                     )
@@ -195,7 +198,9 @@ impl Workspace {
                                             .whitespace_nowrap()
                                             .text_color(ink.rgb(MUTED))
                                             .text_size(self.settings().ui_px(12.))
-                                            .line_height(self.settings().ui_px(16.))
+                                            .line_height(
+                                                self.settings().ui_px(density.search_lines.1),
+                                            )
                                             .child(detail),
                                     ),
                             )
@@ -212,22 +217,26 @@ impl Workspace {
                         // The group header and first result share a scroll item so
                         // keyboard indices always point to selectable entries.
                         if search.group_start(position) {
-                            let header = row()
-                                .h(px(30.))
-                                .px(px(10.))
-                                .gap(px(8.))
-                                .text_size(self.settings().ui_px(12.))
-                                .text_color(ink.rgb(MUTED))
-                                .child(ink.glyph("folder", 15., MUTED))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .text_ellipsis_start()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .child(entry.group().to_owned()),
-                                );
+                            let header = if position > 0 {
+                                density.line_above(row(), ink)
+                            } else {
+                                row()
+                            }
+                            .h(density.menu_row(px(30.), self.settings()))
+                            .px(px(10.))
+                            .gap(px(8.))
+                            .text_size(self.settings().ui_px(12.))
+                            .text_color(ink.rgb(MUTED))
+                            .child(ink.glyph("folder", 15., MUTED))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .text_ellipsis_start()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(entry.group().to_owned()),
+                            );
                             div().child(header).child(item).into_any_element()
                         } else {
                             item.into_any_element()
@@ -263,7 +272,7 @@ impl Workspace {
                     .border_color(ink.rgb(0x393a40))
                     .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     .child(field)
-                    .child(div().p(px(6.)).child(list)),
+                    .child(div().p(density.popup_padding(6.)).child(list)),
             )
             .child(dialogs::press_guard(cx))
     }

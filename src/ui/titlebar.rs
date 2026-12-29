@@ -388,7 +388,7 @@ impl Workspace {
         };
         let line = |label: &'static str, hint: &str| {
             row()
-                .h(px(32.))
+                .h(self.density().menu_row(px(32.), self.settings()))
                 .px(px(10.))
                 .gap(px(6.))
                 .justify_between()
@@ -454,7 +454,7 @@ impl Workspace {
                     .map(|(mode, action, icon)| {
                         row()
                             .id(("layout-option", mode as usize))
-                            .h(px(34.))
+                            .h(self.density().menu_row(px(34.), self.settings()))
                             .px(px(10.))
                             .gap(px(10.))
                             .rounded(px(4.))
