@@ -11,6 +11,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Full debug information can fill the disk of a runner. Backtraces need only the lines.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   check:
