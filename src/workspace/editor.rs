@@ -244,7 +244,7 @@ pub(crate) struct Editor {
     pub state: Entity<EditorState>,
     /// The editor is shown, not the preview of its text.
     pub visible: bool,
-    /// The text differs from the file as it was last read or written.
+    /// The text differs from the file as it was last read or written, or is on its way there.
     pub unsaved: bool,
     /// The content of the file as it was last read or written.
     disk: Arc<Vec<u8>>,
@@ -252,6 +252,8 @@ pub(crate) struct Editor {
     format: Format,
     /// The text on its way to the file.
     saving: Option<Rope>,
+    /// Save once more after that, because the user asked again in the meantime.
+    save_again: bool,
     leave: Option<Leave>,
     colors: Rc<RefCell<Colors>>,
     coloring: bool,
@@ -348,7 +350,8 @@ impl Workspace {
                 return;
             }
             if let Some(editor) = app.editor().filter(|editor| editor.state == state) {
-                editor.unsaved = *state.read(cx).text() != editor.saved;
+                // Until a save ends, the file can get another text than the last known one.
+                editor.unsaved = editor.saving.is_some() || *state.read(cx).text() != editor.saved;
                 app.color_editor(Duration::from_millis(120), cx);
                 cx.notify();
             }
@@ -366,6 +369,7 @@ impl Workspace {
             saved,
             format,
             saving: None,
+            save_again: false,
             leave: None,
             colors,
             coloring: false,
@@ -456,7 +460,7 @@ impl Workspace {
     }
 
     /// Write the text to the file. Without `overwrite`, only if the file still has the content
-    /// that was last read or written.
+    /// that was last read or written. During another save, this one follows it.
     fn write_editor(&mut self, overwrite: bool, win: &mut Window, cx: &mut Context<Self>) {
         let Some(preview) = &mut self.overlays.preview else {
             return;
@@ -466,7 +470,16 @@ impl Workspace {
             return;
         };
         let state = editor.state.read(cx);
-        if editor.saving.is_some() || state.is_composing() || !editor.unsaved {
+        if state.is_composing() {
+            // Nothing is saved now, so a later save must not close anything.
+            editor.leave = None;
+            return;
+        }
+        if editor.saving.is_some() {
+            editor.save_again = true;
+            return;
+        }
+        if !editor.unsaved {
             return;
         }
         let text = state.text().clone();
@@ -501,15 +514,21 @@ impl Workspace {
         let Some(text) = editor.saving.take() else {
             return;
         };
+        let again = std::mem::take(&mut editor.save_again);
         match result {
             FileWritten::Done => {
                 editor.unsaved = *editor.state.read(cx).text() != text;
                 editor.saved = text;
                 editor.disk = Arc::new(data);
-                if !editor.unsaved
-                    && let Some(leave) = editor.leave.take()
-                {
-                    self.leave_file(leave, win, cx);
+                if !editor.unsaved {
+                    if let Some(leave) = editor.leave.take() {
+                        self.leave_file(leave, win, cx);
+                    }
+                } else if again {
+                    self.save_file(win, cx);
+                } else if !asking {
+                    // The user went on typing instead of leaving.
+                    editor.leave = None;
                 }
             }
             FileWritten::Changed if !asking => self.ask_close(CloseTarget::Changed),

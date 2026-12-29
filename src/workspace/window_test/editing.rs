@@ -7,6 +7,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut AsyncApp) {
     save_and_undo(t, cx).await;
     changed_elsewhere(t, cx).await;
     leave_unsaved(t, cx).await;
+    edit_during_a_save(t, cx).await;
     markdown(t, cx).await;
 }
 
@@ -221,6 +222,113 @@ async fn leave_unsaved(t: Desktop, cx: &mut AsyncApp) {
         })
         .unwrap();
     assert_eq!(std::fs::read_to_string(&other).unwrap(), "other\n");
+}
+
+/// Start to save the file and return while its text is still on the way.
+fn start_save(t: Desktop, cx: &mut AsyncApp) {
+    t.handle
+        .update(cx, |app, win, cx| {
+            app.save_file(win, cx);
+            assert!(edited(app).unwrap().saving());
+        })
+        .unwrap();
+}
+
+/// Replace the text while the save that `start_save` began is still running.
+fn replace_text(t: Desktop, new: &'static str, cx: &mut AsyncApp) {
+    let state = t
+        .handle
+        .update(cx, |app, _, _| edited(app).unwrap().state.clone())
+        .unwrap();
+    t.window
+        .update(cx, |_, win, cx| {
+            state.update(cx, |state, cx| state.replace_all(new, win, cx));
+        })
+        .unwrap();
+}
+
+/// Close the window and choose to save first.
+fn save_and_close_window(t: Desktop, cx: &mut AsyncApp) {
+    t.handle
+        .update(cx, |app, win, cx| {
+            assert!(edited(app).unwrap().saving());
+            assert!(!app.request_window_close(win, cx));
+            assert_eq!(app.overlays.pending_close, Some(CloseTarget::Unsaved));
+            app.close_alternative(CloseTarget::Unsaved, win, cx);
+        })
+        .unwrap();
+}
+
+async fn edit_during_a_save(t: Desktop, cx: &mut AsyncApp) {
+    // The first text is on its way to the file, so the old one is not saved.
+    let path = file("f.txt", "one\n");
+    open(t, &path, cx).await;
+    t.press("x", cx);
+    start_save(t, cx);
+    replace_text(t, "one\n", cx);
+    t.handle
+        .update(cx, |app, win, cx| {
+            assert!(edited(app).unwrap().saving() && app.overlays.unsaved());
+            app.close_preview(win, cx);
+            assert_eq!(app.overlays.pending_close, Some(CloseTarget::Unsaved));
+            app.close_alternative(CloseTarget::Unsaved, win, cx);
+        })
+        .unwrap();
+    // The choice to save covers the text at that time, and then closes the file.
+    live::until(t.handle, cx, "the closed file", |app| {
+        assert_eq!(app.error, None);
+        app.overlays.preview.is_none()
+    })
+    .await;
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "one\n");
+
+    // Who goes on typing does not leave, now or with a later save.
+    open(t, &path, cx).await;
+    t.press("x", cx);
+    start_save(t, cx);
+    t.handle
+        .update(cx, |app, win, cx| {
+            assert!(!app.request_window_close(win, cx));
+            assert_eq!(app.overlays.pending_close, None);
+        })
+        .unwrap();
+    replace_text(t, "two\n", cx);
+    wait_for_end_of_save(t, cx).await;
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "xone\n");
+    assert!(unsaved(t, cx));
+    save_and_stay(t, cx).await;
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "two\n");
+
+    // A save that fails ends the wish to close the window.
+    t.press("x", cx);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    start_save(t, cx);
+    replace_text(t, "three\n", cx);
+    save_and_close_window(t, cx);
+    live::until(t.handle, cx, "the failed save", |app| app.error.is_some()).await;
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, "two\n").unwrap();
+    assert!(unsaved(t, cx));
+    save_and_stay(t, cx).await;
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "three\n");
+    t.press("escape", cx);
+}
+
+async fn wait_for_end_of_save(t: Desktop, cx: &mut AsyncApp) {
+    live::until(t.handle, cx, "the end of the save", |app| {
+        !edited(app).unwrap().saving()
+    })
+    .await;
+}
+
+/// Save without closing the file or the window.
+async fn save_and_stay(t: Desktop, cx: &mut AsyncApp) {
+    t.press(shortcut!("s"), cx);
+    wait_for_save(t, cx).await;
+    t.handle
+        .update(cx, |app, _, _| assert!(edited(app).is_some()))
+        .unwrap();
 }
 
 async fn markdown(t: Desktop, cx: &mut AsyncApp) {
