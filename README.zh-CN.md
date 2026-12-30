@@ -4,12 +4,14 @@
 
 **适用于 Windows、macOS 和 Linux 的原生终端，把 shell、SSH 主机和 AI 编程客户端放进同一个窗口。**
 
+[![Release](https://img.shields.io/github/v/release/n2ns/zoneterm?style=flat&label=Release&color=007ec6)](https://github.com/n2ns/zoneterm/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/n2ns/zoneterm/total?style=flat&label=Downloads&color=2ea44f)](https://github.com/n2ns/zoneterm/releases)
 [![License](https://img.shields.io/github/license/n2ns/zoneterm?style=flat&label=License&color=64748b)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/n2ns/zoneterm?style=flat&label=Stars&color=e3b341&logo=github)](#-star-增长记录)
 
 ZoneTerm 按主机和目录给终端分组，下次启动时恢复原来的布局。Codex、Claude Code 等 AI 客户端工作时，你能看到哪个在忙、哪个已完成、哪个在等你。它用 Rust 编写，基于 GPUI 和 Alacritty 的终端引擎。
 
-[快速开始](#快速开始) · [使用指南](docs/user-guide.md) · [AI 客户端](docs/ai-clients.md) · [SSH 主机](docs/ssh.md) · [开发](docs/development.md) · [English](README.md)
+**[下载](https://github.com/n2ns/zoneterm/releases/latest)** · [快速开始](#快速开始) · [使用指南](docs/user-guide.md) · [AI 客户端](docs/ai-clients.md) · [SSH 主机](docs/ssh.md) · [开发](docs/development.md) · [English](README.md)
 
 除本页外，其他文档目前只有英文版。
 
@@ -36,7 +38,10 @@ Linux 版是新加的，[测试还不多](docs/linux.md)。除 Windows 终端外
 
 ## 快速开始
 
-1. 从源码构建 ZoneTerm：[Windows](docs/development.md#build-on-windows)、[macOS](docs/macos.md#building-and-testing-on-the-mac) 或 [Linux](docs/linux.md#building)。
+1. 安装 ZoneTerm：
+   - **Windows：** 从[最新版本](https://github.com/n2ns/zoneterm/releases/latest)下载 `Setup.exe` 并运行。安装包没有数字签名，Windows 可能会提示发布者未知。
+   - **Linux：** 在同一页面下载 `AppImage`，加上可执行权限后运行。[对系统的要求](docs/linux.md#appimage)见 Linux 文档。
+   - **macOS：** 目前没有安装包，需要[从源码构建](docs/macos.md#building-and-testing-on-the-mac)。
 2. 启动 ZoneTerm。在 Windows 上，它会打开默认的 WSL 发行版，没有 WSL 时打开 Windows shell。在 macOS 和 Linux 上，它会打开本地 shell。
 3. 决定是否让 AI 客户端不经询问就执行操作。请先看[自动允许](#自动允许)。
 4. 点击**工作区**标题栏的 **+** 打开目录，或选择**文件 → 连接 SSH 主机**。

@@ -4,12 +4,14 @@
 
 **A native terminal for Windows, macOS and Linux that keeps your shells, SSH hosts and AI coding clients in one window.**
 
+[![Release](https://img.shields.io/github/v/release/n2ns/zoneterm?style=flat&label=Release&color=007ec6)](https://github.com/n2ns/zoneterm/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/n2ns/zoneterm/total?style=flat&label=Downloads&color=2ea44f)](https://github.com/n2ns/zoneterm/releases)
 [![License](https://img.shields.io/github/license/n2ns/zoneterm?style=flat&label=License&color=64748b)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/n2ns/zoneterm?style=flat&label=Stars&color=e3b341&logo=github)](#-star-history)
 
 ZoneTerm groups terminals by host and folder and brings the layout back when you start it again. While Codex, Claude Code and other AI clients work, it shows which ones are busy, finished or waiting for you. It is written in Rust with GPUI and the Alacritty terminal engine.
 
-[Quick start](#quick-start) · [User guide](docs/user-guide.md) · [AI clients](docs/ai-clients.md) · [SSH hosts](docs/ssh.md) · [Development](docs/development.md) · [简体中文](README.zh-CN.md)
+**[Download](https://github.com/n2ns/zoneterm/releases/latest)** · [Quick start](#quick-start) · [User guide](docs/user-guide.md) · [AI clients](docs/ai-clients.md) · [SSH hosts](docs/ssh.md) · [Development](docs/development.md) · [简体中文](README.zh-CN.md)
 
 ## Features
 
@@ -34,7 +36,10 @@ Linux support is new and [has had little testing](docs/linux.md). AI features ne
 
 ## Quick start
 
-1. Build ZoneTerm from source on [Windows](docs/development.md#build-on-windows), [macOS](docs/macos.md#building-and-testing-on-the-mac) or [Linux](docs/linux.md#building).
+1. Install ZoneTerm:
+   - **Windows:** Download and run the `Setup.exe` from the [latest release](https://github.com/n2ns/zoneterm/releases/latest). It is not signed, so Windows may warn about an unknown publisher.
+   - **Linux:** Download the `AppImage` from the same page, make it executable and run it. See [what it needs from the system](docs/linux.md#appimage).
+   - **macOS:** [Build it from source](docs/macos.md#building-and-testing-on-the-mac). There is no download yet.
 2. Start it. On Windows, it opens the default WSL distribution, or a Windows shell if there is no WSL. On macOS and Linux, it opens a local shell.
 3. Decide whether AI clients may act without asking. See [automatic approval](#automatic-approval) first.
 4. Click **+** in the **Workspace** header to open a folder, or choose **File → Connect to SSH Host**.
