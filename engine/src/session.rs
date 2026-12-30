@@ -47,6 +47,10 @@ mod codex_test;
 /// A title at this limit may be only a prefix of the shell's original title.
 pub const TITLE_LIMIT: usize = 256;
 
+/// A PTY that exits this soon after Ctrl+D ended because of it. The shell can take a moment to
+/// read the key and run its logout files.
+const EOF_LIMIT: Duration = Duration::from_secs(5);
+
 #[derive(Default)]
 pub struct Update {
     /// The last signed foreground transition back to the shell, independent of live ownership.
@@ -55,7 +59,7 @@ pub struct Update {
     pub input_generation: u64,
     pub output: bool,
     pub exited: bool,
-    /// The PTY exited after the user sent EOF to the shell.
+    /// The PTY exited because the user sent EOF to the shell.
     pub shell_eof: bool,
     /// The requested CLI finished, even when the PTY stays open as a shell.
     pub command_exited: bool,
@@ -85,7 +89,8 @@ pub struct EndedAi {
 
 #[derive(Default)]
 struct State {
-    pending_eof: bool,
+    /// When the user sent EOF, if nothing was sent after it.
+    eof_sent: Option<Instant>,
     /// A shell of Windows itself reports its folder without the ZoneTerm bridge.
     windows: bool,
     /// An OSC 52 copy the UI has not yet written to the clipboard. Reads return it.
@@ -154,7 +159,8 @@ impl State {
             // ChildExit can precede the last PTY bytes. Keep reading until Exit.
             Event::Exit | Event::PtyError => {
                 self.update.exited = true;
-                self.update.shell_eof = self.pending_eof && matches!(event, Event::Exit);
+                self.update.shell_eof = matches!(event, Event::Exit)
+                    && self.eof_sent.is_some_and(|at| at.elapsed() < EOF_LIMIT);
             }
             _ => return false,
         }
@@ -259,7 +265,6 @@ impl Proxy {
             }
         }
         if change.switched {
-            state.pending_eof = false;
             state.input_generation = state.input_generation.wrapping_add(1);
         }
         drop(state);
@@ -591,10 +596,9 @@ impl Session {
         let wake = {
             let mut state = self.proxy.state.lock();
             // Readline can consume Ctrl+D as delete, and a child may consume EOF.
-            // Wait for the actual exit and cancel the intent on subsequent input.
-            state.pending_eof = bytes == b"\x04"
-                && state.activity.agent().is_none()
-                && !state.binding.has_pending_source();
+            // Wait for the actual exit and cancel the intent on subsequent input. Do not check
+            // for a client here: one that just ended seems to run until the next report.
+            state.eof_sent = (bytes == b"\x04").then(Instant::now);
             state.activity.input(&bytes)
         };
         if wake {
@@ -1272,6 +1276,37 @@ mod tests {
             assert!(update.exited);
             assert_eq!(update.shell_eof, closes);
         }
+    }
+
+    #[test]
+    fn shell_eof_counts_while_a_client_that_ended_still_seems_to_run() {
+        // The monitor only samples the foreground. The shell can read Ctrl+D before the sample
+        // that shows the end of the client, and exit before or after it.
+        for sampled in [false, true] {
+            let session = Session::dormant();
+            let proxy = &session.proxy;
+            proxy.state.lock().binding = Binding::new(KEY.into());
+            proxy.private_osc(monitor("fg:claude:42").as_bytes());
+            session.input(vec![4]);
+            if sampled {
+                proxy.private_osc(monitor("fg:").as_bytes());
+            }
+            proxy.send_event(Event::Exit);
+            let update = proxy.state.lock().take();
+            assert!(update.exited && update.shell_eof, "sampled: {sampled}");
+        }
+    }
+
+    #[test]
+    fn a_client_that_took_eof_does_not_close_a_shell_that_ends_later() {
+        let session = Session::dormant();
+        session.input(vec![4]);
+        let mut state = session.proxy.state.lock();
+        state.eof_sent = state.eof_sent.unwrap().checked_sub(EOF_LIMIT);
+        assert!(state.eof_sent.is_some());
+        state.record(Event::Exit);
+        let update = state.take();
+        assert!(update.exited && !update.shell_eof);
     }
 
     #[test]
