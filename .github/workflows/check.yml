@@ -51,7 +51,7 @@ jobs:
           - { os: macos-latest, task: lint }
           - { os: macos-latest, task: test }
     runs-on: ${{ matrix.os }}
-    # At least twice as long as a run without a cache. The machines for macOS can be scarce.
+    # At least twice as long as a run without a cache.
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 60 || startsWith(matrix.os, 'windows') && 45 || 25 }}
     steps:
       - uses: actions/checkout@v7

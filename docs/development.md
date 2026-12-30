@@ -108,7 +108,7 @@ It checks only the system it runs on: formatting, Clippy and the tests that need
 gh workflow run check.yml --ref main -f platform=windows
 ```
 
-The platforms are `linux` (the default, on x86-64 and ARM64), `windows`, `macos` and `all`. If a runner fails for a reason outside the code, use **Re-run failed jobs** instead of a new run.
+The platforms are `linux` (the default, on x86-64 and ARM64), `windows`, `macos` and `all`. GitHub cancels a job that gets no machine within 15 minutes, which happens to macOS when Macs are scarce. `.github/workflows/rerun.yml` then starts the jobs of a push or a tag again, up to seven times. If a runner fails for another reason outside the code, use **Re-run failed jobs** instead of a new run.
 
 ## Releases
 
