@@ -102,7 +102,7 @@ It checks only the system it runs on: formatting, Clippy and the tests that need
 
 ### On GitHub
 
-`.github/workflows/check.yml` runs the same command on every platform after each push to `main`. A newer push cancels the run of an older one. To check a single platform, open **Actions > Check > Run workflow** on GitHub and choose it, or run:
+`.github/workflows/check.yml` runs the same checks on every platform after each push to `main` that changes more than documents. On Windows, the slowest to build, `cargo xtask lint` and `cargo xtask test` share them on two machines. A newer push cancels the run of an older one. To check a single platform, open **Actions > Check > Run workflow** on GitHub and choose it, or run:
 
 ```sh
 gh workflow run check.yml --ref main -f platform=windows

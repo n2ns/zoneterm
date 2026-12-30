@@ -26,11 +26,14 @@ fn main() {
     if arguments.first().is_some_and(|name| name == "run-fixed") && arguments.len() > 1 {
         exit(run_fixed(Path::new(&arguments[1]), &arguments[2..]));
     }
-    let full = match arguments.iter().map(|a| a.to_str()).collect::<Vec<_>>()[..] {
-        [Some("check")] => false,
-        [Some("check"), Some("--full")] => true,
+    let (lints, tests, full) = match arguments.iter().map(|a| a.to_str()).collect::<Vec<_>>()[..] {
+        [Some("check")] => (true, true, false),
+        [Some("check"), Some("--full")] => (true, true, true),
+        // The check workflow runs them on two machines at once.
+        [Some("lint")] => (true, false, false),
+        [Some("test")] => (false, true, false),
         _ => {
-            eprintln!("usage: cargo xtask check [--full]");
+            eprintln!("usage: cargo xtask check [--full] | lint | test");
             exit(2);
         }
     };
@@ -53,14 +56,19 @@ fn main() {
         let user = String::from_utf8(output.stdout).expect("the user name is not Unicode");
         unsafe { env::set_var("USER", user.trim()) };
     }
-    check(full);
+    if lints {
+        lint();
+    }
+    if tests {
+        test(full);
+    }
 }
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
 }
 
-fn check(full: bool) {
+fn lint() {
     run(&mut cargo(&["fmt", "--all", "--check"]));
     // `cargo fmt` does not find the adapters, because a macro declares their modules.
     run(Command::new("rustfmt")
@@ -70,6 +78,9 @@ fn check(full: bool) {
         cargo(&["clippy", "--locked", "--workspace", "--all-targets"])
             .args(["--", "-D", "warnings"]),
     );
+}
+
+fn test(full: bool) {
     run(&mut cargo(&["test", "--locked"]));
     if full {
         ignored_tests();

@@ -3,6 +3,7 @@ name: Check
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
     inputs:
       platform:
@@ -27,8 +28,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Full debug information can fill the disk of a runner. Backtraces need only the lines.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Debug information takes time to build and fills the cache. A panic names its line without it.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   check:
@@ -39,6 +40,16 @@ jobs:
           ${{ fromJSON('{"linux": ["ubuntu-24.04", "ubuntu-24.04-arm"],
           "windows": ["windows-latest"], "macos": ["macos-latest"],
           "all": ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "macos-latest"]}')[inputs.platform || 'all'] }}
+        # Windows builds the slowest, so two machines share its checks.
+        task: [check, lint, test]
+        exclude:
+          - { os: windows-latest, task: check }
+          - { os: ubuntu-24.04, task: lint }
+          - { os: ubuntu-24.04, task: test }
+          - { os: ubuntu-24.04-arm, task: lint }
+          - { os: ubuntu-24.04-arm, task: test }
+          - { os: macos-latest, task: lint }
+          - { os: macos-latest, task: test }
     runs-on: ${{ matrix.os }}
     # About twice as long as a run without a cache.
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 15 || startsWith(matrix.os, 'windows') && 45 || 25 }}
@@ -56,6 +67,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev fonts-dejavu-core fonts-noto-cjk zsh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: ${{ matrix.task }}
           # Every run can read the cache of main, but only its own tag or branch can read another.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo xtask check
+      - run: cargo xtask ${{ matrix.task }}

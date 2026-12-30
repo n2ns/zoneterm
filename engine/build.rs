@@ -81,7 +81,9 @@ const MAC_LINKER: &str = "N2N_MAC_LINKER";
 /// only library it needs, libSystem, and Rust's own lld links and signs it.
 fn build_mac_server() {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let library = out.join("mac-sdk/usr/lib");
+    let shared = server_dir(&out);
+    let sdk = shared.join("mac-sdk");
+    let library = sdk.join("usr/lib");
     std::fs::create_dir_all(&library).unwrap();
     let system = zig_library().join("libc/darwin/libSystem.tbd");
     // Rust names these too. On a Mac they are parts of libSystem, except iconv, which
@@ -90,13 +92,17 @@ fn build_mac_server() {
         std::fs::copy(&system, library.join(format!("lib{name}.tbd")))
             .expect("failed to copy libSystem.tbd from Zig");
     }
-    let linker = std::env::current_exe().unwrap();
+    // Cargo builds everything again when the path of the linker changes.
+    let linker = shared
+        .join("mac-linker")
+        .with_extension(std::env::consts::EXE_EXTENSION);
+    std::fs::copy(std::env::current_exe().unwrap(), &linker).expect("failed to copy the linker");
     build_server(
         "N2N_MAC_SERVER",
         MAC,
         &[
             (MAC_LINKER, "1"),
-            ("SDKROOT", out.join("mac-sdk").to_str().unwrap()),
+            ("SDKROOT", sdk.to_str().unwrap()),
             (
                 "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
                 linker.to_str().unwrap(),
@@ -129,6 +135,20 @@ fn link_for_mac() -> ! {
     std::process::exit(status.unwrap().code().unwrap_or(1))
 }
 
+/// The target directory for n2n-server. A separate one keeps this build off the lock of the outer
+/// one. Clippy and the tests run this program in directories of their own and share this one, so
+/// that n2n-server is built once, and the cache of the check workflow holds its dependencies.
+fn server_dir(out: &std::path::Path) -> std::path::PathBuf {
+    // OUT_DIR lies under <target>/<profile>/build. Each profile has its own flags.
+    let profile = out
+        .ancestors()
+        .find(|path| path.ends_with("build"))
+        .and_then(|path| path.parent())
+        .expect("OUT_DIR outside the profile directory");
+    let name = profile.file_name().unwrap().to_str().unwrap();
+    profile.with_file_name(format!("n2n-server-{name}"))
+}
+
 /// Build n2n-server for `target` with the environment `env`, and embed it as `name`. `needs`
 /// names what the build needs besides the target.
 fn build_server(name: &str, target: &str, env: &[(&str, &str)], needs: &str) {
@@ -140,8 +160,7 @@ fn build_server(name: &str, target: &str, env: &[(&str, &str)], needs: &str) {
     println!("cargo:rerun-if-changed=../protocol/Cargo.toml");
     println!("cargo:rerun-if-changed=../protocol/src");
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    // A separate target directory keeps this build off the lock of the outer one.
-    let target_dir = out.join("server");
+    let target_dir = server_dir(&out);
     // Of the flags of the outer build, only those that hide local paths apply here. Cargo joins
     // them with the flags of the target in `env`.
     let flags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
@@ -167,6 +186,8 @@ fn build_server(name: &str, target: &str, env: &[(&str, &str)], needs: &str) {
         .env("CARGO_PROFILE_RELEASE_STRIP", "symbols")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTFLAGS")
+        // Clippy sets it, and n2n-server would be built again for the tests.
+        .env_remove("RUSTC_WORKSPACE_WRAPPER")
         .status()
         .expect("failed to run cargo for n2n-server");
     assert!(
