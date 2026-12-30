@@ -1,6 +1,8 @@
 name: Check
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       platform:
@@ -19,8 +21,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}-${{ inputs.platform }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+  group: check-${{ github.ref }}-${{ inputs.platform || 'all' }}
+  # A newer push to main replaces the run of an older one. A run for a release goes on.
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -35,7 +38,7 @@ jobs:
         os: >-
           ${{ fromJSON('{"linux": ["ubuntu-24.04", "ubuntu-24.04-arm"],
           "windows": ["windows-latest"], "macos": ["macos-latest"],
-          "all": ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "macos-latest"]}')[inputs.platform] }}
+          "all": ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "macos-latest"]}')[inputs.platform || 'all'] }}
     runs-on: ${{ matrix.os }}
     # About twice as long as a run without a cache.
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 15 || startsWith(matrix.os, 'windows') && 45 || 25 }}

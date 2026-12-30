@@ -102,7 +102,7 @@ It checks only the system it runs on: formatting, Clippy and the tests that need
 
 ### On GitHub
 
-`.github/workflows/check.yml` runs the same command. It starts only by hand. After changing code for another system, check that system: on GitHub, open **Actions > Check > Run workflow** and choose the platform, or run:
+`.github/workflows/check.yml` runs the same command on every platform after each push to `main`. A newer push cancels the run of an older one. To check a single platform, open **Actions > Check > Run workflow** on GitHub and choose it, or run:
 
 ```sh
 gh workflow run check.yml --ref main -f platform=windows

@@ -32,7 +32,7 @@ Verify the actual display of the launched process by its window handle, for exam
 
 ## Select focused checks
 
-Before pushing any code change, run `cargo xtask check` for the system you are on, and `--full` when the engine changed. The [development guide](../../../docs/development.md#checks) describes both and the check of other systems on GitHub, which costs quota: start it only when the user agrees. While working, use the focused checks below.
+Before pushing any code change, run `cargo xtask check` for the system you are on, and `--full` when the engine changed. The [development guide](../../../docs/development.md#checks) describes both and the check of every system on GitHub, which starts with each push to `main`. While working, use the focused checks below.
 
 Use PowerShell on Windows. For the [pre-test client check](../../../AGENTS.md#verification), verify executable paths and windows before closing clients. Respect close prompts. Documentation checks alone require no client shutdown.
 

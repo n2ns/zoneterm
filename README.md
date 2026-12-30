@@ -6,6 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/n2ns/zoneterm?style=flat&label=Release&color=007ec6)](https://github.com/n2ns/zoneterm/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/n2ns/zoneterm/total?style=flat&label=Downloads&color=2ea44f)](https://github.com/n2ns/zoneterm/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/n2ns/zoneterm/check.yml?branch=main&event=push&style=flat&label=CI)](https://github.com/n2ns/zoneterm/actions/workflows/check.yml)
 [![License](https://img.shields.io/github/license/n2ns/zoneterm?style=flat&label=License&color=64748b)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/n2ns/zoneterm?style=flat&label=Stars&color=e3b341&logo=github)](#-star-history)
 
