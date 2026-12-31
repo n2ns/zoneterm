@@ -1,6 +1,7 @@
 //! What the sidebar shows, and in which order.
 use super::{HostContext, Workspace};
 use crate::{Pixels, Tab, root};
+use gpui::{Context, Window};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -119,5 +120,63 @@ impl Workspace {
         }) {
             self.scroll().scroll_to_item(index);
         }
+    }
+}
+
+impl Workspace {
+    pub(crate) fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fullscreen() && self.overlays.preferences.is_none() {
+            if self.fullscreen_sidebar_visible() {
+                self.reveal_panel(None, cx);
+            }
+            return;
+        }
+        self.settings.sidebar_hidden = !self.settings.sidebar_hidden;
+        self.sync_sidebar_visibility();
+        self.focus.focus(window, cx);
+        self.save_settings(cx);
+    }
+
+    pub(super) fn sync_sidebar_visibility(&mut self) {
+        // Microsoft Pinyin keeps an open candidate popup at its original screen
+        // position. Apply the requested layout once preedit ends or is cancelled.
+        if self.sidebar.hidden == self.settings.sidebar_hidden || !self.text.marked.is_empty() {
+            return;
+        }
+        self.sidebar.hidden = self.settings.sidebar_hidden;
+        if let Some(id) = self.active() {
+            self.reveal_tab(id);
+        }
+    }
+
+    pub(crate) fn resize_sidebar(&mut self, x: gpui::Pixels, window: &Window) {
+        let width = f32::from(window.viewport_size().width);
+        let count = self
+            .projects
+            .panes()
+            .layout()
+            .outer_count(self.projects.panes().len());
+        let value = self.sidebar_width(width, Some(f32::from(x).round()), count);
+        if value != self.sidebar_width(width, self.sidebar.width, count) {
+            self.sidebar.width = Some(value);
+        }
+    }
+
+    pub(crate) fn start_sidebar_drag(&mut self, offset: Pixels) {
+        self.sidebar.drag_offset = Some(offset);
+    }
+
+    /// Stop dragging the sidebar divider and return the pointer offset, if dragging.
+    pub(crate) fn end_sidebar_drag(&mut self) -> Option<Pixels> {
+        self.sidebar.drag_offset.take()
+    }
+
+    /// Collapse or expand a directory group in the sidebar.
+    pub(crate) fn toggle_group(&mut self, dir: &str, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.sidebar.collapsed.remove(dir) {
+            self.sidebar.collapsed.insert(dir.to_owned());
+        }
+        self.focus.focus(win, cx);
+        cx.notify();
     }
 }

@@ -411,3 +411,35 @@ fn composition_preserves_utf16_selection_and_maps_the_caret_to_bytes() {
     assert_eq!(marked_text(text, 3).1, 5);
     assert_eq!(marked_text(text, 4).1, text.len());
 }
+
+impl Workspace {
+    /// Leave the rename field without renaming.
+    pub(crate) fn cancel_rename(&mut self, cx: &mut Context<Self>) {
+        self.text.edit = None;
+        self.text.cancel_composition();
+        self.error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn rename_selected(&self) -> bool {
+        self.text.edit.as_ref().is_some_and(|edit| edit.selected)
+    }
+
+    /// Keep the name and continue at its end.
+    pub(crate) fn deselect_rename(&mut self, cx: &mut Context<Self>) {
+        if let Some(edit) = &mut self.text.edit {
+            edit.selected = false;
+            cx.notify();
+        }
+    }
+
+    /// Where the IME candidate window anchors, measured while painting.
+    pub(crate) fn set_caret(&mut self, bounds: gpui::Bounds<Pixels>, window: &mut Window) {
+        if self.text.caret != bounds {
+            self.text.caret = bounds;
+            if cfg!(target_os = "linux") || !self.text.marked.is_empty() {
+                window.invalidate_character_coordinates();
+            }
+        }
+    }
+}

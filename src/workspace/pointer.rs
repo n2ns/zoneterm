@@ -497,6 +497,13 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    /// GPUI started dragging a tab.
+    pub(crate) fn start_terminal_drag(&mut self, drag: super::pointer::TerminalDrag) {
+        self.pointer.drag = Some(drag);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
