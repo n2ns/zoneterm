@@ -61,8 +61,101 @@ pub(crate) enum FullscreenPanel {
     Sidebar,
 }
 
-/// Open menus, popups and dialogs. Several may be open at once; key handling gives
-/// them priority in a fixed order.
+/// A surface that can cover the terminals. They are declared in the order in which they take
+/// keys, which `next` repeats.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Layer {
+    Prompt,
+    Approval,
+    Close,
+    About,
+    Handoff,
+    Hosts,
+    ContextMenu,
+    Search,
+    Preferences,
+    Launcher,
+    Menu,
+    Picker,
+    Preview,
+    Find,
+}
+
+impl Layer {
+    fn next(self) -> Option<Self> {
+        Some(match self {
+            Self::Prompt => Self::Approval,
+            Self::Approval => Self::Close,
+            Self::Close => Self::About,
+            Self::About => Self::Handoff,
+            Self::Handoff => Self::Hosts,
+            Self::Hosts => Self::ContextMenu,
+            Self::ContextMenu => Self::Search,
+            Self::Search => Self::Preferences,
+            Self::Preferences => Self::Launcher,
+            Self::Launcher => Self::Menu,
+            Self::Menu => Self::Picker,
+            Self::Picker => Self::Preview,
+            Self::Preview => Self::Find,
+            Self::Find => return None,
+        })
+    }
+
+    /// Waits for an answer that must not be lost.
+    fn confirms(self) -> bool {
+        match self {
+            Self::Prompt | Self::Approval | Self::Close | Self::Handoff => true,
+            Self::About
+            | Self::Hosts
+            | Self::ContextMenu
+            | Self::Search
+            | Self::Preferences
+            | Self::Launcher
+            | Self::Menu
+            | Self::Picker
+            | Self::Preview
+            | Self::Find => false,
+        }
+    }
+
+    /// Takes every key before the shortcuts and the other layers.
+    pub(crate) fn modal(self) -> bool {
+        match self {
+            Self::Prompt
+            | Self::Approval
+            | Self::Close
+            | Self::About
+            | Self::Handoff
+            | Self::Hosts => true,
+            Self::ContextMenu
+            | Self::Search
+            | Self::Preferences
+            | Self::Launcher
+            | Self::Menu
+            | Self::Picker
+            | Self::Preview
+            | Self::Find => false,
+        }
+    }
+
+    /// Keeps the title bar, the sidebar and the terminals from being used.
+    fn blocks_chrome(self) -> bool {
+        match self {
+            Self::Prompt
+            | Self::Approval
+            | Self::Close
+            | Self::About
+            | Self::Handoff
+            | Self::Hosts
+            | Self::ContextMenu
+            | Self::Launcher
+            | Self::Picker => true,
+            Self::Search | Self::Preferences | Self::Menu | Self::Preview | Self::Find => false,
+        }
+    }
+}
+
+/// Open menus, popups and dialogs. Several may be open at once; `Layer` orders them.
 #[derive(Default)]
 pub(crate) struct Overlays {
     pub revealed: Option<FullscreenPanel>,
@@ -106,11 +199,54 @@ impl Overlays {
         self.preview.as_ref().is_some_and(FilePreview::unsaved)
     }
 
+    pub(crate) fn is_open(&self, layer: Layer) -> bool {
+        // Every field is named, so that a new one cannot be added without a look at the layers.
+        let Self {
+            revealed: _,
+            about,
+            approval,
+            pending_close,
+            search,
+            find,
+            context_menu,
+            preview,
+            handoff,
+            preferences,
+            launcher,
+            menu,
+            picker,
+            resize: _,
+            clicked: _,
+            hosts,
+            prompt,
+            questions: _,
+        } = self;
+        match layer {
+            Layer::Prompt => prompt.is_some(),
+            Layer::Approval => *approval,
+            Layer::Close => pending_close.is_some(),
+            Layer::About => *about,
+            Layer::Handoff => handoff.is_some(),
+            Layer::Hosts => hosts.is_some(),
+            Layer::ContextMenu => context_menu.is_some(),
+            Layer::Search => search.is_some(),
+            Layer::Preferences => preferences.is_some(),
+            Layer::Launcher => launcher.is_some(),
+            Layer::Menu => menu.is_some(),
+            Layer::Picker => picker.is_some(),
+            Layer::Preview => preview.is_some(),
+            Layer::Find => find.is_some(),
+        }
+    }
+
+    /// The first open layer that `wanted` accepts.
+    pub(crate) fn top(&self, wanted: impl Fn(Layer) -> bool) -> Option<Layer> {
+        std::iter::successors(Some(Layer::Prompt), |layer| layer.next())
+            .find(|&layer| wanted(layer) && self.is_open(layer))
+    }
+
     pub(super) fn protects_confirmation(&self) -> bool {
-        self.pending_close.is_some()
-            || self.handoff.is_some()
-            || self.prompt.is_some()
-            || self.approval
+        self.top(Layer::confirms).is_some()
     }
 
     /// Notifications can dismiss temporary navigation surfaces, but must never
@@ -136,12 +272,7 @@ impl Overlays {
     }
 
     pub fn blocks_chrome(&self) -> bool {
-        self.about
-            || self.protects_confirmation()
-            || self.picker.is_some()
-            || self.hosts.is_some()
-            || self.launcher.is_some()
-            || self.context_menu.is_some()
+        self.top(Layer::blocks_chrome).is_some()
     }
 }
 

@@ -1,5 +1,12 @@
 //! Input priority. Decisions here need neither a window nor a running terminal.
-use crate::{settings::FontTarget, shortcuts::Action, workspace::overlays::Overlays};
+use crate::{
+    settings::FontTarget,
+    shortcuts::Action,
+    workspace::{
+        overlays::{Layer, Overlays},
+        preferences::page::Preferences as Page,
+    },
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Field {
@@ -84,25 +91,30 @@ pub(super) fn priority(
     if shortcut == Some(Action::Fullscreen)
         && loaded
         && !composing
-        && !overlays.preferences.as_ref().is_some_and(|p| p.recording())
+        && !overlays.preferences.as_ref().is_some_and(Page::recording)
     {
-        Some(Priority::Fullscreen)
-    } else if overlays.prompt.is_some() {
-        Some(Priority::Prompt)
-    } else if overlays.approval {
-        Some(Priority::Approval)
-    } else if !loaded {
-        Some(Priority::Loading)
-    } else if overlays.pending_close.is_some() {
-        Some(Priority::Close)
-    } else if overlays.about {
-        Some(Priority::About)
-    } else if overlays.handoff.is_some() {
-        Some(Priority::Handoff)
-    } else if overlays.hosts.is_some() {
-        Some(Priority::Hosts)
-    } else {
-        None
+        return Some(Priority::Fullscreen);
+    }
+    match overlays.top(Layer::modal) {
+        Some(Layer::Prompt) => Some(Priority::Prompt),
+        Some(Layer::Approval) => Some(Priority::Approval),
+        // The two above are shown before the host has loaded.
+        _ if !loaded => Some(Priority::Loading),
+        Some(Layer::Close) => Some(Priority::Close),
+        Some(Layer::About) => Some(Priority::About),
+        Some(Layer::Handoff) => Some(Priority::Handoff),
+        Some(Layer::Hosts) => Some(Priority::Hosts),
+        Some(
+            Layer::ContextMenu
+            | Layer::Search
+            | Layer::Preferences
+            | Layer::Launcher
+            | Layer::Menu
+            | Layer::Picker
+            | Layer::Preview
+            | Layer::Find,
+        )
+        | None => None,
     }
 }
 
@@ -141,27 +153,31 @@ pub(super) fn key_target(
     editing: bool,
 ) -> KeyTarget {
     use KeyTarget::*;
-    if overlays.context_menu.is_some() {
-        ContextMenu
-    } else if overlays.search.is_some() {
-        Search
-    } else if let Some(page) = &overlays.preferences {
-        if page.recording() {
-            Record
-        } else {
-            Preferences
+    let top = overlays.top(|layer| !layer.modal() && (layer != Layer::Menu || shortcut.is_none()));
+    match top {
+        Some(Layer::ContextMenu) => return ContextMenu,
+        Some(Layer::Search) => return Search,
+        Some(Layer::Preferences) => {
+            let recording = overlays.preferences.as_ref().is_some_and(Page::recording);
+            return if recording { Record } else { Preferences };
         }
-    } else if overlays.launcher.is_some() {
-        Launcher
-    } else if overlays.menu.is_some() && shortcut.is_none() {
-        Menu
-    } else if overlays.picker.is_some() {
-        Picker
-    } else if overlays.preview.is_some() {
-        Preview
-    } else if overlays.find.is_some() {
-        Find
-    } else if composing && !matches!(shortcut, Some(Action::Next | Action::Previous)) {
+        Some(Layer::Launcher) => return Launcher,
+        Some(Layer::Menu) => return Menu,
+        Some(Layer::Picker) => return Picker,
+        Some(Layer::Preview) => return Preview,
+        Some(Layer::Find) => return Find,
+        // `priority` answers the modal layers first.
+        Some(
+            Layer::Prompt
+            | Layer::Approval
+            | Layer::Close
+            | Layer::About
+            | Layer::Handoff
+            | Layer::Hosts,
+        )
+        | None => {}
+    }
+    if composing && !matches!(shortcut, Some(Action::Next | Action::Previous)) {
         Composition
     } else if let Some(action) = shortcut
         && (!editing || matches!(action, Action::Next | Action::Previous | Action::Paste))
