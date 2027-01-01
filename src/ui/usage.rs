@@ -6,12 +6,14 @@ use engine::host::usage::{Client, CostReport, Report, Window as Limit};
 
 /// The shortest the lines get, and the room on either side of them.
 const MIN_LINE: f32 = 36.;
-/// Longer lines would take the room of the clients for the next tasks.
-const MAX_LINE: f32 = 120.;
+/// Longer lines are no easier to read.
+const MAX_LINE: f32 = 300.;
 /// The gap between the lines and the tasks, and its parts.
 const TASK_GAP: f32 = 12.;
 const PART_GAP: f32 = 5.;
 const TASK_ICON: f32 = 18.;
+/// The long and the short marks of the scale below a line of the panel.
+const MARKS: [f32; 2] = [6., 3.];
 /// Lines of old values.
 const STALE_OPACITY: f32 = 0.4;
 pub(super) const MARGIN: f32 = 16.;
@@ -172,25 +174,71 @@ fn thickness(count: usize) -> (f32, f32) {
     }
 }
 
+/// The parts of a scale: the days of a long period and the hours of a short one.
+fn parts(window: &Limit) -> u32 {
+    match window.minutes {
+        Some(minutes) if minutes >= 2880 => (minutes / 1440).min(31),
+        Some(minutes) if minutes >= 120 => (minutes / 60).min(24),
+        _ => 1,
+    }
+}
+
+/// The part of the period that is left, if it has started.
+fn time_left(window: &Limit) -> Option<f32> {
+    let seconds = window.minutes.filter(|m| *m > 0)? as f32 * 60.;
+    let rest = window.resets_at?.saturating_sub(unix_now()) as f32;
+    Some((rest / seconds).min(1.))
+}
+
 /// What is left as the filled part of a line, in the color of the client. A low one starts with
-/// the alert color, over at most half of it, so that the client can still be told. The caller
-/// gives the size of the line.
-fn bar(ink: Ink, client: Client, percent: u8) -> Div {
-    div().flex_none().rounded(px(3.)).bg(ink.rgb(BORDER)).child(
-        div()
-            .h_full()
-            .w(gpui::relative(f32::from(percent) / 100.))
-            .rounded(px(3.))
-            .bg(ink.rgb(color(client)))
-            .children(alert(percent).map(|color| {
-                div()
-                    .h_full()
-                    .w(px(ALERT))
-                    .max_w(gpui::relative(0.5))
-                    .rounded_l(px(3.))
-                    .bg(ink.rgb(color))
-            })),
-    )
+/// the alert color, over at most half of it, so that the client can still be told. Notches divide
+/// the line like a ruler, and a pointer stands where an even use would be now. The caller gives
+/// the width.
+fn bar(ink: Ink, client: Client, window: &Limit, height: f32) -> Div {
+    let percent = left(window);
+    let filled = f32::from(percent) / 100.;
+    let parts = parts(window);
+    div()
+        .flex_none()
+        .relative()
+        .h(px(height))
+        .rounded(px(3.))
+        .bg(ink.rgb(BORDER))
+        .child(
+            div()
+                .h_full()
+                .w(gpui::relative(filled))
+                .rounded(px(3.))
+                .bg(ink.rgb(color(client)))
+                .children(alert(percent).map(|color| {
+                    div()
+                        .h_full()
+                        .w(px(ALERT))
+                        .max_w(gpui::relative(0.5))
+                        .rounded_l(px(3.))
+                        .bg(ink.rgb(color))
+                })),
+        )
+        .children((1..parts).map(|part| {
+            let at = part as f32 / parts as f32;
+            div()
+                .absolute()
+                .top_0()
+                .left(gpui::relative(at))
+                .w(px(1.))
+                .h_full()
+                .bg(ink.rgb(if at < filled { TITLE_BG } else { MUTED }))
+        }))
+        .children(time_left(window).map(|at| {
+            div()
+                .absolute()
+                .top(px(-1.))
+                .bottom(px(-1.))
+                .left(gpui::relative(at))
+                .ml(px(-1.))
+                .w(px(2.))
+                .bg(ink.rgb(TEXT))
+        }))
 }
 
 impl Workspace {
@@ -235,9 +283,8 @@ impl Workspace {
                             .max_w(px(MAX_LINE))
                             .gap(px(gap))
                             .children(lines.iter().map(|line| {
-                                bar(ink, line.client, left(&line.window))
+                                bar(ink, line.client, &line.window, height)
                                     .w_full()
-                                    .h(px(height))
                                     .when(line.stale, |s| s.opacity(STALE_OPACITY))
                             })),
                     )
@@ -435,6 +482,17 @@ impl Workspace {
                             .child(div().flex_none().text_color(muted).child(note))
                     }))
             })
+            .when(!ranked.is_empty(), |s| {
+                s.child(
+                    div()
+                        .text_size(self.settings().ui_px(style::text::SMALL))
+                        .text_color(muted)
+                        .child(tr!(
+                            "竖标是匀速使用时现在该剩的位置：彩色没到竖标就是用快了",
+                            "The pointer on a line stands where an even use would be now. A line that ends before it was used faster"
+                        )),
+                )
+            })
             .children(self.usage_basis().map(|text| {
                 div()
                     .text_size(self.settings().ui_px(style::text::SMALL))
@@ -478,6 +536,52 @@ impl Workspace {
             )
     }
 
+    /// The marks of a ruler below a line of the panel, with the days or hours they stand for.
+    fn usage_scale(&self, ink: Ink, window: &Limit) -> Div {
+        let parts = parts(window);
+        let size = self.settings().ui_px(style::text::TINY);
+        div()
+            .relative()
+            .w_full()
+            .h(px(MARKS[0]) + size * 1.2)
+            .text_size(size)
+            .line_height(size * 1.2)
+            .text_color(ink.rgb(MUTED))
+            .children((0..=2 * parts).map(|half| {
+                let (long, last) = (half % 2 == 0, half == 2 * parts);
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(gpui::relative(half as f32 / (2 * parts) as f32))
+                    .when(last, |s| s.ml(px(-1.)))
+                    .w(px(1.))
+                    .h(px(MARKS[usize::from(!long)]))
+                    .bg(ink.rgb(MUTED))
+            }))
+            .children((1..parts).map(|part| {
+                // Centered below its mark.
+                row()
+                    .absolute()
+                    .top(px(MARKS[0]))
+                    .left(gpui::relative(part as f32 / parts as f32))
+                    .ml(px(-10.))
+                    .w(px(20.))
+                    .justify_center()
+                    .child(part.to_string())
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(MARKS[0]))
+                    .right_0()
+                    .child(match window.minutes {
+                        Some(minutes) if minutes >= 2880 => tr_fmt!("{parts} 天", "{parts} days"),
+                        Some(minutes) if minutes >= 120 => tr_fmt!("{parts} 小时", "{parts} hours"),
+                        _ => String::new(),
+                    }),
+            )
+    }
+
     fn usage_entry(&self, ink: Ink, ranked: &Ranked, now: u64) -> Div {
         let muted = ink.rgb(MUTED);
         let percent = left(&ranked.period);
@@ -507,14 +611,33 @@ impl Workspace {
             )
         } else if surplus < 0 {
             tr_fmt!(
-                "比匀速少 {behind}%，省着用",
-                "{behind}% ahead of an even pace, go easy"
+                "比匀速多用了 {behind}%",
+                "{behind}% more used than at an even pace"
             )
         } else if ranked.period.resets_at.is_none() {
             tr!("还没开始用", "Not started").to_owned()
         } else {
             tr!("和匀速持平", "On an even pace").to_owned()
         }];
+        let task = match ranked.first {
+            [true, true] => Some(tr!("长短任务", "both tasks")),
+            [true, false] => Some(tr!("长任务", "a long task")),
+            [false, true] => Some(tr!("短任务", "a prompt")),
+            [false, false] => None,
+        };
+        if let Some(task) = task {
+            notes[0] += &if surplus < 0 {
+                tr_fmt!(
+                    "，但在剩余够做{task}的里面超得最少",
+                    ", but the least of those with enough left for {task}"
+                )
+            } else {
+                tr_fmt!(
+                    "，在剩余够做{task}的里面最先用",
+                    ", the first of those with enough left for {task}"
+                )
+            };
+        }
         if let Some(left) = ranked.usd.filter(|_| percent > 0) {
             let left = usd(left);
             let mut worth = if subscription.guessed {
@@ -586,7 +709,8 @@ impl Workspace {
                             .map(|text| div().flex_none().text_color(muted).child(text)),
                     ),
             )
-            .child(bar(ink, ranked.client, percent).w_full().h(px(4.)))
+            .child(bar(ink, ranked.client, &ranked.period, 6.).w_full())
+            .child(self.usage_scale(ink, &ranked.period))
             .children(notes.into_iter().map(|note| {
                 div()
                     .text_size(self.settings().ui_px(style::text::SMALL))
