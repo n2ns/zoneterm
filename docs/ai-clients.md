@@ -98,6 +98,10 @@ Missing clients, invalid or duplicate references and unverified records fall bac
 
 **Settings → AI Agents → Hibernate AI** is off by default. When enabled, only hidden AI terminals launched directly by ZoneTerm qualify. Each must have received an explicit completion event and remained idle for at least 30 minutes. ZoneTerm verifies the local session record, launcher process, foreground application, and child processes through n2n-server. It keeps the terminal running if it finds unsent input or a tool subprocess, or if verification fails. Select a tab marked with a moon to resume the session. Hibernation discards the original terminal scrollback. Programs started manually from a shell are exempt, and so are all clients in Windows terminals.
 
+## Usage limits
+
+The [lines in the title bar](user-guide.md#usage-limits) show the limits of Claude Code, Codex and Antigravity CLI on macOS, Linux, WSL and connected SSH hosts. Pi and OpenCode have none.
+
 ## Hand off text to another client
 
 Select text and choose **Edit → Hand Off Selection to AI** to preview it. Choose and launch the target client, then confirm to place the text in its input field. ZoneTerm checks that the same client and conversation are still ready for bracketed paste when you confirm. You press Enter yourself after either a drop or a handoff.

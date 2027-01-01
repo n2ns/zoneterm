@@ -9,7 +9,7 @@ This document describes how the code is divided, where system-specific code belo
 | Application (`zoneterm`) | `src/main.rs` | The GPUI window. |
 | Engine (`zoneterm-engine`) | `engine/` | Terminals, hosts, AI integration and the pane model. It does not depend on GPUI, so it can be tested without a window. |
 | n2n-server | `server/` | The helper that runs inside WSL, on SSH hosts, on a Mac and on a Linux desktop. `engine/build.rs` builds it and embeds it compressed. |
-| Shared code (`n2n-protocol`) | `protocol/` | What the engine and n2n-server share: the frames of the server and the terminal reports of the AI clients. |
+| Shared code (`n2n-protocol`) | `protocol/` | What the engine and n2n-server share: the frames of the server, the terminal reports of the AI clients and their usage limits. |
 
 The application depends on the engine, and the engine and n2n-server on the shared code, never the other way round.
 
@@ -20,7 +20,7 @@ The application depends on the engine, and the engine and n2n-server on the shar
 | Path in `engine/src/` | Responsibility |
 | --- | --- |
 | `session.rs`, `session/` | One terminal: launch, connect, input queue, protocol replies, output updates, reading position, find, SSH terminals (`remote.rs`) |
-| `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS and Linux), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login, jump hosts and proxy commands), `server.rs` (n2n-server) |
+| `host.rs`, `host/` | Where shells run: `wsl.rs`, `windows.rs`, `local.rs` (macOS and Linux), `ssh.rs` and `ssh/` (configuration, `known_hosts`, login, jump hosts and proxy commands), `server.rs` (n2n-server) and `usage.rs` (usage limits) |
 | `platform.rs`, `platform/` | Operating system services without a window: clipboard, locale, paths, holding off idle sleep, file watching on Windows and Linux, on Linux inherited descriptors, and on Windows job objects and memory |
 | `ai/` | Client registry, one adapter per client, launch scripts, event protocol, activity, identity and recovery |
 | `foreground.sh`, `integration/` | Scripts that ZoneTerm puts into the user's shell |
@@ -111,15 +111,15 @@ Codex threads are bound by the device and inode of the thread writer lock file. 
 
 ## n2n-server
 
-n2n-server reads files, checks saved AI sessions and provides the helper commands that the launch scripts and client hooks run.
+n2n-server reads files, checks saved AI sessions, asks AI clients for their usage limits and provides the helper commands that the launch scripts and client hooks run.
 
 - **Systems.** A Windows or Linux build of ZoneTerm embeds it for x86-64 Linux and for Macs with Apple silicon, and one for ARM64 Linux also for that system. A Windows build also embeds it for Windows itself. A macOS build embeds it for x86-64 Linux and for its own architecture. For an SSH host, ZoneTerm asks for the system with `uname -sm` each time it starts the server. `engine/build.rs` links the Mac build there with Rust's own lld, and Zig supplies `libSystem.tbd`.
 - **Location.** `~/.n2n-server/<id>/n2n-server`. The ID is a hash of the binary, so each build has its own copy. Installing a build removes other copies that no process runs and that are older than 10 minutes. The host needs `gzip`. On Windows the folder is in `%USERPROFILE%`, with the links in `bin`.
 - **Lifetime.** ZoneTerm runs one server for each host. In WSL and on the local system it stops after a minute without a request, so it does not keep the distribution running. Over SSH it runs while ZoneTerm is connected.
 - **Frames.** `protocol/src/frames.rs` defines them for both sides. A frame is a little-endian `u32` length, a `u32` request ID, one byte for the operation or status, and the payload, at most 64 MiB. The operations are `READ_FILE`, `CHECK_SESSION`, `RUN_HELPER`, `WRITE_FILE`, and `START_DROP` and `APPEND_DROP` for files dropped on an SSH terminal, which arrive in parts of 1 MiB. A write carries the digest of the content that it expects to replace, and the server refuses it if the file has changed. `protocol/src/files.rs` does the writing, also for files of this machine that need no server.
-- **Helper commands.** `opencode-config`, `report`, `monitor`, `event`, `agy-settings`, `agy-auto`, `time-limit` and `list-directory`, dispatched in `server/src/lib.rs`. On Windows they are `event`, `clients`, `check-session`, `launch` and `restore`, dispatched in `server/src/windows.rs`.
+- **Helper commands.** `opencode-config`, `report`, `monitor`, `event`, `agy-settings`, `agy-auto`, `time-limit`, `list-directory` and `usage`, dispatched in `server/src/lib.rs`. `usage` (`server/src/usage.rs`) starts one client through the login shell, stops it again and answers in the form of `protocol/src/usage.rs`. On Windows they are `event`, `clients`, `check-session`, `launch` and `restore`, dispatched in `server/src/windows.rs`.
 - **Reading files.** On Linux it pins the file with `O_PATH` and reads it through `/proc/self/fd`.
 
 ## Saved files
 
-The configuration directory is `%APPDATA%\N2N Terminal`, `~/Library/Application Support/N2N Terminal` on macOS, or `$XDG_CONFIG_HOME/zoneterm` (`~/.config` by default) on Linux. It holds `settings.json`, `recent.json`, `pinned.json` and `ai-history.json`. Windows of the application share `known-hosts.lock` to serialize changes to OpenSSH host key files. Each running window reserves a number through an `instance-N.lock` file and uses its own `window[-N].json` and `layouts[-N].json` (`src/placement/slot.rs`).
+The configuration directory is `%APPDATA%\N2N Terminal`, `~/Library/Application Support/N2N Terminal` on macOS, or `$XDG_CONFIG_HOME/zoneterm` (`~/.config` by default) on Linux. It holds `settings.json`, `recent.json`, `pinned.json`, `ai-history.json` and `usage.json`, the usage limits that a popup has told about. Windows of the application share `known-hosts.lock` to serialize changes to OpenSSH host key files. Each running window reserves a number through an `instance-N.lock` file and uses its own `window[-N].json` and `layouts[-N].json` (`src/placement/slot.rs`).

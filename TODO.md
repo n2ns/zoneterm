@@ -7,10 +7,14 @@ This file lists all open work and known problems. The other documents describe c
 - [ ] Check each real AI client in PowerShell and the Command Prompt: status, title, session ID, automatic approval on and off, resume in the same tab, restore at startup, Ctrl+C. So far only scripts stood in for them (`engine/src/session/windows_test.rs`).
 - [ ] Install missing AI clients. Settings only offers **Recheck** there (`cli_state` in `src/workspace/clients.rs`).
 - [ ] Hibernate AI sessions. `host::check_session` refuses it, because nothing checks the processes of the terminal.
+- [ ] Show usage limits. `engine/src/host/usage.rs` asks no Windows host, because `server/src/usage.rs` runs clients through a Unix login shell.
 
 ## AI clients
 
 - [ ] Check whether the npm version of Codex can hibernate. It starts through `codex.js`, and `server/src/process.rs` requires the foreground process to be named `codex` and to have no child process. Not verified with that version.
+
+- [ ] Show the usage limits of further accounts. Only the account that the login shell uses is shown (`server/src/usage.rs`).
+- [ ] Check the usage limits on a real SSH host and on a Mac. They have only been checked on Linux in WSL.
 
 ## macOS
 

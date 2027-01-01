@@ -4,3 +4,7 @@ pub mod files;
 pub mod frames;
 pub mod ignored;
 pub mod reports;
+pub mod usage;
+
+/// The user's PATH first, then where AI clients are usually installed.
+pub const CLIENT_PATH: &str = "$PATH:$HOME/.local/bin:$HOME/.opencode/bin";

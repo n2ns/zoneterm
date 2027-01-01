@@ -43,6 +43,7 @@ mod themes;
 pub(crate) mod tree;
 mod tree_model;
 mod updates;
+pub(crate) mod usage;
 #[cfg(any(test, feature = "window-test"))]
 pub(crate) mod window_test;
 
@@ -72,6 +73,7 @@ pub(crate) struct Workspace {
     /// What to open once the user has answered `Overlays::approval`.
     startup: Option<startup::Startup>,
     awake: awake::Awake,
+    usage: usage::Usage,
     /// IME composition and the rename field.
     text: input::TextInput,
     sidebar: sidebar::SidebarState,
@@ -202,6 +204,7 @@ impl Workspace {
             overlays: Default::default(),
             startup: None,
             awake: Default::default(),
+            usage: Default::default(),
             text: Default::default(),
             pointer: Default::default(),
             scroll: Default::default(),
@@ -233,6 +236,7 @@ impl Workspace {
         this.watch_prompts(window, cx);
         this.start_host(host, directory, cx);
         this.sync_awake(cx);
+        this.watch_usage(cx);
         this
     }
 

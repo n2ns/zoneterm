@@ -11,6 +11,8 @@ pub mod proc;
 pub mod session;
 #[cfg(unix)]
 pub mod tools;
+#[cfg(unix)]
+pub mod usage;
 #[cfg(windows)]
 pub mod windows;
 
@@ -51,6 +53,13 @@ pub fn helper(args: &[String]) -> i32 {
         }
         [command, directory, files] if command == "list-directory" => {
             tools::list_directory(directory, files == "1", &mut std::io::stdout().lock())
+        }
+        [command, client, max_age] if command == "usage" => {
+            let client = n2n_protocol::usage::Client::from_name(client);
+            match client.zip(max_age.parse().ok()) {
+                Some((client, max_age)) => print(Some(usage::query(client, max_age).encode())),
+                None => 2,
+            }
         }
         _ => 2,
     }

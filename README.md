@@ -19,6 +19,7 @@ ZoneTerm groups terminals by host and folder and brings the layout back when you
 - **One workspace per folder.** Each workspace keeps its own tabs and panes: side by side, stacked or in a 2×2 grid. Workspaces on this computer, in WSL and on SSH hosts share one sidebar.
 - **SSH without extra setup.** ZoneTerm reads the hosts from your SSH configuration, including jump hosts, and checks host keys. On supported hosts you can also browse, preview and edit files.
 - **AI clients at a glance.** The sidebar and tabs show the status of Codex, Claude Code, Pi, Antigravity CLI and OpenCode. Press F9 to go to the client that has waited longest for your input.
+- **Usage limits in view.** Lines in the title bar show what is left of your Claude Code, Codex and Antigravity subscriptions, and a popup tells you before one runs out.
 - **Sessions that come back.** ZoneTerm resumes an AI session by its exact ID, in the same tab or at the next start. It never guesses which one you meant.
 - **Files beside the terminal.** Browse folders, preview code, Markdown and images, edit text files and drop files on a terminal to insert their paths.
 - **Your look and keys.** Set themes for the application, a workspace or a single tab, and change fonts and shortcuts. The interface is available in English and Simplified Chinese.

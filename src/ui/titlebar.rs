@@ -19,6 +19,7 @@ const BRAND_WIDTH: f32 = if cfg!(target_os = "macos") { 78. } else { 46. };
 const START: f32 = BRAND_WIDTH + 2.;
 pub(super) const BUTTON: f32 = 32.;
 const SEARCH_GAP: f32 = 4.;
+pub(super) const SEARCH_HEIGHT: f32 = 28.;
 // Separates the caption buttons.
 const SEPARATOR: f32 = 21.;
 pub(super) const COMPACT: f32 = 816.;
@@ -127,7 +128,7 @@ impl Workspace {
     /// The room for the AI activity beside the search box.
     pub(super) fn activity_budget(&self, window: &Window) -> f32 {
         let width = f32::from(window.viewport_size().width);
-        (width - self.search_width(window)) / 2. - SEARCH_GAP - tools(window)
+        (width - self.search_width(window)) / 2. - SEARCH_GAP - tools(window) - self.usage_width()
     }
 
     pub(super) fn title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -139,7 +140,7 @@ impl Workspace {
             .project_root()
             .map(|root| sidebar::folder_name(root::path(root)));
         let shortcut = self.settings().shortcuts.key(Action::Search);
-        let right = tools(window) + self.activity_width(window);
+        let right = tools(window) + self.activity_width(window) + self.usage_width();
         let search_width = self.search_width(window);
         let show_key =
             !shortcut.is_empty() && search_width >= f32::from(self.settings().ui_extent(200.));
@@ -203,7 +204,7 @@ impl Workspace {
                     .ml(px(SEARCH_GAP))
                     .w(px(search_width))
                     .min_w(px(BUTTON))
-                    .h(px(28.))
+                    .h(px(SEARCH_HEIGHT))
                     .justify_center()
                     .gap(px(7.))
                     .rounded(px(style::corner::ROW))
@@ -234,7 +235,7 @@ impl Workspace {
                         )
                     }),
             )
-            .child(window_controls::drag_region())
+            .child(self.usage_bars(cx))
             .child(self.activity_buttons(window, cx))
             .when(window_controls::shown(window), |s| {
                 let area = row().flex_none().w(px(SEPARATOR)).h_full().justify_center();

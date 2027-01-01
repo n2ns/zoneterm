@@ -25,6 +25,7 @@ pub(crate) mod scrollbar;
 pub(crate) mod sidebar;
 mod style;
 mod tree;
+mod usage;
 use crate::theme::*;
 pub(crate) mod launcher;
 pub(crate) mod layout;
@@ -516,6 +517,7 @@ impl Render for Workspace {
                 .when_some(self.overlays().pending_close, |s, target| {
                     s.child(self.close_dialog(target, cx).id("close-dialog"))
                 })
+                .children(self.usage_popups(cx))
                 .children(self.prompt_dialog(cx).map(|s| s.id("login-dialog")));
         }
         let area = self.pane_area(window);
@@ -658,6 +660,7 @@ impl Render for Workspace {
             .when(self.overlays().approval, |s| {
                 s.child(self.approval_dialog(cx).id("approval-dialog"))
             })
+            .children(self.usage_popups(cx))
             .children(self.prompt_dialog(cx).map(|s| s.id("login-dialog")))
     }
 }

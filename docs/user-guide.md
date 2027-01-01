@@ -125,6 +125,22 @@ In split layouts, the green highlight marks the pane receiving input. Background
 | Close a workspace | Hover over its row and click **×**. Confirm to close all terminals in that workspace, including pinned tabs. Empty workspaces close immediately. |
 | Toggle full screen | Press F11 to fill the current display with terminal tabs and panes. The title bar, sidebar and Windows taskbar or panel disappear. The status bar stays visible. Move the pointer to the top edge for the title bar or the left edge for the expanded sidebar. Both appear over the terminals and hide when the pointer leaves. Press F11 again or choose **View → Exit Full Screen** to restore the previous window and sidebar state. On macOS, native full screen keeps the title bar and sidebar. |
 
+## Usage limits
+
+Lines in the title bar, between the search box and the buttons on the right, show how much of your AI subscriptions is left: Claude Code in orange, Codex in green and Antigravity CLI in blue, in this order. The length of a line is what is left. Only an installed and signed-in client has a line, and the lines follow the host of the current terminal.
+
+| Topic | Behavior |
+| --- | --- |
+| Which limit | The shortest one, normally 5 hours, or a longer one once it has less and at most 30% left. For Antigravity CLI, the model group with the least left. Limits of a single model of Claude Code or Codex show only in the card. |
+| Colors | A line turns yellow at 30% left and red at 10%. |
+| Details | Point at the lines to see every limit, when it resets and how old the figures are. Click the lines or **Refresh** to ask again, at most once a minute. |
+| Popup | At 20% left, a popup at the bottom right names the client and the limit. It closes after 10 seconds or with a click, and appears once until the limit resets. There is none for a used-up limit, a limit of a single model or Antigravity CLI. |
+| When ZoneTerm asks | Every 15 minutes while the window has the focus. |
+
+The figures come from the clients themselves, through n2n-server and your login shell. ZoneTerm does not read their sign-in data. Claude Code is asked with its `get_usage` request, which updates the usage cache in `~/.claude.json`, and no hook or MCP server starts. A cache that is younger than 15 minutes is shown without asking again. Codex is asked through `codex app-server`, and Antigravity CLI with `agy usage`. None of these spends quota.
+
+Only the default account is shown, the one that your login shell uses. Windows terminals show no lines. An SSH host is asked only while you are connected to it.
+
 ## Text in a terminal
 
 | Action | How |
@@ -216,7 +232,7 @@ The terminal supports 16 ANSI colors, 256 colors, RGB true color, and Chinese IM
 
 ## Settings and saved layouts
 
-ZoneTerm keeps `settings.json`, `recent.json` and `pinned.json` in `%APPDATA%\N2N Terminal`, in `~/Library/Application Support/N2N Terminal` on macOS, or in `~/.config/zoneterm` on Linux. It tracks recent and pinned directories separately for each location.
+ZoneTerm keeps `settings.json`, `recent.json`, `pinned.json` and the record of usage popups, `usage.json`, in `%APPDATA%\N2N Terminal`, in `~/Library/Application Support/N2N Terminal` on macOS, or in `~/.config/zoneterm` on Linux. It tracks recent and pinned directories separately for each location.
 
 ZoneTerm saves settings in the background and merges independent changes from other windows. Open windows pick up changes to settings, recent directories, pins and AI history automatically. Running shells and AI processes remain independent. Changes to auto-approval and clipboard access apply to new terminals only.
 

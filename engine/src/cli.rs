@@ -5,7 +5,7 @@ use crate::{
 use std::time::Duration;
 
 // Keep the user's PATH first. These extra locations apply only to discovery and CLI wrappers.
-pub(crate) const CLIENT_PATH: &str = "$PATH:$HOME/.local/bin:$HOME/.opencode/bin";
+pub(crate) use n2n_protocol::CLIENT_PATH;
 
 // Use the same login environment as foreground.sh and pass CLI names as positional arguments.
 const LOGIN: &str = r#"exec "${SHELL:-/bin/sh}" -ilc "$@""#;

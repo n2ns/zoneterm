@@ -12,6 +12,7 @@ mod files;
 mod local;
 mod name;
 mod server;
+pub mod usage;
 #[cfg(all(test, windows))]
 pub(crate) fn remember_mac(alias: &str) {
     server::tests::remember_mac(alias);
