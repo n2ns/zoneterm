@@ -1,6 +1,6 @@
 //! The subscription limits of the AI clients on the host of the current terminal: when they
 //! are asked, what is kept, and the popup about a window that is almost used up.
-use super::Workspace;
+use super::{Menu, Workspace};
 use crate::settings;
 use gpui::{AppContext, Context};
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,10 @@ use zoneterm_engine::host::{
 const INTERVAL: Duration = Duration::from_secs(15 * 60);
 /// How often one client can be asked by hand.
 const COOLDOWN: Duration = Duration::from_secs(60);
+/// How long the pointer rests on the lines before the panel opens, and how long it may be
+/// away before the panel closes.
+const PEEK_OPEN: Duration = Duration::from_millis(150);
+const PEEK_CLOSE: Duration = Duration::from_millis(300);
 const TICK: Duration = Duration::from_secs(5);
 /// Older values are not shown.
 const MAX_AGE: u64 = 24 * 60 * 60;
@@ -34,6 +38,11 @@ pub(crate) struct Usage {
     notices: Vec<Notice>,
     serial: usize,
     watching: Option<gpui::Task<()>>,
+    /// The panel is open because the pointer is on the lines or on it. It takes no keys.
+    peeking: bool,
+    /// Whether the pointer is on the lines, and on the panel.
+    pointer_on: [bool; 2],
+    peek_timer: Option<gpui::Task<()>>,
 }
 
 #[derive(Default)]
@@ -54,7 +63,95 @@ pub(crate) struct Notice {
     _timer: gpui::Task<()>,
 }
 
-/// What the card shows about one client.
+/// One group of limits that has a period to use up, and how far ahead or behind its use is.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Ranked {
+    pub client: Client,
+    /// The model group of Antigravity, else empty.
+    pub scope: String,
+    /// The longest window, whose rest is lost when it is reset.
+    pub period: Window,
+    /// The percentage left minus the percentage of the period left: positive when using it
+    /// evenly would have used more by now.
+    pub surplus: i32,
+    /// The other windows of the group, the shortest first.
+    pub shorter: Vec<Window>,
+    /// When a used-up shorter window opens again.
+    pub blocked_until: Option<u64>,
+    /// Whether this is the one to use now.
+    pub first: bool,
+}
+
+/// The groups of `windows` that a line can stand for.
+fn groups(client: Client, windows: &[Window]) -> Vec<Vec<&Window>> {
+    let mut groups: Vec<Vec<&Window>> = Vec::new();
+    for window in windows {
+        // A limit of one model of Claude or Codex is part of the general one.
+        if client != Client::Agy && !window.scope.is_empty() {
+            continue;
+        }
+        match groups.iter_mut().find(|g| g[0].scope == window.scope) {
+            Some(group) => group.push(window),
+            None => groups.push(vec![window]),
+        }
+    }
+    groups
+}
+
+/// Which limits to use first: the more of one would be lost at its reset, the earlier it comes.
+/// Used-up ones come last.
+pub(crate) fn rank(usage: &[ClientUsage], now: u64) -> Vec<Ranked> {
+    let mut ranked = Vec::new();
+    for usage in usage {
+        let Some((_, windows)) = &usage.values else {
+            continue;
+        };
+        for mut group in groups(usage.client, windows) {
+            group.sort_by_key(|w| w.minutes.unwrap_or(u32::MAX));
+            // Without a reset time the period has not started, so nothing of it can be lost.
+            let Some(at) = group
+                .iter()
+                .rposition(|w| w.minutes.is_some_and(|m| m > 0) && w.resets_at.is_some())
+            else {
+                continue;
+            };
+            let period = group.remove(at).clone();
+            let length = f64::from(period.minutes.unwrap_or_default()) * 60.;
+            let rest = period.resets_at.unwrap_or_default().saturating_sub(now) as f64;
+            let time_left = (rest / length * 100.).clamp(0., 100.);
+            ranked.push(Ranked {
+                client: usage.client,
+                scope: period.scope.clone(),
+                surplus: (f64::from(left(&period)) - time_left).round() as i32,
+                blocked_until: group
+                    .iter()
+                    .filter(|w| left(w) == 0)
+                    .filter_map(|w| w.resets_at)
+                    .max(),
+                shorter: group.into_iter().cloned().collect(),
+                period,
+                first: false,
+            });
+        }
+    }
+    ranked.sort_by_key(|r| (left(&r.period) == 0, -r.surplus));
+    if let Some(first) = ranked
+        .iter_mut()
+        .find(|r| left(&r.period) > 0 && r.blocked_until.is_none() && r.surplus > 0)
+    {
+        first.first = true;
+    }
+    ranked
+}
+
+/// What the pointer can rest on to keep the panel open.
+#[derive(Clone, Copy)]
+pub(crate) enum Hovered {
+    Lines,
+    Panel,
+}
+
+/// What the panel shows about one client.
 pub(crate) struct ClientUsage {
     pub client: Client,
     /// Unix seconds of the values, and the windows that have not been reset.
@@ -208,6 +305,41 @@ impl Workspace {
                 })
             })
             .collect()
+    }
+
+    /// Whether the pointer has opened the panel and nothing else covers the window.
+    pub(crate) fn usage_peeking(&self) -> bool {
+        self.usage.peeking
+            && self.overlays.menu.is_none()
+            && self.overlays.search.is_none()
+            && !self.overlays.blocks_chrome()
+    }
+
+    /// The pointer has entered or left the lines or the panel.
+    pub(crate) fn hover_usage(&mut self, part: Hovered, over: bool, cx: &mut Context<Self>) {
+        // Going from one to the other, the entry can arrive before the exit.
+        self.usage.pointer_on[part as usize] = over;
+        let over = self.usage.pointer_on.contains(&true);
+        if over == self.usage.peeking {
+            self.usage.peek_timer = None;
+            return;
+        }
+        let delay = if over { PEEK_OPEN } else { PEEK_CLOSE };
+        self.usage.peek_timer = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = view.update(cx, |app, cx| {
+                app.usage.peeking = over;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Keep the panel open until a click outside or Esc, or close it.
+    pub(crate) fn pin_usage(&mut self, win: &mut gpui::Window, cx: &mut Context<Self>) {
+        self.usage.peeking = false;
+        self.usage.peek_timer = None;
+        self.usage.pointer_on = Default::default();
+        self.toggle_menu(Menu::Usage, win, cx);
     }
 
     /// The popups that are open, the oldest first.
@@ -366,6 +498,50 @@ mod tests {
             resets_at: Some(unix_now() + 3600),
             scope: scope.into(),
         }
+    }
+
+    #[test]
+    fn ranks_by_what_a_reset_would_lose() {
+        const DAY: u64 = 24 * 60 * 60;
+        let now = unix_now();
+        let week = |left: f32, days: u64, scope: &str| Window {
+            used: 100. - left,
+            minutes: Some(10080),
+            resets_at: Some(now + days * DAY),
+            scope: scope.into(),
+        };
+        let usage = |client, windows| ClientUsage {
+            client,
+            values: Some((now, windows)),
+            failure: None,
+            busy: false,
+        };
+        let mut session = window(100., 300, "");
+        session.resets_at = Some(now + 60);
+        let mut unused = window(0., 10080, "B");
+        unused.resets_at = None;
+        let ranked = rank(
+            &[
+                usage(Client::Claude, vec![week(70., 6, "")]),
+                usage(Client::Codex, vec![week(90., 1, ""), session]),
+                usage(Client::Agy, vec![week(70., 2, "A"), unused]),
+            ],
+            now,
+        );
+        let order: Vec<_> = ranked
+            .iter()
+            .map(|r| (r.client, r.surplus, r.first))
+            .collect();
+        // The first one cannot be used now, so the next one is marked.
+        assert_eq!(
+            order,
+            [
+                (Client::Codex, 76, false),
+                (Client::Agy, 41, true),
+                (Client::Claude, -16, false),
+            ]
+        );
+        assert_eq!(ranked[0].blocked_until, Some(now + 60));
     }
 
     #[test]

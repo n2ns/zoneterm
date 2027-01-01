@@ -133,7 +133,8 @@ Lines in the title bar, between the search box and the buttons on the right, sho
 | --- | --- |
 | Which limit | The shortest one, normally 5 hours, or a longer one once it has less and at most 30% left. For Antigravity CLI, the model group with the least left. Limits of a single model of Claude Code or Codex show only in the card. |
 | Colors | A line turns yellow at 30% left and red at 10%. |
-| Details | Point at the lines to see every limit, when it resets and how old the figures are. Click the lines or **Refresh** to ask again, at most once a minute. |
+| Details | Point at the lines to open a panel below them, which closes when the pointer leaves. Click the lines to keep it open until you click outside it or press Esc. **Refresh** asks again, at most once a minute. |
+| What to use first | The panel orders the limits by their surplus: the percentage left of the longest period, normally a week, minus the percentage of the period left. A positive surplus is lost unless you use it faster than evenly; with a negative one the limit may run out before its reset. **Use first** marks the highest positive surplus that can be used now, so not one whose 5-hour limit is used up. Used-up limits come last. Percentages do not tell which subscription allows more work. |
 | Popup | At 20% left, a popup at the bottom right names the client and the limit. It closes after 10 seconds or with a click, and appears once until the limit resets. There is none for a used-up limit, a limit of a single model or Antigravity CLI. |
 | When ZoneTerm asks | Every 15 minutes while the window has the focus. |
 

@@ -631,6 +631,9 @@ impl Render for Workspace {
             .when_some(self.overlays().menu, |s, menu| {
                 s.child(self.menu_popup(menu, window, cx))
             })
+            .when(self.usage_peeking(), |s| {
+                s.child(self.usage_panel(window, cx))
+            })
             .when_some(self.overlays().launcher.as_ref(), |s, (target, bounds)| {
                 s.child(self.launch_popup(target, *bounds, window, cx))
             })

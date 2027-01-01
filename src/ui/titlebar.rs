@@ -125,6 +125,27 @@ impl Workspace {
         (f32::from(window.viewport_size().width) - 2. * side - 24.).clamp(104., 396.)
     }
 
+    /// The room between the navigation and the search box with its buttons.
+    fn search_gap(&self, window: &Window) -> f32 {
+        let width = f32::from(window.viewport_size().width);
+        let left = self.search_start(window);
+        let right = tools(window) + self.activity_width(window) + self.usage_width();
+        let search_width = self.search_width(window);
+        // At minimum width a centered search box would push the caption buttons offscreen.
+        ((width - search_width) / 2. - left)
+            .min(width - left - right - search_width - SEARCH_GAP)
+            .max(SEARCH_GAP)
+    }
+
+    /// Where the limit lines start and end.
+    pub(super) fn usage_span(&self, window: &Window) -> (f32, f32) {
+        let search_end =
+            self.search_start(window) + self.search_gap(window) + self.search_width(window);
+        let width = f32::from(window.viewport_size().width);
+        let end = width - tools(window) - self.activity_width(window);
+        (search_end + usage::MARGIN, end - usage::MARGIN)
+    }
+
     /// The room for the AI activity beside the search box.
     pub(super) fn activity_budget(&self, window: &Window) -> f32 {
         let width = f32::from(window.viewport_size().width);
@@ -135,12 +156,10 @@ impl Workspace {
         let ink = self.ink();
         let width = f32::from(window.viewport_size().width);
         let navigation_end = START + self.menu_width(window) * MENUS.len() as f32;
-        let left = self.search_start(window);
         let project = self
             .project_root()
             .map(|root| sidebar::folder_name(root::path(root)));
         let shortcut = self.settings().shortcuts.key(Action::Search);
-        let right = tools(window) + self.activity_width(window) + self.usage_width();
         let search_width = self.search_width(window);
         let show_key =
             !shortcut.is_empty() && search_width >= f32::from(self.settings().ui_extent(200.));
@@ -150,10 +169,7 @@ impl Workspace {
             } else {
                 tr!("搜索", "Search")
             };
-        // At minimum width a centered search box would push the caption buttons offscreen.
-        let search_gap = ((width - search_width) / 2. - left)
-            .min(width - left - right - search_width - SEARCH_GAP)
-            .max(SEARCH_GAP);
+        let search_gap = self.search_gap(window);
         row()
             .w_full()
             .h(px(TITLE))
@@ -288,6 +304,7 @@ impl Workspace {
         let width = self.menu_width(window);
         let tools_end = window.viewport_size().width - px(tools(window));
         let tools_start = tools_end - px(self.activity_width(window));
+        let (lines_start, lines_end) = self.usage_span(window);
         let frame = div().absolute();
         let frame = match self.overlays().menu {
             Some(Menu::Layout) => frame.bottom(px(sidebar::LAYOUT_FROM_BOTTOM + 4.)),
@@ -324,7 +341,11 @@ impl Workspace {
                     let over_menu =
                         p.x >= px(START) && p.x < px(START + width * MENUS.len() as f32);
                     let over_tools = p.x >= tools_start && p.x < tools_end;
-                    if p.y >= px(TITLE) || !(over_menu || over_tools) {
+                    // The lines close their panel themselves.
+                    let over_lines = this.overlays().menu == Some(Menu::Usage)
+                        && p.x >= px(lines_start)
+                        && p.x < px(lines_end);
+                    if p.y >= px(TITLE) || !(over_menu || over_tools || over_lines) {
                         this.close_menu(cx);
                     }
                 }),
@@ -423,6 +444,7 @@ impl Workspace {
             Menu::Terminals => self.terminals_popup(window, cx),
             Menu::Tasks(status) => self.tasks_popup(status, window, cx),
             Menu::Inbox => self.inbox_popup(window, cx),
+            Menu::Usage => self.usage_panel(window, cx),
             Menu::File => popup()
                 .child(item(Action::New))
                 .child(item(Action::Open))

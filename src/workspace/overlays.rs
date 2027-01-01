@@ -35,6 +35,8 @@ pub(crate) enum Menu {
     Tasks(Status),
     Inbox,
     Terminals,
+    /// The limits of the AI subscriptions, below their lines.
+    Usage,
 }
 
 impl Menu {

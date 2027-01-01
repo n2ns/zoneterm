@@ -1,11 +1,11 @@
-//! The limit lines in the title bar, their card and the popup about a low one.
+//! The limit lines in the title bar, the panel below them and the popup about a low one.
 use super::*;
-use crate::workspace::usage::{CRITICAL, ClientUsage, Notice, WARNING, left, unix_now};
+use crate::workspace::usage::{CRITICAL, Hovered, Notice, Ranked, WARNING, left, rank, unix_now};
 use zoneterm_engine::host::usage::{Client, Report, Window as Limit};
 
 /// The shortest the lines get, and the room on either side of them.
 const MIN_LINE: f32 = 36.;
-const MARGIN: f32 = 16.;
+pub(super) const MARGIN: f32 = 16.;
 
 fn name(client: Client) -> &'static str {
     match client {
@@ -129,7 +129,6 @@ impl Workspace {
             return window_controls::drag_region().into_any_element();
         }
         let ink = self.ink();
-        let view = cx.entity();
         let margin = || window_controls::drag_region().flex_none().w(px(MARGIN));
         let (height, gap) = thickness(lines.len());
         row()
@@ -150,57 +149,201 @@ impl Workspace {
                     .children(lines.iter().map(|(client, window)| {
                         bar(ink, *client, left(window)).w_full().h(px(height))
                     }))
-                    .hoverable_tooltip(move |_, cx| {
-                        let view = view.clone();
-                        cx.new(|cx| UsageCard::new(view, cx)).into()
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh_usage(cx))),
+                    .on_hover(
+                        cx.listener(|this, over, _, cx| {
+                            this.hover_usage(Hovered::Lines, *over, cx)
+                        }),
+                    )
+                    .on_click(cx.listener(|this, _, win, cx| this.pin_usage(win, cx))),
             )
             .child(margin())
             .into_any_element()
     }
 
-    fn usage_rows(&self, ink: Ink, usage: ClientUsage) -> Div {
+    /// The limits of the host, below their lines: what to use first, then the rest.
+    pub(super) fn usage_panel(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let ink = self.ink();
         let muted = ink.rgb(MUTED);
-        let mut block = div().flex().flex_col().gap(px(4.)).child(
-            row()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(name(usage.client)),
-                )
-                .child(div().flex_1())
-                .child(div().text_color(muted).child(if usage.busy {
-                    tr!("正在查询…", "Checking…").to_owned()
-                } else {
-                    match (&usage.failure, &usage.values) {
-                        (Some(report), _) => failure(report).to_owned(),
-                        (None, Some((checked_at, _))) => age(*checked_at),
-                        (None, None) => String::new(),
-                    }
-                })),
-        );
-        for window in usage.values.iter().flat_map(|(_, windows)| windows) {
-            let percent = left(window);
-            block = block.child(
+        let details = self.usage_details();
+        let now = unix_now();
+        let ranked = rank(&details, now);
+
+        let (start, end) = self.usage_span(window);
+        let width = (end - start)
+            .max(f32::from(self.settings().ui_extent(480.)))
+            .min(f32::from(window.viewport_size().width) - 8.);
+        let right = (f32::from(window.viewport_size().width) - end)
+            .min(f32::from(window.viewport_size().width) - width - 4.)
+            .max(4.);
+        let max = (f32::from(window.viewport_size().height) - TITLE - FOOT - 24.).max(80.);
+
+        let status = if details.iter().any(|d| d.busy) {
+            Some(tr!("正在查询…", "Checking…").to_owned())
+        } else {
+            let oldest = details
+                .iter()
+                .filter_map(|d| Some(d.values.as_ref()?.0))
+                .min();
+            oldest.map(age)
+        };
+
+        // What the ranking does not show: limits of one model, groups that have not started
+        // and clients that gave no values.
+        let others: Vec<_> = details
+            .iter()
+            .flat_map(|d| {
+                let windows = d.values.iter().flat_map(|(_, windows)| windows);
+                windows
+                    .filter(|w| {
+                        !ranked.iter().any(|r| {
+                            r.client == d.client && (r.period == **w || r.shorter.contains(w))
+                        })
+                    })
+                    .map(|w| {
+                        let percent = left(w);
+                        let text = format!("{} · {} · {percent}%", name(d.client), title(w));
+                        (text, reset(w).unwrap_or_default())
+                    })
+                    .chain(
+                        d.failure
+                            .as_ref()
+                            .map(|report| (name(d.client).to_owned(), failure(report).to_owned())),
+                    )
+            })
+            .collect();
+
+        let list = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(10.))
+            .children(ranked.iter().map(|r| self.usage_entry(ink, r, now)))
+            .when(!others.is_empty(), |s| {
+                s.child(ink.separator())
+                    .children(others.into_iter().map(|(what, note)| {
+                        row()
+                            .gap(px(8.))
+                            .text_size(self.settings().ui_px(style::text::SMALL))
+                            .child(div().flex_1().min_w_0().truncate().child(what))
+                            .child(div().flex_none().text_color(muted).child(note))
+                    }))
+            })
+            .child(
                 row()
                     .gap(px(8.))
+                    .text_size(self.settings().ui_px(style::text::SMALL))
+                    .child(div().flex_1().text_color(muted).children(status))
                     .child(
                         div()
-                            .w(self.settings().ui_extent(120.))
-                            .child(title(window)),
-                    )
-                    .child(bar(ink, usage.client, percent).w(px(70.)).h(px(4.)))
-                    .child(
-                        div()
-                            .w(self.settings().ui_extent(36.))
-                            .child(format!("{percent}%")),
-                    )
-                    .child(div().flex_1().text_color(muted).children(reset(window))),
+                            .id("usage-refresh")
+                            .px(px(9.))
+                            .py(px(3.))
+                            .rounded(px(style::corner::CONTROL))
+                            .bg(ink.rgb(RAISED))
+                            .cursor_pointer()
+                            .child(tr!("刷新", "Refresh"))
+                            .on_click(cx.listener(|this, _, _, cx| this.refresh_usage(cx))),
+                    ),
             );
+
+        self.menu_frame(window, cx)
+            .right(px(right))
+            .w(px(width))
+            .text_size(self.settings().ui_px(style::text::BODY))
+            .text_color(ink.rgb(TEXT))
+            .child(
+                div()
+                    .id("usage-panel")
+                    .on_hover(
+                        cx.listener(|this, over, _, cx| {
+                            this.hover_usage(Hovered::Panel, *over, cx)
+                        }),
+                    )
+                    .max_h(px(max))
+                    .child(list)
+                    .map(|area| scrollbar::scrolled(ink, area)),
+            )
+    }
+
+    fn usage_entry(&self, ink: Ink, ranked: &Ranked, now: u64) -> Div {
+        let muted = ink.rgb(MUTED);
+        let percent = left(&ranked.period);
+        let mut label = name(ranked.client).to_owned();
+        if !ranked.scope.is_empty() {
+            label = format!("{label} · {}", ranked.scope);
         }
-        block
+        let period = length(&ranked.period);
+        let surplus = ranked.surplus;
+        let behind = -surplus;
+        let mut notes = vec![if percent == 0 {
+            tr!("已用完", "Used up").to_owned()
+        } else if let Some(at) = ranked.blocked_until {
+            let time = duration(at.saturating_sub(now));
+            tr_fmt!(
+                "短时额度用完，{time}后恢复",
+                "Short limit used up, back in {time}"
+            )
+        } else if surplus > 0 {
+            tr_fmt!(
+                "比匀速多 {surplus}%，不用会浪费",
+                "{surplus}% to spare, lost at the reset"
+            )
+        } else if surplus < 0 {
+            tr_fmt!(
+                "比匀速少 {behind}%，省着用",
+                "{behind}% ahead of an even pace, go easy"
+            )
+        } else {
+            tr!("和匀速持平", "On an even pace").to_owned()
+        }];
+        notes.extend(ranked.shorter.iter().map(|w| {
+            let (length, percent) = (length(w), left(w));
+            let reset = reset(w).map_or_else(String::new, |reset| format!(" · {reset}"));
+            format!("{length} {percent}%{reset}")
+        }));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                row()
+                    .gap(px(8.))
+                    .when(ranked.first, |s| {
+                        s.child(
+                            div()
+                                .flex_none()
+                                .px(px(6.))
+                                .rounded(px(style::corner::SMALL))
+                                .bg(ink.rgb(ACTION_BG))
+                                .text_color(ink.rgb(CONFIRM_TEXT))
+                                .child(tr!("先用", "Use first")),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label),
+                    )
+                    .child(div().flex_none().child(tr_fmt!(
+                        "{period}剩 {percent}%",
+                        "{period}: {percent}% left"
+                    )))
+                    .children(
+                        reset(&ranked.period)
+                            .map(|text| div().flex_none().text_color(muted).child(text)),
+                    ),
+            )
+            .child(bar(ink, ranked.client, percent).w_full().h(px(4.)))
+            .children(notes.into_iter().map(|note| {
+                div()
+                    .text_size(self.settings().ui_px(style::text::SMALL))
+                    .text_color(muted)
+                    .child(note)
+            }))
     }
 
     pub(super) fn usage_popups(&self, cx: &Context<Self>) -> Option<Div> {
@@ -251,64 +394,6 @@ impl Workspace {
             ))
             .children(
                 reset(&notice.window).map(|text| div().text_color(ink.rgb(MUTED)).child(text)),
-            )
-    }
-}
-
-/// Every limit of the host, shown while the pointer is on the lines or on the card.
-struct UsageCard {
-    view: gpui::Entity<Workspace>,
-    _changes: gpui::Subscription,
-}
-
-impl UsageCard {
-    fn new(view: gpui::Entity<Workspace>, cx: &mut Context<Self>) -> Self {
-        let _changes = cx.observe(&view, |_, _, cx| cx.notify());
-        Self { view, _changes }
-    }
-}
-
-impl Render for UsageCard {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (face, size) = interface_text(window, cx, style::text::SMALL);
-        let app = self.view.read(cx);
-        let ink = app.ink();
-        let view = self.view.clone();
-        let rows: Vec<_> = app
-            .usage_details()
-            .into_iter()
-            .map(|usage| app.usage_rows(ink, usage))
-            .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .w(app.settings().ui_extent(380.))
-            .px(px(12.))
-            .py(px(10.))
-            .rounded(px(style::corner::POPUP))
-            .shadow_md()
-            .bg(ink.rgb(POPUP_BG))
-            .border_1()
-            .border_color(ink.rgb(POPUP_BORDER))
-            .font(face)
-            .text_size(size)
-            .text_color(ink.rgb(TEXT))
-            .children(rows)
-            .child(
-                row().justify_end().child(
-                    div()
-                        .id("usage-refresh")
-                        .px(px(9.))
-                        .py(px(3.))
-                        .rounded(px(style::corner::CONTROL))
-                        .bg(ink.rgb(RAISED))
-                        .cursor_pointer()
-                        .child(tr!("刷新", "Refresh"))
-                        .on_click(move |_, _, cx| {
-                            view.update(cx, |this, cx| this.refresh_usage(cx))
-                        }),
-                ),
             )
     }
 }
