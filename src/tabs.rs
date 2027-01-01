@@ -8,11 +8,11 @@ pub(crate) mod restart;
 pub(crate) mod updates;
 
 use crate::session::LaunchPolicy;
+use engine::host::Host;
 use gpui::{Bounds, Pixels};
 use images::Previews;
 use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
-use zoneterm_engine::host::Host;
 
 use crate::{Agent, Session, SessionId, Status, order::tab_insert_index, screen};
 

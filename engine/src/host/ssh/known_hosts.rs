@@ -1,4 +1,5 @@
 //! The host keys recorded in OpenSSH's known host files.
+use crate::app_name;
 use hmac::{Hmac, KeyInit, Mac};
 use russh::keys::{Algorithm, PublicKey};
 use std::io::{self, Write};
@@ -364,8 +365,11 @@ pub(super) fn revoked(file: &Path, key: &PublicKey) -> io::Result<bool> {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             tr!(
-                "ZoneTerm 不支持二进制格式的吊销列表",
-                "ZoneTerm does not support the binary format of revocation lists"
+                concat!(app_name!(), " 不支持二进制格式的吊销列表"),
+                concat!(
+                    app_name!(),
+                    " does not support the binary format of revocation lists"
+                )
             ),
         ));
     }

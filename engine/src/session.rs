@@ -757,7 +757,7 @@ impl Session {
 /// Run the ZoneTerm bridge on the host, then `shell` or the user's login shell.
 fn monitored(mut host_shell: host::Shell, shell: &[&str]) -> host::Shell {
     host_shell.args.extend(
-        ["/bin/sh", "-c", crate::ai::launch::BOOTSTRAP, "zoneterm"]
+        ["/bin/sh", "-c", crate::ai::launch::BOOTSTRAP, crate::APP_ID]
             .into_iter()
             .chain(shell.iter().copied())
             .map(str::to_owned),

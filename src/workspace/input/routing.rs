@@ -217,7 +217,7 @@ mod tests {
             search::entries::Search,
         },
     };
-    use zoneterm_engine::host::ssh::{Kind, Question};
+    use engine::host::ssh::{Kind, Question};
 
     #[test]
     fn login_precedes_loading_and_modals_but_allows_fullscreen() {

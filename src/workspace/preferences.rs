@@ -2,9 +2,9 @@
 //! updates the live state and saves the settings files.
 
 pub(crate) mod page;
+use engine::host::Host;
 use gpui::{Context, SharedString, Window};
 use page::Section;
-use zoneterm_engine::host::Host;
 
 use super::Workspace;
 use crate::i18n::LanguagePreference;

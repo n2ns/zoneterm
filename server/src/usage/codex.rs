@@ -27,7 +27,7 @@ pub(super) fn query() -> Report {
     let initialize = json!({
         "id": 1,
         "method": "initialize",
-        "params": { "clientInfo": { "name": "zoneterm", "version": env!("CARGO_PKG_VERSION") } },
+        "params": { "clientInfo": { "name": n2n_protocol::APP_ID, "version": env!("CARGO_PKG_VERSION") } },
     });
     let answer = codex
         .send(&initialize)

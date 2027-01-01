@@ -1,8 +1,9 @@
 //! The macOS menu bar: its items, their action types and the keys that they show.
 use crate::shortcuts::{Action, Shortcuts};
+use engine::app_name;
+use engine::tr;
 use gpui::{App, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, SystemMenuType};
 use std::rc::Rc;
-use zoneterm_engine::tr;
 
 /// Call a macro with every window command that the menu bar offers.
 macro_rules! menu_commands {
@@ -120,18 +121,30 @@ pub(crate) fn install(shortcuts: &Shortcuts, cx: &mut App) {
     cx.clear_key_bindings();
     cx.bind_keys(bindings);
     cx.set_menus([
-        Menu::new("ZoneTerm").items([
-            MenuItem::action(tr!("关于 ZoneTerm", "About ZoneTerm"), About),
+        Menu::new(app_name!()).items([
+            MenuItem::action(
+                tr!(
+                    concat!("关于 ", app_name!()),
+                    concat!("About ", app_name!())
+                ),
+                About,
+            ),
             MenuItem::separator(),
             command(Action::Settings),
             MenuItem::separator(),
             MenuItem::os_submenu(tr!("服务", "Services"), SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action(tr!("隐藏 ZoneTerm", "Hide ZoneTerm"), Hide),
+            MenuItem::action(
+                tr!(concat!("隐藏 ", app_name!()), concat!("Hide ", app_name!())),
+                Hide,
+            ),
             MenuItem::action(tr!("隐藏其他", "Hide Others"), HideOthers),
             MenuItem::action(tr!("全部显示", "Show All"), ShowAll),
             MenuItem::separator(),
-            MenuItem::action(tr!("退出 ZoneTerm", "Quit ZoneTerm"), Quit),
+            MenuItem::action(
+                tr!(concat!("退出 ", app_name!()), concat!("Quit ", app_name!())),
+                Quit,
+            ),
         ]),
         Menu::new(tr!("文件", "File")).items([
             command(Action::New),

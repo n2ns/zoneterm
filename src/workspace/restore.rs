@@ -12,10 +12,10 @@ use crate::{
     placement, root, settings,
 };
 use ai::SavedAi;
+use engine::host::Host;
 use gpui::Context;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use zoneterm_engine::host::Host;
 
 // Decode only this distribution. Unknown or older entries in the same file must survive a save.
 type Layouts = BTreeMap<String, serde_json::Value>;

@@ -3,8 +3,8 @@ mod history;
 mod launch;
 mod storage;
 use crate::theme::{DirectoryThemes, TerminalDefault, Theme};
+use engine::host::Host;
 pub(crate) use storage::Storage;
-use zoneterm_engine::host::Host;
 mod writer;
 use crate::{Agent, i18n::LanguagePreference, root};
 pub(crate) use fonts::FontTarget;
@@ -167,8 +167,7 @@ impl Default for Settings {
     }
 }
 pub(crate) fn user_config_dir() -> Option<PathBuf> {
-    zoneterm_engine::platform::paths::config_root()
-        .map(|root| root.join(zoneterm_engine::platform::CONFIG_DIR))
+    engine::platform::paths::config_root().map(|root| root.join(engine::platform::CONFIG_DIR))
 }
 pub(crate) const SETTINGS: &str = "settings.json";
 pub(crate) const RECENT: &str = "recent.json";
@@ -294,8 +293,8 @@ impl Settings {
         }
     }
 
-    pub(crate) fn launch_policy(&self) -> zoneterm_engine::ai::LaunchPolicy {
-        zoneterm_engine::ai::LaunchPolicy {
+    pub(crate) fn launch_policy(&self) -> engine::ai::LaunchPolicy {
+        engine::ai::LaunchPolicy {
             auto_approve: Agent::ALL.map(|agent| self.auto_allow(agent)),
             clipboard_read: self.clipboard_read,
             #[cfg(windows)]

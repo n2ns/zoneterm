@@ -5,7 +5,7 @@ use zbus::{
     zvariant::OwnedFd,
 };
 
-const APP: &str = "ZoneTerm";
+const APP: &str = crate::APP_NAME;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Holds off idle sleep until it is dropped. The display may still turn off. The desktop and
@@ -187,7 +187,11 @@ mod tests {
             .unwrap()
             .build()
             .unwrap();
-        check(server.clone(), calls, "ZoneTerm test 4");
+        check(
+            server.clone(),
+            calls,
+            concat!(crate::app_name!(), " test 4"),
+        );
         server.close().unwrap();
 
         let (tx, calls) = mpsc::channel();
@@ -199,7 +203,7 @@ mod tests {
             .unwrap()
             .build()
             .unwrap();
-        check(server.clone(), calls, "ZoneTerm test");
+        check(server.clone(), calls, concat!(crate::app_name!(), " test"));
         server.close().unwrap();
 
         // A desktop that accepted the request leaves logind alone.
@@ -207,7 +211,7 @@ mod tests {
         let awake = KeepAwake::start("test").unwrap();
         assert_eq!(
             login_calls.try_recv().unwrap().1,
-            "idle ZoneTerm test block"
+            concat!("idle ", crate::app_name!(), " test block")
         );
         drop(awake);
         // The lock ends when every copy of its descriptor is closed.

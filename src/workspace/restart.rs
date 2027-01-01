@@ -1,8 +1,8 @@
 //! Restart a finished client without typing a command into an interactive shell.
 use super::*;
 use crate::session::Launch;
+use engine::{ai::recovery::check_session, host::Query};
 use std::sync::Arc;
-use zoneterm_engine::{ai::recovery::check_session, host::Query};
 
 pub(super) fn state_changed() -> String {
     tr!(

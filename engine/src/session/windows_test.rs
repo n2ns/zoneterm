@@ -150,7 +150,7 @@ fn a_client_typed_in_a_windows_shell_reports_its_session() {
 }
 
 #[test]
-fn zoneterm_resumes_a_client_in_powershell() {
+fn the_app_resumes_a_client_in_powershell() {
     let id = SessionId::parse(Agent::Claude, ID).unwrap();
     for overlay in [false, true] {
         let args = Launch::Restore(Agent::Claude, id.clone())

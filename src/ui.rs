@@ -94,10 +94,10 @@ fn svg_image(bytes: &[u8]) -> Arc<gpui::Image> {
 /// so the files name a size near the one shown.
 fn app_icon(size: f32) -> impl IntoElement {
     static ICON: LazyLock<Arc<gpui::Image>> =
-        LazyLock::new(|| svg_image(include_bytes!("../assets/zoneterm.svg")));
+        LazyLock::new(|| svg_image(include_bytes!("../assets/app.svg")));
     // The thin edge of the full icon is lost at this size.
     static SMALL: LazyLock<Arc<gpui::Image>> =
-        LazyLock::new(|| svg_image(include_bytes!("../assets/zoneterm-small.svg")));
+        LazyLock::new(|| svg_image(include_bytes!("../assets/app-small.svg")));
     let icon = if size <= 32. { &SMALL } else { &ICON };
     gpui::img(Arc::clone(icon)).size(px(size)).flex_none()
 }

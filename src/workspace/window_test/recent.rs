@@ -376,8 +376,8 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     // The cross of a row drops a folder, even a pinned one.
-    let names = ["n2n-one.invalid", "n2n-two.invalid"]
-        .map(|alias| zoneterm_engine::host::Host::Ssh(alias.into()));
+    let names =
+        ["n2n-one.invalid", "n2n-two.invalid"].map(|alias| engine::host::Host::Ssh(alias.into()));
     handle
         .update(cx, |app, _, cx| {
             let own = app.hosts.own().id.clone();
@@ -419,7 +419,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let left_hosts = |cx: &mut gpui::AsyncApp| {
         handle
             .update(cx, |app, _, _| {
-                let left = |name: &&zoneterm_engine::host::Host| app.hosts.get(name).is_some();
+                let left = |name: &&engine::host::Host| app.hosts.get(name).is_some();
                 let roots = app
                     .project_roots()
                     .filter(|r| crate::root::host(r).is_some());
@@ -495,7 +495,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
 #[cfg(windows)]
 pub(super) async fn windows_location(t: Desktop, cx: &mut gpui::AsyncApp) {
     use crate::settings::LaunchDefault;
-    use zoneterm_engine::host::{Host, windows::from_native};
+    use engine::host::{Host, windows::from_native};
     let handle = t.handle;
     let temporary = tempfile::tempdir().unwrap();
     let native = std::fs::canonicalize(temporary.path()).unwrap();

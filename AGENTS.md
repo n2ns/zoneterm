@@ -35,6 +35,7 @@ Each fact belongs in one document. Link to it from the others. When a change aff
 
 ## Behavior to preserve
 
+- The product name is defined only in `protocol/src/name.rs`. Rust code takes it from `app_name!`, `app_id!`, `APP_NAME` or `APP_ID`, and `protocol/tests/name.rs` fails when code spells it out. Package files such as `app.rc`, `windows/setup.iss`, `linux/` and `macos/` state it themselves.
 - Group tabs by host and starting directory, with the workspaces of one host together. Show hosts everywhere through `Hosts::locations`. A workspace root names both, so read it only through `src/root.rs`. All hosts share one window. Compare hosts as `Host` values, never by name. Use the host of the terminal or root at hand, not the current one. A shell's current `cwd` drives inherited launches. Opening a directory creates a new terminal. Restore only verified per-tab AI sessions by exact ID when enabled. Otherwise start a shell. Never replay commands.
 - Send user input through `Session::input` and protocol replies through `Session::reply`. Input returns to the bottom. Background output, replies, pane switches and resizing should preserve the reader's position.
 - Keep process startup and blocking I/O off the GPUI thread. Release grid locks before expensive rendering. Closing a terminal must only reap its own processes.

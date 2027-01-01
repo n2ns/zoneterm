@@ -6,6 +6,8 @@ use super::{
     preview_content::{self, Token, syntax},
 };
 use crate::CloseTarget;
+use engine::app_name;
+use engine::host::{self, FileWritten, Query};
 use gpui::{
     AppContext, Context, Entity, HighlightStyle, Hsla, SharedString, Subscription, Task, Window,
 };
@@ -14,7 +16,6 @@ use gpui_base::input::{
     RopeExt, TabSize,
 };
 use std::{cell::RefCell, ops::Range, rc::Rc, sync::Arc, time::Duration};
-use zoneterm_engine::host::{self, FileWritten, Query};
 
 /// What the editor does not show, to write it back with the text.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -537,7 +538,11 @@ impl Workspace {
                 self.error = Some(
                     tr!(
                         "未保存：文件已在外部改动",
-                        "Not saved: the file was changed outside of ZoneTerm."
+                        concat!(
+                            "Not saved: the file was changed outside of ",
+                            app_name!(),
+                            "."
+                        )
                     )
                     .into(),
                 );

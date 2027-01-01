@@ -3,6 +3,7 @@ use crate::{
     i18n::{Language, language},
     shortcuts::Action,
 };
+use engine::app_name;
 
 // macOS shows these commands in the menu bar instead (`app_menu`).
 #[cfg(not(target_os = "macos"))]
@@ -540,7 +541,10 @@ impl Workspace {
                 .child(ink.separator())
                 .child(
                     line(
-                        tr!("关于 ZoneTerm", "About ZoneTerm"),
+                        tr!(
+                            concat!("关于 ", app_name!()),
+                            concat!("About ", app_name!())
+                        ),
                         concat!("v", env!("CARGO_PKG_VERSION")),
                     )
                     .id("about")

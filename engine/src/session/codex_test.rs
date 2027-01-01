@@ -100,7 +100,7 @@ fn same_directory_codex_sessions_are_independent() {
     assert_ne!(a, b);
     verify_status(&first, &a);
     verify_status(&second, &b);
-    slash(&first, "/rename ZoneTerm identity test");
+    slash(&first, "/rename identity test");
     quit(&first);
     assert_eq!(id(&second), b);
     first.input(b"codex\r".to_vec());

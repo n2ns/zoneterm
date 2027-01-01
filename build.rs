@@ -11,7 +11,7 @@ fn main() {
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => {
             println!("cargo:rerun-if-changed=app.rc");
-            println!("cargo:rerun-if-changed=assets/zoneterm.ico");
+            println!("cargo:rerun-if-changed=assets/app.ico");
             let version = std::env::var("CARGO_PKG_VERSION").unwrap();
             let macros = [
                 format!("VERSION_NUMBERS={},0", version.replace('.', ",")),
@@ -44,7 +44,7 @@ fn write_licenses(mac_server: &str) {
     }
     let target = std::env::var("TARGET").unwrap();
     let mut programs = vec![
-        ("zoneterm", target.as_str()),
+        (env!("CARGO_PKG_NAME"), target.as_str()),
         ("n2n-server", LINUX),
         ("n2n-server", mac_server),
         // On Windows it also runs on this system, and adds nothing elsewhere.

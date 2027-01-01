@@ -11,9 +11,9 @@ use super::{
     ssh::{HostPicker, Prompt},
 };
 use crate::{CloseTarget, Status};
+use engine::host::ssh::Question;
 use gpui::{Bounds, Context, Pixels, Point, Window};
 use std::collections::VecDeque;
-use zoneterm_engine::host::ssh::Question;
 
 pub(crate) enum ContextMenu {
     Tab(usize),

@@ -4,7 +4,7 @@ use crate::workspace::{
     handoff::Handoff,
     ssh::{HostPicker, Prompt},
 };
-use zoneterm_engine::host::ssh::{Kind, Question};
+use engine::host::ssh::{Kind, Question};
 
 /// What Windows sends when the window reaches a monitor with another scale.
 #[cfg(windows)]
@@ -56,7 +56,7 @@ fn large(t: Desktop, name: &str, cx: &mut gpui::AsyncApp) {
                         source: tab.id,
                         directory: tab.cwd.clone(),
                         text: "text to hand off\n".repeat(60).into(),
-                        agent: zoneterm_engine::ai::Agent::Claude,
+                        agent: engine::ai::Agent::Claude,
                         target: None,
                     });
                 }
@@ -136,7 +136,7 @@ pub(super) fn answer_approval(t: Desktop, allow: bool, cx: &mut gpui::AsyncApp) 
 
 /// Only a button decides. A client that already has a setting keeps it.
 fn approval(t: Desktop, cx: &mut gpui::AsyncApp) {
-    use zoneterm_engine::ai::Agent;
+    use engine::ai::Agent;
     t.handle
         .update(cx, |app, _, _| {
             assert_eq!(app.settings.undecided_approvals().count(), Agent::ALL.len());
@@ -419,7 +419,7 @@ pub(super) async fn exercise(t: Desktop, cx: &mut gpui::AsyncApp) {
     let _ = original;
     fit_viewport(t.window, 1160., 740., cx).await;
     // The shell already owns the PTY but the window can still show its previous AI client.
-    let agent = zoneterm_engine::ai::Agent::Claude;
+    let agent = engine::ai::Agent::Claude;
     live::until(t.handle, cx, "a shell that takes pasted text", |app| {
         let mode = app.current().unwrap().session.mode();
         mode.contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE)

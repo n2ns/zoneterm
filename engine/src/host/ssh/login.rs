@@ -3,6 +3,7 @@ use super::config::{Config, Target, Unknown};
 use super::known_hosts::{self, Records, Trust};
 use super::proxy::{self, Complaint, Proxy};
 use super::question::{Kind, ask};
+use crate::app_name;
 use russh::client::{self, AuthResult, KeyboardInteractiveAuthResponse as Interactive};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::{AgentClient, AgentStream};
@@ -97,8 +98,12 @@ pub(super) fn message(error: &russh::Error) -> String {
     use russh::Error;
     match error {
         Error::NoCommonAlgo { .. } => tr!(
-            "SSH 服务器只支持 ZoneTerm 不接受的旧加密算法",
-            "The SSH server supports only old encryption algorithms that ZoneTerm does not accept."
+            concat!("SSH 服务器只支持 ", app_name!(), " 不接受的旧加密算法"),
+            concat!(
+                "The SSH server supports only old encryption algorithms that ",
+                app_name!(),
+                " does not accept."
+            )
         )
         .into(),
         Error::Disconnect | Error::HUP | Error::SendError | Error::RecvError => tr!(

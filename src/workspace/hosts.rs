@@ -2,7 +2,7 @@
 //! Windows itself, and the SSH hosts used before.
 use super::*;
 use crate::{history::History, root};
-use zoneterm_engine::host::{self, Host};
+use engine::host::{self, Host};
 
 /// What the window keeps for one host: where new terminals start, and the directories,
 /// conversations and clients that the pickers offer.

@@ -1,6 +1,7 @@
 //! Host integration fixtures. Never change HOME for the test runner or target
 //! processes by name. Each test owns one temporary directory and server slot.
 use super::*;
+use crate::app_id;
 use crate::host::test_host;
 use std::cell::RefCell;
 use std::process::Command;
@@ -242,7 +243,7 @@ fn an_install_removes_only_old_copies_that_no_process_runs() {
             mkdir -p "$HOME/.n2n-server/$build"
             cp "$HOME/.n2n-server/$1/n2n-server" "$HOME/.n2n-server/$build/"
         done
-        # Another ZoneTerm has just installed the third one and is about to start it.
+        # Another window has just installed the third one and is about to start it.
         touch -t 202601010000 "$HOME/.n2n-server/running" "$HOME/.n2n-server/idle""#,
     );
     let mut other = server_command(&test_host())
@@ -391,7 +392,7 @@ fn uploads_a_file_in_parts() {
         upload(&Query::default(), &test_host(), name, &mut data).unwrap()
     };
     let path = send("图 1.bin", &data);
-    let folder = format!("{}/.cache/zoneterm/drops/", fixture.0);
+    let folder = format!(concat!("{}/.cache/", app_id!(), "/drops/"), fixture.0);
     assert!(path.starts_with(&folder) && path.ends_with("/图 1.bin"));
     let read = |path: &str| match read_file(&Query::default(), &test_host(), path, 4 << 20) {
         FileRead::Data(data) => data,

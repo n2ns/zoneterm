@@ -1,6 +1,6 @@
 use super::*;
+use engine::host::Host;
 use gpui::{ElementId, Entity, StyleRefinement, WeakEntity};
-use zoneterm_engine::host::Host;
 
 #[derive(PartialEq)]
 pub(super) enum Strip {

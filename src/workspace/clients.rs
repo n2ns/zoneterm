@@ -1,8 +1,8 @@
 //! Client detection and installation are window state, independent of saved permissions.
 use super::Workspace;
 use crate::{Agent, cli};
+use engine::host::Host;
 use gpui::{AppContext, Context};
-use zoneterm_engine::host::Host;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CliState {

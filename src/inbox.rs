@@ -1,6 +1,6 @@
 use crate::{Agent, Status, Tab};
+use engine::host::Host;
 use std::collections::{BTreeSet, VecDeque};
-use zoneterm_engine::host::Host;
 
 const LIMIT: usize = 100;
 

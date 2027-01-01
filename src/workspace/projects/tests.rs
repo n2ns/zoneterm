@@ -1,6 +1,6 @@
 use super::*;
 use crate::{Session, workspace::HostContext};
-use zoneterm_engine::host::Host;
+use engine::host::Host;
 
 fn insert(tabs: &mut Tabs, root: &str) -> usize {
     tabs.insert(root.into(), Session::dormant(), Default::default())

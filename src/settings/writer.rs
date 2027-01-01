@@ -1,5 +1,6 @@
 //! Save only the fields edited by this window. One pending snapshot replaces a
 //! burst of font changes, even while another window holds the file lock.
+use engine::app_name;
 
 use super::{SETTINGS, Settings, config_dir, lock_file, write_file};
 use crate::shortcuts::Shortcuts;
@@ -79,7 +80,7 @@ impl Writer {
             let baseline = self.baseline.clone();
             let status = self.status.clone();
             let handle = thread::Builder::new()
-                .name("ZoneTerm settings".into())
+                .name(concat!(app_name!(), " settings").into())
                 .spawn(move || persist(baseline, rx, status, &path))?;
             self.worker = Some((tx, handle));
         }
@@ -234,7 +235,7 @@ fn apply_edits(current: &mut Value, previous: &Value, next: &Value) {
 mod tests {
     use super::*;
     use crate::{Agent, shortcuts::Action};
-    use zoneterm_engine::host::Host;
+    use engine::host::Host;
 
     fn with_settings(test: impl FnOnce(&Path)) {
         let dir = tempfile::tempdir().unwrap();

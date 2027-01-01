@@ -1,5 +1,5 @@
 use super::{Agent, Deserialize, Serialize, Settings};
-use zoneterm_engine::host::Host;
+use engine::host::Host;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LaunchDefault {

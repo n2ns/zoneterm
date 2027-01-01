@@ -1,7 +1,7 @@
 //! One serial background reader per window. Only shared files can affect live
 //! state; window placement, terminal processes and layouts belong to their slot.
-use zoneterm_engine::host::Host;
-use zoneterm_engine::platform::watch;
+use engine::host::Host;
+use engine::platform::watch;
 
 use super::{HostContext, Hosts, Workspace, preferences::SettingsState, settings};
 use crate::{

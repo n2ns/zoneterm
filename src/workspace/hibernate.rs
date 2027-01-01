@@ -1,8 +1,8 @@
 use crate::{Agent, Session, SessionId, Status, Tab, Workspace, session::Launch};
+use engine::host::Host;
+use engine::{ai::recovery::check_session, host::Query};
 use gpui::{AppContext, Context};
 use std::time::{Duration, Instant};
-use zoneterm_engine::host::Host;
-use zoneterm_engine::{ai::recovery::check_session, host::Query};
 
 const DELAY: Duration = Duration::from_secs(30 * 60);
 
@@ -97,7 +97,7 @@ impl Workspace {
             let timer = cx.background_executor().timer(Duration::from_secs(4));
             cx.background_spawn(async move {
                 timer.await;
-                zoneterm_engine::platform::memory::release_startup_allocations();
+                engine::platform::memory::release_startup_allocations();
             })
             .detach();
         }

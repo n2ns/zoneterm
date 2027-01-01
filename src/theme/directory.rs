@@ -1,7 +1,7 @@
 //! Theme inheritance follows the starting directory on each host.
 use super::Theme;
 use crate::directory_overrides::DirectoryOverrides;
-use zoneterm_engine::host::Host;
+use engine::host::Host;
 
 /// A missing key inherits from the parent. An explicit null selects the global theme.
 pub(crate) type DirectoryThemes = DirectoryOverrides<Option<Theme>>;

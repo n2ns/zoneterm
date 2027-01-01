@@ -1,7 +1,7 @@
 use gpui::{Context, ScrollStrategy, Task, UniformListScrollHandle, Window, prelude::*};
 
 use crate::{Workspace, dirs::Entry, root, settings::Settings};
-use zoneterm_engine::host::Host;
+use engine::host::Host;
 
 pub(super) fn parent_path(path: &str) -> &str {
     path.trim_end_matches('/')
@@ -190,7 +190,7 @@ impl Workspace {
     fn list_folder(&mut self, host: Host, path: String, cx: &mut Context<Self>) {
         let name = host.clone();
         let directory = path.clone();
-        let (owner, query) = zoneterm_engine::host::Query::cancellable();
+        let (owner, query) = engine::host::Query::cancellable();
         let read = cx.background_spawn(async move { query.list(&name, &directory) });
         let load = cx.spawn(async move |view, cx| {
             let result = read.await;

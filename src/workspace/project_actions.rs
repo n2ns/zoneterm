@@ -2,7 +2,7 @@
 use super::projects::AfterClose;
 use super::{Context, Tab, Workspace};
 use crate::{CloseTarget, root};
-use zoneterm_engine::host::Host;
+use engine::host::Host;
 
 impl Workspace {
     pub(super) fn current_project_index(&self) -> Option<usize> {

@@ -1,6 +1,7 @@
 use super::*;
+use engine::app_id;
 
-const REPOSITORY: &str = "https://github.com/n2ns/zoneterm";
+const REPOSITORY: &str = concat!("https://github.com/n2ns/", app_id!());
 
 impl Workspace {
     pub(in crate::ui) fn about_dialog(&self, cx: &Context<Self>) -> Div {

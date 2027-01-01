@@ -1,7 +1,7 @@
 //! The limit lines in the title bar, the panel below them and the popup about a low one.
 use super::*;
 use crate::workspace::usage::{CRITICAL, Hovered, Notice, Ranked, WARNING, left, rank, unix_now};
-use zoneterm_engine::host::usage::{Client, Report, Window as Limit};
+use engine::host::usage::{Client, Report, Window as Limit};
 
 /// The shortest the lines get, and the room on either side of them.
 const MIN_LINE: f32 = 36.;
@@ -368,7 +368,7 @@ impl Workspace {
         let client = name(notice.client);
         let window = title(&notice.window);
         let host = match &notice.host {
-            zoneterm_engine::host::Host::Ssh(alias) => format!(" · {alias}"),
+            engine::host::Host::Ssh(alias) => format!(" · {alias}"),
             _ => String::new(),
         };
         div()

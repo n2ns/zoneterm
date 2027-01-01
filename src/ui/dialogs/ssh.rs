@@ -1,6 +1,6 @@
 use super::*;
 use crate::workspace::ssh::HostPicker;
-use zoneterm_engine::host::ssh::Kind;
+use engine::host::ssh::Kind;
 
 impl Workspace {
     fn dialog_button(&self, id: &'static str, label: &'static str, main: bool) -> Stateful<Div> {

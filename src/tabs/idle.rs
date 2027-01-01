@@ -1,8 +1,8 @@
 //! How long a terminal has been hidden and idle, for freeing its frame and hibernating it.
 use crate::{Agent, Status};
+use engine::host::Query;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
-use zoneterm_engine::host::Query;
 
 const CACHE_DELAY: Duration = Duration::from_secs(60);
 

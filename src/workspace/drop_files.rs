@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::tabs::images::{LIMIT, Preview};
+use engine::host;
 use gpui::ExternalPaths;
-use zoneterm_engine::host;
 
 impl Workspace {
     pub(crate) fn drop_files(
@@ -44,7 +44,7 @@ impl Workspace {
             if let Some(previous) = previous {
                 previous.await;
             }
-            let (owner, query) = zoneterm_engine::host::Query::cancellable();
+            let (owner, query) = engine::host::Query::cancellable();
             let (text, files) = cx
                 .background_spawn(async move {
                     let text = host::dropped_files(&query, &host, &files, cmd);

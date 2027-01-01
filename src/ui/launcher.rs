@@ -1,8 +1,8 @@
 use super::*;
 use crate::{session::Launch, workspace::hosts::HostContext};
+use engine::host::Host;
 use gpui::Anchor;
 use std::{cell::Cell, rc::Rc};
-use zoneterm_engine::host::Host;
 
 impl Workspace {
     pub(super) fn directory_launch_button(

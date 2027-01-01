@@ -1,6 +1,7 @@
 //! n2n-server in the terminals of Windows itself. ZoneTerm puts links to this program on PATH that
 //! are named after the clients, so typing `claude` runs `wrap`, in PowerShell and in the Command
 //! Prompt. It starts the user's own client with ZoneTerm's options and reports it while it runs.
+use n2n_protocol::APP_NAME;
 mod console;
 mod process;
 
@@ -27,7 +28,7 @@ pub fn main() -> i32 {
         .map(|arg| arg.into_string().ok())
         .collect();
     let Some(args) = args else {
-        eprintln!("ZoneTerm: an argument is not valid Unicode");
+        eprintln!("{APP_NAME}: an argument is not valid Unicode");
         return 2;
     };
     let name = std::env::args_os()
@@ -125,7 +126,7 @@ impl Terminal {
 /// A client that the user typed.
 fn wrap(client: &str, args: &[String]) -> i32 {
     let Some(program) = installed(client) else {
-        eprintln!("ZoneTerm: {client} was not found");
+        eprintln!("{APP_NAME}: {client} was not found");
         return 1;
     };
     // A tool of a client can run another one. It does not own the terminal.
@@ -149,7 +150,7 @@ fn wrap(client: &str, args: &[String]) -> i32 {
 fn launch(client: &str, args: &[String], stores: Option<&str>) -> i32 {
     let Some(terminal) = Terminal::new(std::process::id()).filter(|_| console::interactive())
     else {
-        eprintln!("ZoneTerm: this is not a terminal of ZoneTerm");
+        eprintln!("{APP_NAME}: this is not a terminal of {APP_NAME}");
         return 1;
     };
     terminal.report(osc::LAUNCHER, &format!("launcher={}", terminal.group));
@@ -172,7 +173,7 @@ fn launch_in(terminal: &Terminal, client: &str, args: &[String], stores: Option<
         .and_then(|folder| folder.canonicalize().ok())
         .is_none_or(|folder| Path::new(".").canonicalize().ok() != Some(folder))
     {
-        eprintln!("ZoneTerm: {client} was not started, because the shell is in another folder");
+        eprintln!("{APP_NAME}: {client} was not started, because the shell is in another folder");
         return 1;
     }
     let moved = stores.is_some_and(|stores| {
@@ -181,20 +182,20 @@ fn launch_in(terminal: &Terminal, client: &str, args: &[String], stores: Option<
             .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
     });
     if moved {
-        eprintln!("ZoneTerm: {client} was not started, because it keeps its sessions elsewhere");
+        eprintln!("{APP_NAME}: {client} was not started, because it keeps its sessions elsewhere");
         return 1;
     }
     match installed(client) {
         Some(program) => run(terminal, client, &program, args),
         None => {
-            eprintln!("ZoneTerm: {client} was not found");
+            eprintln!("{APP_NAME}: {client} was not found");
             1
         }
     }
 }
 
 fn failed(client: &str, error: &std::io::Error) -> i32 {
-    eprintln!("ZoneTerm: could not start {client}: {error}");
+    eprintln!("{APP_NAME}: could not start {client}: {error}");
     1
 }
 

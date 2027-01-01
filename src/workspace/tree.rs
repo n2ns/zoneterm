@@ -124,7 +124,7 @@ impl Workspace {
         };
         let host = self.hosts.current().id.clone();
         let dir = path.clone();
-        let (owner, query) = zoneterm_engine::host::Query::cancellable();
+        let (owner, query) = engine::host::Query::cancellable();
         let read = cx.background_spawn(async move { query.entries(&host, &dir) });
         tree.loads.insert(
             path.clone(),

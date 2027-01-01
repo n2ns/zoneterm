@@ -1,5 +1,9 @@
 //! Collect the licenses of everything a release contains besides the files in `assets` and
 //! `vendor`, for the packages.
+#[path = "../protocol/src/name.rs"]
+#[allow(dead_code, unused_macros)]
+mod name;
+
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -40,9 +44,10 @@ pub fn write(directory: &Path, programs: &[(&str, &str)]) {
             }
         }
     }
-    let mut out = String::from(
-        "ZoneTerm contains the following Rust packages. Each list is followed by the license \
+    let mut out = format!(
+        "{} contains the following Rust packages. Each list is followed by the license \
          text that applies to it.\n",
+        name::APP_NAME
     );
     for (text, packages) in texts {
         out += &format!("\n{}\n\n", "=".repeat(80));

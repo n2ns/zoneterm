@@ -1,8 +1,8 @@
 //! Find the window's own host before creating tabs, without blocking the first frame.
 use super::{HostContext, Workspace};
 use crate::{Session, root, settings};
+use engine::host::{self, Host, ssh, windows};
 use gpui::{AppContext, Context, Window};
-use zoneterm_engine::host::{self, Host, ssh, windows};
 
 /// What a new window opens, read in the background.
 pub(super) struct Startup {

@@ -3,7 +3,7 @@
 /// The directory in `paths::config_root` with the settings and saved windows. Windows and macOS
 /// keep the name from before ZoneTerm was renamed, so that users keep their settings.
 pub const CONFIG_DIR: &str = if cfg!(target_os = "linux") {
-    "zoneterm"
+    n2n_protocol::APP_ID
 } else {
     "N2N Terminal"
 };

@@ -1,4 +1,5 @@
 use crate::{Agent, SessionId, Status, Tab, session::LaunchPolicy, settings};
+use engine::host::Host;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -10,7 +11,6 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use zoneterm_engine::host::Host;
 
 pub(crate) const FILE: &str = "ai-history.json";
 type FileData = BTreeMap<String, Vec<Conversation>>;

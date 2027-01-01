@@ -2,14 +2,14 @@
 //! are asked, what is kept, and the popup about a window that is almost used up.
 use super::{Menu, Workspace};
 use crate::settings;
+use engine::host::{
+    Host,
+    usage::{self, Client, Report, Window},
+};
 use gpui::{AppContext, Context};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use zoneterm_engine::host::{
-    Host,
-    usage::{self, Client, Report, Window},
-};
 
 /// The usage endpoints are rate limited, and the limit is shared with the user's sessions.
 const INTERVAL: Duration = Duration::from_secs(15 * 60);

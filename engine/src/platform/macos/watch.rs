@@ -1,4 +1,5 @@
 //! Wake on file replacements without polling the disk or blocking the UI thread.
+use crate::app_name;
 use rustix::{
     event::kqueue::{
         Event, EventFilter, EventFlags, UserDefinedFlags, UserFlags, VnodeEvents, kevent, kqueue,
@@ -45,7 +46,7 @@ pub fn start(dir: PathBuf) -> io::Result<(Stop, async_channel::Receiver<()>)> {
     let queue = Arc::new(kqueue()?);
     let worker = queue.clone();
     thread::Builder::new()
-        .name("ZoneTerm shared files".into())
+        .name(concat!(app_name!(), " shared files").into())
         .spawn(move || {
             if let Err(e) = listen(dir, &worker, &tx) {
                 eprintln!("Cannot watch shared files: {e}");
@@ -192,7 +193,7 @@ mod tests {
             while next(&rx, LONG).is_ok() {}
             assert_eq!(rx.try_recv(), Err(TryRecvError::Closed));
         };
-        let dir = root.path().join("zoneterm");
+        let dir = root.path().join(crate::app_id!());
         let (_stop, rx) = started(dir.clone());
         fs::remove_dir(&dir).unwrap();
         ended(rx);

@@ -4,10 +4,10 @@ pub(crate) mod markdown;
 pub(crate) mod syntax;
 
 use crate::tabs::images::{preview_format, render_image};
+use engine::host::Host;
+use engine::host::{self, Query};
 use gpui::RenderImage;
 use std::{io::Cursor, ops::Range, sync::Arc};
-use zoneterm_engine::host::Host;
-use zoneterm_engine::host::{self, Query};
 
 pub(crate) struct Line {
     pub text: String,

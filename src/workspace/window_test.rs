@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 const HOST: &str = "Ubuntu_26";
 #[cfg(not(windows))]
-const HOST: &str = zoneterm_engine::host::LOCAL;
+const HOST: &str = engine::host::LOCAL;
 static HOME: LazyLock<String> = LazyLock::new(|| {
     if cfg!(windows) {
-        zoneterm_engine::host::start_directory(&Host::from_name(HOST), None).unwrap()
+        engine::host::start_directory(&Host::from_name(HOST), None).unwrap()
     } else {
         std::env::var("HOME").unwrap()
     }

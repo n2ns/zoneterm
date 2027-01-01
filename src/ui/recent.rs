@@ -1,6 +1,6 @@
 use super::*;
 use crate::workspace::hosts::HostContext;
-use zoneterm_engine::host::Host;
+use engine::host::Host;
 
 const LIMIT: usize = 8;
 

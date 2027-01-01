@@ -72,7 +72,7 @@ impl Drop for KeepAwake {
 
 #[test]
 fn the_assertion_lasts_until_it_is_dropped() {
-    let name = format!("ZoneTerm test {}", std::process::id());
+    let name = format!(concat!(crate::app_name!(), " test {}"), std::process::id());
     let listed = || {
         let output = std::process::Command::new("/usr/bin/pmset")
             .args(["-g", "assertions"])

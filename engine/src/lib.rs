@@ -14,3 +14,4 @@ pub mod platform;
 pub mod session;
 
 pub use ai::{Agent, SessionId, activity, activity::Status};
+pub use n2n_protocol::{APP_ID, APP_NAME, app_id, app_name};

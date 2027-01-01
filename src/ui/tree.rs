@@ -140,7 +140,7 @@ impl Workspace {
             })
             // The list of drives is not a folder.
             .when(
-                root.path != "/" || self.host().id != zoneterm_engine::host::Host::Windows,
+                root.path != "/" || self.host().id != engine::host::Host::Windows,
                 |s| {
                     s.child(self.directory_launch_button(
                         0,

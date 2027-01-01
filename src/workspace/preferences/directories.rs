@@ -1,8 +1,8 @@
 //! Optimistic per-host folder edits and reconciliation with the serial writer.
 use super::super::HostContext;
 use crate::settings::{DirectoryEdit, Storage};
+use engine::host::Host;
 use std::io;
-use zoneterm_engine::host::Host;
 
 pub(super) struct DirectoryWrite {
     host: Host,

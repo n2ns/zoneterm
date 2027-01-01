@@ -41,7 +41,7 @@ pub fn language() -> Language {
 // Keep both translations at the call site and type-check both format strings.
 #[macro_export]
 macro_rules! tr {
-    ($zh:literal, $en:literal $(,)?) => {
+    ($zh:expr, $en:expr $(,)?) => {
         match $crate::i18n::language() {
             $crate::i18n::Language::Zh => $zh,
             $crate::i18n::Language::En => $en,

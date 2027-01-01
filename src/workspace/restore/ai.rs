@@ -1,6 +1,7 @@
 //! Restore only an exact conversation in its original terminal, never the latest in a folder.
 use super::Terminal;
 use crate::{Agent, SessionId, Tab, Workspace, root, session::Launch};
+use engine::{ai::recovery::check_session, host::ssh};
 use gpui::{AppContext, Context};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
@@ -8,7 +9,6 @@ use std::io::{
     self,
     ErrorKind::{Interrupted, NotFound, Unsupported},
 };
-use zoneterm_engine::{ai::recovery::check_session, host::ssh};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

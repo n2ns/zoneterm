@@ -1,5 +1,6 @@
 //! Files dropped on a terminal of this host. ZoneTerm uploads them, because the terminal cannot
 //! read the computer that they come from.
+use n2n_protocol::app_id;
 use n2n_protocol::frames::{DATA, NOT_FILE, UNAVAILABLE};
 use std::ffi::OsStr;
 use std::fs::{DirBuilder, OpenOptions};
@@ -14,7 +15,7 @@ const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 fn root() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
-    Some(Path::new(&home).join(".cache/zoneterm/drops"))
+    Some(Path::new(&home).join(concat!(".cache/", app_id!(), "/drops")))
 }
 
 fn split(payload: &[u8]) -> Option<(&Path, &[u8])> {

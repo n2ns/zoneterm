@@ -44,5 +44,5 @@ impl KeepAwake {
 
 #[test]
 fn the_system_accepts_the_request() {
-    drop(KeepAwake::start("ZoneTerm test").unwrap());
+    drop(KeepAwake::start(concat!(crate::app_name!(), " test")).unwrap());
 }

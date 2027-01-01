@@ -9,11 +9,11 @@ use super::{
 use crate::session::InputTarget;
 use crate::{scroll::Blocks, theme::Ink};
 use alacritty_terminal::term::TermMode;
+use engine::host::{self, Host, Query};
 use gpui::{AppContext, Context, Pixels, Point, SharedString, Task, Window};
 use gpui_base::text::editor_host::RenderContext;
 use std::{rc::Rc, sync::Arc};
 use unicode_width::UnicodeWidthStr;
-use zoneterm_engine::host::{self, Host, Query};
 
 fn widest_line<'a>(lines: impl Iterator<Item = &'a str>) -> Option<usize> {
     let widths = lines.map(UnicodeWidthStr::width).enumerate();

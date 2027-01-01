@@ -1,9 +1,10 @@
 //! Whether an AI client is alone in its terminal.
+use n2n_protocol::APP_ID;
 use n2n_server::proc;
 
 fn launcher(args: &[Vec<u8>], client: &str) -> bool {
     let mut args = args.iter().map(Vec::as_slice);
-    if !args.any(|arg| arg == b"zoneterm") {
+    if !args.any(|arg| arg == APP_ID.as_bytes()) {
         return false;
     }
     let mut mode = args.next();
@@ -74,15 +75,17 @@ mod tests {
         let args = |line: &str| -> Vec<Vec<u8>> {
             line.split(' ').map(|arg| arg.as_bytes().to_vec()).collect()
         };
-        let direct = args("/bin/sh -c bridge zoneterm --agent codex");
-        let overlay = args("/bin/sh -c bridge zoneterm --return-to-shell /a --restore-agent codex");
+        let direct = args(&format!("/bin/sh -c bridge {APP_ID} --agent codex"));
+        let overlay = args(&format!(
+            "/bin/sh -c bridge {APP_ID} --return-to-shell /a --restore-agent codex"
+        ));
         for args in [direct, overlay] {
             assert!(launcher(&args, "codex"));
             assert!(!launcher(&args, "claude"));
         }
         assert!(!launcher(&args("/bin/sh -c bridge --agent codex"), "codex"));
         assert!(!launcher(
-            &args("zoneterm --return-to-shell --agent codex"),
+            &args(&format!("{APP_ID} --return-to-shell --agent codex")),
             "codex"
         ));
     }
@@ -106,7 +109,7 @@ mod tests {
             };
             let mut command = Command::new("/bin/bash");
             command
-                .args(["-c", script, "zoneterm", "--agent", client])
+                .args(["-c", script, APP_ID, "--agent", client])
                 .args(arguments)
                 .stdin(Stdio::from(slave.try_clone().unwrap()))
                 .stdout(Stdio::from(slave.try_clone().unwrap()))

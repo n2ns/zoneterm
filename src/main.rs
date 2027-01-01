@@ -1,7 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+use engine::{APP_ID, APP_NAME};
 
 #[macro_use]
-extern crate zoneterm_engine;
+extern crate engine;
 
 mod desktop;
 mod directory_overrides;
@@ -20,19 +21,18 @@ mod tabs;
 mod theme;
 mod ui;
 mod workspace;
+use engine::host::Host;
 use workspace::Workspace;
-use zoneterm_engine::host::Host;
 
+use engine::{Agent, SessionId, Status, cli, colors, dirs, i18n, order, panes, session};
 use gpui::Pixels;
 use gpui::{App, QuitMode, TitlebarOptions, WindowOptions, prelude::*};
 #[cfg(any(test, feature = "window-test"))]
 use gpui::{Bounds, WindowBounds};
 use session::Session;
 use tabs::Tab;
-use zoneterm_engine::{Agent, SessionId, Status, cli, colors, dirs, i18n, order, panes, session};
 
-const WINDOW_TITLE: &str = "ZoneTerm";
-const APP_ID: &str = "zoneterm";
+const WINDOW_TITLE: &str = APP_NAME;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CloseTarget {
@@ -52,7 +52,7 @@ fn main() {
     #[cfg(feature = "window-test")]
     return workspace::window_test::run();
     #[cfg(target_os = "linux")]
-    zoneterm_engine::platform::descriptors::keep_private();
+    engine::platform::descriptors::keep_private();
     let storage = std::rc::Rc::new(settings::Storage::default());
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -98,7 +98,7 @@ fn main() {
                 window_decorations: Some(gpui::WindowDecorations::Client),
                 // Only X11 uses it. Wayland takes the icon from the desktop entry.
                 #[cfg(target_os = "linux")]
-                icon: image::load_from_memory(include_bytes!("../assets/zoneterm.png"))
+                icon: image::load_from_memory(include_bytes!("../assets/app.png"))
                     .ok()
                     .map(|icon| std::sync::Arc::new(icon.into_rgba8())),
                 ..Default::default()

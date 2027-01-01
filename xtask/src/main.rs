@@ -1,5 +1,8 @@
 //! `cargo xtask check` runs the checks for the system it runs on, here and on GitHub.
 //! docs/development.md describes them.
+#[allow(dead_code, unused_macros)]
+#[path = "../../protocol/src/name.rs"]
+mod name;
 use std::{
     env,
     ffi::OsString,
@@ -132,7 +135,7 @@ fn ignored_tests() {
 /// Run a copy of a test program at a path that never changes, so that Windows Firewall asks about
 /// it only once.
 fn run_fixed(program: &Path, arguments: &[OsString]) -> i32 {
-    let folder = env::temp_dir().join("zoneterm-test");
+    let folder = env::temp_dir().join(format!("{}-test", name::APP_ID));
     std::fs::create_dir_all(&folder).expect("failed to create the test folder");
     let kind = std::fs::symlink_metadata(&folder).unwrap().file_type();
     assert!(kind.is_dir(), "{} is a link", folder.display());

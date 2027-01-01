@@ -2,6 +2,7 @@ use super::*;
 use crate::i18n::LanguagePreference;
 use crate::settings::HistoryLimit;
 use crate::workspace::CliState;
+use engine::app_name;
 
 impl Workspace {
     pub(super) fn toggle(&self, id: &'static str, enabled: bool) -> Stateful<Div> {
@@ -203,8 +204,8 @@ impl Workspace {
                 self.option(
                     tr!("运行时阻止系统休眠", "Keep the computer awake"),
                     tr!(
-                        "ZoneTerm 打开期间，系统不会因空闲而自动睡眠或休眠。屏幕仍会照常关闭。",
-                        "While ZoneTerm is open, the computer does not sleep when idle. The display can still turn off."
+                        concat!(app_name!(), " 打开期间，系统不会因空闲而自动睡眠或休眠。屏幕仍会照常关闭。"),
+                        concat!("While ", app_name!(), " is open, the computer does not sleep when idle. The display can still turn off.")
                     ),
                     compact,
                 )

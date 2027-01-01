@@ -1,5 +1,6 @@
 //! Tray balloon notifications. A click opens the terminal that raised it.
 use crate::Status;
+use engine::app_name;
 use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
@@ -124,9 +125,18 @@ fn wide<const N: usize>(text: &str) -> [u16; N] {
 #[cfg_attr(feature = "window-test", allow(dead_code))]
 pub(crate) fn show(hwnd: HWND, id: usize, status: Status, name: &str) -> bool {
     let title = match status {
-        Status::Waiting => tr!("ZoneTerm · 等待确认", "ZoneTerm · Waiting for input"),
-        Status::Done => tr!("ZoneTerm · 本轮已完成", "ZoneTerm · Turn complete"),
-        Status::Failed => tr!("ZoneTerm · 任务失败", "ZoneTerm · Task failed"),
+        Status::Waiting => tr!(
+            concat!(app_name!(), " · 等待确认"),
+            concat!(app_name!(), " · Waiting for input")
+        ),
+        Status::Done => tr!(
+            concat!(app_name!(), " · 本轮已完成"),
+            concat!(app_name!(), " · Turn complete")
+        ),
+        Status::Failed => tr!(
+            concat!(app_name!(), " · 任务失败"),
+            concat!(app_name!(), " · Task failed")
+        ),
         _ => return false,
     };
     let data = NOTIFYICONDATAW {
@@ -139,7 +149,7 @@ pub(crate) fn show(hwnd: HWND, id: usize, status: Status, name: &str) -> bool {
                 std::ptr::without_provenance(1),
             )
         },
-        szTip: wide("ZoneTerm"),
+        szTip: wide(app_name!()),
         szInfoTitle: wide(title),
         szInfo: wide(name),
         dwInfoFlags: NIIF_INFO | NIIF_RESPECT_QUIET_TIME,

@@ -1,6 +1,7 @@
 //! The user's OpenSSH client configuration. The system `ssh` evaluates it for one host without
 //! connecting, so `Include`, `Match` and defaults mean the same here as in OpenSSH.
 use super::proxy::{self, Proxy};
+use crate::app_name;
 use russh::MethodKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -431,8 +432,8 @@ fn parse(target: &Target, text: &str, home: &Path) -> Result<Config, String> {
     } else if let Some(command) = value("proxycommand").filter(|command| *command != "none") {
         if value("proxyusefdpass").is_some_and(|v| matches!(v, "yes" | "true")) {
             return Err(tr!(
-                "ZoneTerm 不支持 ProxyUseFdpass",
-                "ZoneTerm does not support ProxyUseFdpass."
+                concat!(app_name!(), " 不支持 ProxyUseFdpass"),
+                concat!(app_name!(), " does not support ProxyUseFdpass.")
             )
             .into());
         }

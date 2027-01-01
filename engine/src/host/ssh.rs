@@ -1,5 +1,6 @@
 //! SSH hosts. A host named `ssh:<alias>` is a `Host` entry of the user's OpenSSH configuration.
 //! ZoneTerm connects to it itself, and every terminal is one channel of a shared connection.
+use crate::app_id;
 use alacritty_terminal::event::WindowSize;
 use russh::{ChannelMsg, Pty, client};
 use std::collections::HashMap;
@@ -476,7 +477,7 @@ impl Reader {
 fn terminal(directory: &str, script: &str, agent: Option<crate::Agent>) -> (String, Vec<u8>) {
     let mut command = sh(RECEIVE);
     let cd = if let Some(agent) = agent {
-        command.push_str(" zoneterm --agent ");
+        command.push_str(concat!(" ", app_id!(), " --agent "));
         command.push_str(agent.command());
         if directory == "~" {
             "cd || exit 1".to_owned()

@@ -1,6 +1,7 @@
 //! Logging in and opening terminals against a server on this machine.
 use super::test_server::{CHANNELS, CODE, PASSWORD, Policy, Relay, Server, new_key, start_agent};
 use super::*;
+use crate::app_id;
 use russh::keys::{Algorithm, EcdsaCurve, PrivateKey, key::safe_rng};
 #[cfg(unix)]
 use std::process::Command;
@@ -944,7 +945,7 @@ fn directories_are_quoted_for_every_login_shell() {
 #[test]
 fn ssh_launcher_identifies_only_the_client_and_requires_its_directory() {
     let (command, script) = terminal("/srv/a b", "private", Some(crate::Agent::Codex));
-    assert!(command.ends_with(" zoneterm --agent codex"));
+    assert!(command.ends_with(concat!(" ", app_id!(), " --agent codex")));
     assert!(!command.contains("/srv/a b") && !command.contains("private"));
     assert_eq!(script, lines("cd -- '/srv/a b' || exit 1\nprivate"));
     let (shell, _) = terminal("/srv", "private", None);

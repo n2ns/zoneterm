@@ -1,10 +1,10 @@
 //! SSH hosts: choosing one, answering its login and connecting again.
 use super::*;
 use crate::root;
+use engine::host::Host;
+use engine::host::ssh::{self, Kind, Question};
 use gpui::{ScrollHandle, Task};
 use zeroize::Zeroizing;
-use zoneterm_engine::host::Host;
-use zoneterm_engine::host::ssh::{self, Kind, Question};
 
 /// The hosts of the user's SSH configuration.
 pub(crate) struct HostPicker {
@@ -263,7 +263,7 @@ impl Workspace {
         let login = cx.background_spawn(async move {
             ssh::connect(name.alias().unwrap_or_default())?;
             // Without the helper, terminals open as plain shells.
-            zoneterm_engine::host::start_helper(&name);
+            engine::host::start_helper(&name);
             if loaded {
                 return Ok(None);
             }

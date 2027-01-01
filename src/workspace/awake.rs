@@ -1,7 +1,8 @@
 //! Keeps the computer awake while the window is open, if the setting is on.
 use super::Workspace;
+use engine::app_name;
+use engine::platform::awake::KeepAwake;
 use gpui::{AppContext, Context};
-use zoneterm_engine::platform::awake::KeepAwake;
 
 #[derive(Default)]
 pub(super) struct Awake {
@@ -22,7 +23,7 @@ impl Workspace {
         let change = cx.background_spawn(async move {
             drop(old);
             wanted
-                .then(|| KeepAwake::start("ZoneTerm is running"))
+                .then(|| KeepAwake::start(concat!(app_name!(), " is running")))
                 .transpose()
         });
         cx.spawn(async move |view, cx| {

@@ -49,8 +49,8 @@ pub(crate) mod window_test;
 
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::term::TermMode;
+use engine::host::Host;
 use gpui::{AppContext, Context, KeyDownEvent, Modifiers, Size, Window, px, size};
-use zoneterm_engine::host::Host;
 
 use crate::{Agent, Pixels, Session, Tab, screen::Metrics, settings, shortcuts::Action};
 

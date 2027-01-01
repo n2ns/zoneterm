@@ -1,7 +1,7 @@
 use crate::desktop::notifications as native;
 use crate::{Status, Workspace};
+use engine::host::Host;
 use gpui::{Context, Window};
-use zoneterm_engine::host::Host;
 
 /// AI status alerts: the notification center's list and system notifications.
 pub(crate) struct Alerts {

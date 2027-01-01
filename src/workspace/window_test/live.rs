@@ -210,8 +210,8 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
         })
         .unwrap();
     let ok = check.check(
-        &zoneterm_engine::host::Host::Wsl("Ubuntu_26".into()),
-        &zoneterm_engine::host::Query::default(),
+        &engine::host::Host::Wsl("Ubuntu_26".into()),
+        &engine::host::Query::default(),
     );
     assert!(
         ok,
@@ -249,14 +249,13 @@ pub(super) async fn run(handle: Handle, cx: &mut gpui::AsyncApp) {
     .await;
     // Inspect only the foreground Pi launched for this exact resume. No environment
     // values leave WSL. A copied policy on the tab alone does not prove it was used.
-    let check_policy =
-        zoneterm_engine::host::command(&zoneterm_engine::host::Host::Wsl("Ubuntu_26".into()), "~")
-            .unwrap()
-            .args([
-                "/bin/sh",
-                "-c",
-                r#"
-resume=$(printf 'zoneterm\n--restore-agent\npi\n%s/_projects\n--session\n%s' "$HOME" "$1")
+    let check_policy = engine::host::command(&engine::host::Host::Wsl("Ubuntu_26".into()), "~")
+        .unwrap()
+        .args([
+            "/bin/sh",
+            "-c",
+            &r#"
+resume=$(printf '@APP@\n--restore-agent\npi\n%s/_projects\n--session\n%s' "$HOME" "$1")
 for shell in /proc/[0-9]*; do
     case $(cat "$shell/comm" 2>/dev/null) in sh|dash|bash) ;; *) continue ;; esac
     [ "$(tr '\0' '\n' < "$shell/cmdline" 2>/dev/null | tail -n 6)" = "$resume" ] || continue
@@ -267,12 +266,13 @@ for shell in /proc/[0-9]*; do
     exit
 done
 exit 2
-"#,
-                "n2n-check",
-            ])
-            .arg(thread.as_str())
-            .status()
-            .unwrap();
+"#
+            .replace("@APP@", engine::APP_ID),
+            "n2n-check",
+        ])
+        .arg(thread.as_str())
+        .status()
+        .unwrap();
     assert!(check_policy.success(), "resumed Pi policy: {check_policy}");
     eprintln!("Pi resumed, original permissions and history verified");
     handle

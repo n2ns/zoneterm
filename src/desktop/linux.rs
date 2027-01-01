@@ -1,6 +1,6 @@
 //! Linux implementations.
+use engine::platform::clipboard;
 use gpui::App;
-use zoneterm_engine::platform::clipboard;
 
 /// Answer the clipboard reads of terminals. Wayland lets only a focused window read.
 pub(crate) fn serve_clipboard(cx: &mut App) {

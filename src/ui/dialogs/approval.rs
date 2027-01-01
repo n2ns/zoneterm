@@ -1,4 +1,5 @@
 use super::*;
+use engine::app_name;
 
 impl Workspace {
     /// Asked at the first start, and when a new version supports another client.
@@ -48,7 +49,7 @@ impl Workspace {
                         )))
                         .child(tr!(
                             "可随时在「设置 → AI 助手」中按客户端修改，对新终端生效。直接关闭此窗口则不启用，下次启动再询问。",
-                            "You can change this for each client in Settings → AI Agents. It applies to new terminals. If you close this dialog, auto-approval stays off and ZoneTerm asks again at the next start."
+                            concat!("You can change this for each client in Settings → AI Agents. It applies to new terminals. If you close this dialog, auto-approval stays off and ", app_name!(), " asks again at the next start.")
                         ))
                         .map(|area| scrollbar::scrolled(ink, area)),
                 )

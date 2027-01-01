@@ -1,7 +1,7 @@
 //! What the window shows without a terminal: the locations to open one in and recent folders.
 use super::*;
 use crate::workspace::hosts::HostContext;
-use zoneterm_engine::host::Host;
+use engine::host::Host;
 
 const CARD_WIDTH: f32 = 208.;
 const CARD_GAP: f32 = 12.;
