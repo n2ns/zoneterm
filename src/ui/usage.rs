@@ -6,6 +6,8 @@ use engine::host::usage::{Client, Report, Window as Limit};
 /// The shortest the lines get, and the room on either side of them.
 const MIN_LINE: f32 = 36.;
 pub(super) const MARGIN: f32 = 16.;
+/// The colored start of a line that is running out.
+const ALERT: f32 = 12.;
 
 fn name(client: Client) -> &'static str {
     match client {
@@ -15,17 +17,21 @@ fn name(client: Client) -> &'static str {
     }
 }
 
-fn color(client: Client, percent: u8) -> Color {
+fn color(client: Client) -> Color {
+    match client {
+        Client::Claude => USAGE_CLAUDE,
+        Client::Codex => USAGE_CODEX,
+        Client::Agy => USAGE_AGY,
+    }
+}
+
+fn alert(percent: u8) -> Option<Color> {
     if percent <= CRITICAL {
-        DANGER
+        Some(USAGE_CRITICAL)
     } else if percent <= WARNING {
-        USAGE_WARNING
+        Some(USAGE_WARNING)
     } else {
-        match client {
-            Client::Claude => USAGE_CLAUDE,
-            Client::Codex => USAGE_CODEX,
-            Client::Agy => USAGE_AGY,
-        }
+        None
     }
 }
 
@@ -100,14 +106,24 @@ fn thickness(count: usize) -> (f32, f32) {
     }
 }
 
-/// What is left as the filled part of a line. The caller gives its size.
+/// What is left as the filled part of a line, in the color of the client. A low one starts with
+/// the alert color, over at most half of it, so that the client can still be told. The caller
+/// gives the size of the line.
 fn bar(ink: Ink, client: Client, percent: u8) -> Div {
     div().flex_none().rounded(px(3.)).bg(ink.rgb(BORDER)).child(
         div()
             .h_full()
             .w(gpui::relative(f32::from(percent) / 100.))
             .rounded(px(3.))
-            .bg(ink.rgb(color(client, percent))),
+            .bg(ink.rgb(color(client)))
+            .children(alert(percent).map(|color| {
+                div()
+                    .h_full()
+                    .w(px(ALERT))
+                    .max_w(gpui::relative(0.5))
+                    .rounded_l(px(3.))
+                    .bg(ink.rgb(color))
+            })),
     )
 }
 
@@ -382,7 +398,7 @@ impl Workspace {
             .shadow_lg()
             .bg(ink.rgb(POPUP_BG))
             .border_1()
-            .border_color(ink.rgb(color(notice.client, percent)))
+            .border_color(ink.rgb(alert(percent).unwrap_or(color(notice.client))))
             .text_size(self.settings().ui_px(style::text::BODY))
             .text_color(ink.rgb(TEXT))
             .cursor_pointer()

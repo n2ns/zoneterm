@@ -87,10 +87,12 @@ pub(crate) const CONFIRM_PRESSED: Color = Color::palette(0x1b312c, |p| p.accent_
 pub(crate) const CONFIRM_TEXT: Color = Color::palette(0xb4efda, |p| p.mint);
 pub(crate) const CONFIRM_BORDER: Color = Color::accent(0x395d53, 0x8bc5b5);
 pub(crate) const CONFIRM_BORDER_HOVER: Color = Color::accent(0x517e70, 0x8bc5b5);
-pub(crate) const USAGE_CLAUDE: Color = Color::fixed(0xe08a63, 0xb8603a);
-pub(crate) const USAGE_CODEX: Color = Color::fixed(0x4fc08d, 0x1f8a5b);
-pub(crate) const USAGE_AGY: Color = Color::fixed(0x6ba2f7, 0x2f6fd0);
+pub(crate) const USAGE_CLAUDE: Color = Color::fixed(0xd97757, 0xc15f3c);
+pub(crate) const USAGE_CODEX: Color = Color::fixed(0xe6e6ea, 0x1f1f1f);
+pub(crate) const USAGE_AGY: Color = Color::fixed(0x4fc3f7, 0x0288d1);
 pub(crate) const USAGE_WARNING: Color = Color::fixed(0xe8c34a, 0x9a7400);
+/// Redder than `DANGER`, which looks like the orange of Claude in a thin line.
+pub(crate) const USAGE_CRITICAL: Color = Color::fixed(0xff4d4f, 0xb22c41);
 pub(crate) const DANGER: Color = Color::fixed(0xff9d95, 0xb22c41);
 pub(crate) const ERROR: Color = Color::fixed(0xffaaa0, 0xb22c41);
 pub(crate) const DANGER_HOVER: Color = Color::fixed(0x6b343c, 0xffdadd);

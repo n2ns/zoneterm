@@ -22,7 +22,7 @@ const PEEK_CLOSE: Duration = Duration::from_millis(300);
 const TICK: Duration = Duration::from_secs(5);
 /// Older values are not shown.
 const MAX_AGE: u64 = 24 * 60 * 60;
-/// The percentages left at which a line turns to a warning and to an error color.
+/// The percentages left at which a line starts with a warning and with an error color.
 pub(crate) const WARNING: u8 = 30;
 pub(crate) const CRITICAL: u8 = 10;
 /// The percentage left at which the popup tells about a window.
