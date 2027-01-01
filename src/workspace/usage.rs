@@ -341,20 +341,17 @@ impl Workspace {
     }
 
     /// The clients that have a line, in their fixed order, and what each line shows.
-    pub(crate) fn usage_lines(&self) -> Vec<Line> {
+    pub(crate) fn usage_lines(&self) -> impl Iterator<Item = Line> {
         let host = self.usage_host();
-        Client::ALL
-            .into_iter()
-            .filter_map(|client| {
-                let entry = self.usage.entries.get(&(host.clone(), client))?;
-                let (checked_at, windows) = Self::entry_values(entry)?;
-                Some(Line {
-                    client,
-                    window: shown(client, &windows)?.clone(),
-                    stale: unix_now().saturating_sub(checked_at) > STALE,
-                })
+        Client::ALL.into_iter().filter_map(move |client| {
+            let entry = self.usage.entries.get(&(host.clone(), client))?;
+            let (checked_at, windows) = Self::entry_values(entry)?;
+            Some(Line {
+                client,
+                window: shown(client, &windows)?.clone(),
+                stale: unix_now().saturating_sub(checked_at) > STALE,
             })
-            .collect()
+        })
     }
 
     /// The clients of the card: the ones that are installed on the host.

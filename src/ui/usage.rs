@@ -244,7 +244,7 @@ fn bar(ink: Ink, client: Client, window: &Limit, height: f32) -> Div {
 impl Workspace {
     /// The least room that the limit lines take in the title bar.
     pub(super) fn usage_width(&self) -> f32 {
-        if self.usage_lines().is_empty() {
+        if self.usage_lines().next().is_none() {
             0.
         } else {
             MIN_LINE + 2. * MARGIN
@@ -254,7 +254,7 @@ impl Workspace {
     /// The lines and the next tasks take the room between the search box and the buttons on the
     /// right. Without lines, that room moves the window.
     pub(super) fn usage_bars(&self, window: &Window, cx: &Context<Self>) -> gpui::AnyElement {
-        let lines = self.usage_lines();
+        let lines: Vec<_> = self.usage_lines().collect();
         if lines.is_empty() {
             return window_controls::drag_region().into_any_element();
         }

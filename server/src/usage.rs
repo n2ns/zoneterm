@@ -30,6 +30,8 @@ const MAX_OUTPUT: u64 = 1 << 20;
 const SHELL_LIMIT: Duration = Duration::from_secs(10);
 /// How long one call reads session records. The first reading takes several calls.
 const READ_LIMIT: Duration = Duration::from_secs(15);
+/// How often the figures of the session records are written, in seconds.
+const SAVE_INTERVAL: u64 = 30 * 60;
 const DAY: u64 = 24 * 60 * 60;
 
 /// The limits of the client, for every window on this host: one of them asks, and the others
@@ -41,7 +43,7 @@ pub fn query(client: Client, max_age: u64) -> Option<Answer> {
     let _lock = store::lock(&dir, client.name())?;
     let history = match client {
         Client::Agy => History::default(),
-        _ => read_history(&home, &dir, false, READ_LIMIT)?,
+        _ => added_history(&home, &dir)?,
     };
     let mut record = Record::load(&dir, client);
     match client {
@@ -81,19 +83,51 @@ pub fn query(client: Client, max_age: u64) -> Option<Answer> {
     Some(record.answer(client, &history, claude::one_account(&home)))
 }
 
-/// The figures of the session records, with what was added to them since the last time. Until
-/// everything has been read once, only a `first` reading goes on with it.
-fn read_history(home: &Path, dir: &Path, first: bool, limit: Duration) -> Option<History> {
+/// Let the current thread wait for the user's work.
+fn yield_to_others() {
+    // On macOS this would also slow down the clients that the process starts later.
+    // SAFETY: no pointers.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::nice(19);
+    }
+}
+
+/// The figures of the session records for a query, with what was added to them. The first reading
+/// and the daily test are left to `usage-costs`, and the query does not wait for them.
+fn added_history(home: &Path, dir: &Path) -> Option<History> {
+    let history = History::load(dir);
+    if !history.complete {
+        return Some(history);
+    }
+    std::thread::scope(|scope| {
+        let reading = scope.spawn(|| {
+            yield_to_others();
+            read_history(home, dir, false, READ_LIMIT)
+        });
+        reading.join().ok()?
+    })
+}
+
+/// The figures of the session records, with what was added to them since they were saved. They
+/// are large and the window stays open for days, so they are saved only now and then. What was
+/// not saved is read again.
+fn read_history(home: &Path, dir: &Path, test: bool, limit: Duration) -> Option<History> {
     let _lock = store::lock(dir, "history")?;
     let mut history = History::load(dir);
-    if (history.complete || first) && now() >= history.read_at + 60 {
+    if now() >= history.read_at + 60 {
+        let first = !history.complete;
         let claude = history::roots(home, ".claude", &["projects"]);
         let codex = history::roots(home, ".codex", &["sessions", "archived_sessions"]);
-        history.update(&claude, &codex, now(), limit);
-        if history.complete && history.trust.is_none_or(|t| now() >= t.tested_at + DAY) {
+        let saved_at = history.read_at;
+        let added = history.update(&claude, &codex, now(), limit);
+        let due = history.complete && history.trust.is_none_or(|t| now() >= t.tested_at + DAY);
+        if test && due {
             history.trust = Some(model::test(&history, now()));
         }
-        history.save(dir)?;
+        if first || (test && due) || (added && now() >= saved_at + SAVE_INTERVAL) {
+            history.save(dir)?;
+        }
     }
     Some(history)
 }

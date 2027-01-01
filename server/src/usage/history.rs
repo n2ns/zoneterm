@@ -299,14 +299,15 @@ impl History {
         }
     }
 
-    /// Read what was added to the records, for at most `limit`.
+    /// Read what was added to the records, for at most `limit`. Returns whether there was anything.
     pub(super) fn update(
         &mut self,
         claude: &[PathBuf],
         codex: &[PathBuf],
         now: u64,
         limit: Duration,
-    ) {
+    ) -> bool {
+        let mut added = false;
         let end = Instant::now() + limit;
         self.prune(now);
         let mut files = Vec::new();
@@ -328,10 +329,11 @@ impl History {
             let mut progress = self.files.remove(&id).unwrap_or_default();
             progress.seen = now;
             if progress.offset < size {
+                added = true;
                 let finished = self.read(&path, &mut progress, is_codex, end);
                 self.files.insert(id, progress);
                 if finished.is_none() {
-                    return;
+                    return added;
                 }
             } else {
                 self.files.insert(id, progress);
@@ -339,6 +341,7 @@ impl History {
         }
         self.complete = true;
         self.read_at = now;
+        added
     }
 
     /// `None` when the time is up. A file that cannot be read is skipped.

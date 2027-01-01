@@ -122,6 +122,6 @@ n2n-server reads files, checks saved AI sessions, asks AI clients for their usag
 
 ## Saved files
 
-n2n-server keeps the usage of the AI clients on each host in `~/.local/state/zoneterm/usage`, which all windows share: one file for each client, `agy-status.json` and `history.json`. A lock file for each serializes the queries, so only one window asks (`server/src/usage/store.rs`). Deleting the directory only makes it read everything again.
+n2n-server keeps the usage of the AI clients on each host in `~/.local/state/zoneterm/usage`, which all windows share: one file for each client, `agy-status.json` and `history.json`. A lock file for each serializes the queries, so only one window asks (`server/src/usage/store.rs`). `history.json` grows to some megabytes, so it is written at most every half hour, and what was added since then is read again. Deleting the directory only makes it read everything again.
 
 The configuration directory is `%APPDATA%\N2N Terminal`, `~/Library/Application Support/N2N Terminal` on macOS, or `$XDG_CONFIG_HOME/zoneterm` (`~/.config` by default) on Linux. It holds `settings.json`, `recent.json`, `pinned.json`, `ai-history.json` and `usage.json`, the usage limits that a popup has told about. Windows of the application share `known-hosts.lock` to serialize changes to OpenSSH host key files. Each running window reserves a number through an `instance-N.lock` file and uses its own `window[-N].json` and `layouts[-N].json` (`src/placement/slot.rs`).
