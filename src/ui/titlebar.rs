@@ -252,7 +252,7 @@ impl Workspace {
                         )
                     }),
             )
-            .child(self.usage_bars(cx))
+            .child(self.usage_bars(window, cx))
             .child(self.activity_buttons(window, cx))
             .when(window_controls::shown(window), |s| {
                 let area = row().flex_none().w(px(SEPARATOR)).h_full().justify_center();

@@ -1,9 +1,9 @@
 //! Claude Code answers a local `get_usage` request and keeps the values in the info file of
 //! the account. The request only checks the answer. What is shown comes from that file.
-use super::{client_dir, now, ready, start, time};
+use super::{client_dir, now, ready, start, store::Asked, time};
 use n2n_protocol::usage::{Report, Window};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const LIMIT: Duration = Duration::from_secs(30);
@@ -28,14 +28,41 @@ const ARGS: [&str; 13] = [
     r#"{"disableAllHooks":true}"#,
 ];
 
-pub(super) fn query(max_age: u64) -> Report {
-    let config = match start(&["claude"], super::SHELL_LIMIT) {
-        Ok(shell) => shell.claude_config_dir,
-        Err(failure) => return failure.into(),
+pub(super) fn query(max_age: u64) -> Asked {
+    let info = match start(&["claude"], super::SHELL_LIMIT) {
+        Ok(shell) => info_file(&shell.claude_config_dir),
+        Err(failure) => return Report::from(failure).into(),
     };
-    let info = info_file(&config);
+    Asked {
+        report: ask(info.as_ref(), max_age),
+        plan: info.as_ref().and_then(read_info).as_ref().and_then(plan),
+    }
+}
+
+/// How Claude Code names the plan of the signed-in account.
+fn plan(info: &Value) -> Option<String> {
+    let account = &info["oauthAccount"];
+    let tier = account["organizationRateLimitTier"].as_str();
+    account["planDisplayName"]
+        .as_str()
+        .or(tier.filter(|tier| tier.contains("max")))
+        .or(account["organizationType"].as_str())
+        .map(str::to_owned)
+}
+
+/// Whether only one account can have written the session records.
+pub(super) fn one_account(home: &Path) -> bool {
+    let others = std::fs::read_dir(home).into_iter().flatten().flatten();
+    let others = others
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".claude"))
+        .filter(|e| e.path().join(".claude.json").exists())
+        .count();
+    others + usize::from(home.join(".claude.json").exists()) <= 1
+}
+
+fn ask(info: Option<&PathBuf>, max_age: u64) -> Report {
     // Claude Code, another window or another tool may have asked a moment ago.
-    if let Some((checked_at, windows)) = info.as_ref().and_then(read_cache)
+    if let Some((checked_at, windows)) = info.and_then(read_cache)
         && now().saturating_sub(checked_at) < max_age
     {
         return ready(checked_at, windows);
@@ -67,7 +94,7 @@ pub(super) fn query(max_age: u64) -> Report {
     if answer["response"]["rate_limits_available"] == false {
         return Report::NoLimits;
     }
-    match info.as_ref().and_then(read_cache) {
+    match info.and_then(read_cache) {
         Some((checked_at, windows)) if checked_at + TOLERANCE >= began => {
             ready(checked_at, windows)
         }
@@ -80,11 +107,12 @@ fn info_file(config: &str) -> Option<PathBuf> {
     Some(client_dir(config, "")?.join(".claude.json"))
 }
 
+fn read_info(path: &PathBuf) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
 fn read_cache(path: &PathBuf) -> Option<(u64, Vec<Window>)> {
-    parse_cache(
-        &serde_json::from_slice(&std::fs::read(path).ok()?).ok()?,
-        now(),
-    )
+    parse_cache(&read_info(path)?, now())
 }
 
 /// The values of the signed-in account, if they are recent.
@@ -161,6 +189,16 @@ fn windows(usage: &Value) -> Vec<Window> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_the_plan_of_the_account() {
+        let name = |account: Value| plan(&json!({ "oauthAccount": account }));
+        let tier = json!({ "organizationRateLimitTier": "default_claude_max_5x" });
+        assert_eq!(name(tier).as_deref(), Some("default_claude_max_5x"));
+        let pro = json!({ "organizationRateLimitTier": "default_claude_ai", "organizationType": "claude_pro" });
+        assert_eq!(name(pro).as_deref(), Some("claude_pro"));
+        assert_eq!(name(json!({})), None);
+    }
 
     #[test]
     fn reads_only_the_values_of_the_signed_in_account() {

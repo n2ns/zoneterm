@@ -127,18 +127,29 @@ In split layouts, the green highlight marks the pane receiving input. Background
 
 ## Usage limits
 
-Lines in the title bar, between the search box and the buttons on the right, show how much of your AI subscriptions is left: Claude Code in orange, Codex in white (black in light themes) and Antigravity CLI in sky blue, in this order. The length of a line is what is left. Only an installed and signed-in client has a line, and the lines follow the host of the current terminal.
+Lines in the title bar, between the search box and the buttons on the right, show how much of your AI subscriptions is left: Claude Code in orange, Codex in white (black in light themes) and Antigravity CLI in sky blue, in this order. The length of a line is what is left. Beside the lines, ZoneTerm names the client to use for the next long task and for a single prompt (**Task** and **Ask**). Only an installed and signed-in client has a line, and the lines follow the host of the current terminal.
 
 | Topic | Behavior |
 | --- | --- |
 | Which limit | The shortest one, normally 5 hours, or a longer one once it has less and at most 30% left. For Antigravity CLI, the model group with the least left. Limits of a single model of Claude Code or Codex show only in the card. |
-| Colors | A line keeps the color of its client. Its left end turns yellow at 30% left and red at 10%. |
+| Colors | A line keeps the color of its client. Its left end turns yellow at 30% left and red at 10%. A line whose figures are older than 30 minutes is dimmed. |
 | Details | Point at the lines to open a panel below them, which closes when the pointer leaves. Click the lines to keep it open until you click outside it or press Esc. **Refresh** asks again, at most once a minute. |
-| What to use first | The panel orders the limits by their surplus: the percentage left of the longest period, normally a week, minus the percentage of the period left. A positive surplus is lost unless you use it faster than evenly; with a negative one the limit may run out before its reset. **Use first** marks the highest positive surplus that can be used now, so not one whose 5-hour limit is used up. Used-up limits come last. Percentages do not tell which subscription allows more work. |
+| Order | The panel orders the limits by their surplus: the percentage left of the longest period, normally a week, minus the percentage of the period left. A positive surplus is lost unless you use it faster than evenly; with a negative one the limit may run out before its reset. Used-up limits come last. |
+| Task and Ask | The first limit in this order that has enough left for a long task, and the first one for a single prompt. Enough is the cost that 80% of your earlier tasks stayed below, compared with what is left of the week at API prices, minus what other computers are likely to use meanwhile. A 5-hour limit must also have room: half of it for a long task with a plan of 20 dollars, less with larger plans. **none** means that no limit has enough. Figures older than 2 hours recommend nothing. Antigravity CLI is recommended only for its Gemini models. In a narrow window the names disappear first, then the whole recommendation. |
 | Popup | At 20% left, a popup at the bottom right names the client and the limit. It closes after 10 seconds or with a click, and appears once until the limit resets. There is none for a used-up limit, a limit of a single model or Antigravity CLI. |
-| When ZoneTerm asks | Every 15 minutes while the window has the focus. |
+| When ZoneTerm asks | While the window has the focus, a client is asked when its figures are older than 15 minutes. All windows on a host share the answers. What Codex and Antigravity CLI record while you work counts as an answer, so they are asked less often. After a failure ZoneTerm waits 15 minutes, then 30, 60 and 120, and then 4 hours, also when you click **Refresh**. The panel shows the time of the next try. |
 
 The figures come from the clients themselves, through n2n-server and your login shell. ZoneTerm does not read their sign-in data. Claude Code is asked with its `get_usage` request, which updates the usage cache in `~/.claude.json`, and no hook or MCP server starts. A cache that is younger than 15 minutes is shown without asking again. Codex is asked through `codex app-server`, and Antigravity CLI with `agy usage`. None of these spends quota.
+
+### What a task costs
+
+n2n-server reads the session records of Claude Code and Codex of the last 30 days and prices their tokens at API prices. A task is the work in one session, with its subagents, until a pause of an hour. The first reading runs in the background and can take a while. Later ones read only what was added. ZoneTerm keeps numbers and hashes in `~/.local/state/zoneterm/usage` on the host, and no text, path or account.
+
+The limit for the current folder is drawn from its own tasks, and the fewer it has, the more from those of all folders. The worktrees of a repository count as one folder. Once a day n2n-server tests on your records whether this predicts better than one limit for all folders, and uses the folder only if it does with 95% confidence. The panel says which one applies. There is no recommendation before 30 tasks are recorded.
+
+The panel also shows the plan and about how much of its week is left. What a week is worth is not published. ZoneTerm uses measurements of others for each plan, and for Codex the 75th percentile of your own weeks once three of them were used by at least 20%. The same holds for Claude Code if the home has only one account. Codex does not tell its two largest plans apart and Antigravity CLI does not tell its two Ultra plans apart, so the smaller one is assumed and marked as such. To read the plan of Antigravity CLI, ZoneTerm starts it once a day in the background without a prompt, unless a session in ZoneTerm has told it.
+
+If a percentage falls faster than the records explain, the rest is use elsewhere, for example on another computer, and the panel shows it per hour. Antigravity CLI has no such records, so all of its use counts. Sessions started at almost the same time can get the same recommendation, because their use shows only in later figures.
 
 Only the default account is shown, the one that your login shell uses. Windows terminals show no lines. An SSH host is asked only while you are connected to it.
 

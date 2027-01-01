@@ -1,18 +1,22 @@
 //! The subscription limits of the AI clients on the host of the current terminal: when they
-//! are asked, what is kept, and the popup about a window that is almost used up.
+//! are asked, what is kept, which one fits the next task, and the popup about a window that is
+//! almost used up.
 use super::{Menu, Workspace};
-use crate::settings;
+use crate::{root, settings};
 use engine::host::{
     Host,
-    usage::{self, Client, Report, Window},
+    usage::{self, Answer, Client, CostReport, Costs, Report, Window},
 };
 use gpui::{AppContext, Context};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The usage endpoints are rate limited, and the limit is shared with the user's sessions.
-const INTERVAL: Duration = Duration::from_secs(15 * 60);
+/// How often n2n-server is asked. It reads what the clients record, and asks a client itself only
+/// when nothing younger than `FRESH` is known: the usage endpoints are rate limited, and the limit
+/// is shared with the user's sessions.
+const INTERVAL: Duration = Duration::from_secs(5 * 60);
+const FRESH: Duration = Duration::from_secs(15 * 60);
 /// How often one client can be asked by hand.
 const COOLDOWN: Duration = Duration::from_secs(60);
 /// How long the pointer rests on the lines before the panel opens, and how long it may be
@@ -22,6 +26,13 @@ const PEEK_CLOSE: Duration = Duration::from_millis(300);
 const TICK: Duration = Duration::from_secs(5);
 /// Older values are not shown.
 const MAX_AGE: u64 = 24 * 60 * 60;
+/// Values of this age in seconds have a dimmed line, and older ones recommend nothing.
+const STALE: u64 = 30 * 60;
+const EXPIRED: u64 = 2 * 60 * 60;
+/// The share of a 5-hour limit that a long task and a prompt need with a plan of 20 dollars, and
+/// the worth of a week of such a plan. Larger plans need less.
+const SHORT_LIMIT: [f32; 2] = [50., 5.];
+const SMALL_PLAN: f32 = 250.;
 /// The percentages left at which a line starts with a warning and with an error color.
 pub(crate) const WARNING: u8 = 30;
 pub(crate) const CRITICAL: u8 = 10;
@@ -35,6 +46,8 @@ const ANNOUNCED: &str = "usage.json";
 #[derive(Default)]
 pub(crate) struct Usage {
     entries: HashMap<(Host, Client), Entry>,
+    /// What tasks cost, by host and directory.
+    costs: HashMap<(Host, String), CostEntry>,
     notices: Vec<Notice>,
     serial: usize,
     watching: Option<gpui::Task<()>>,
@@ -51,6 +64,27 @@ struct Entry {
     values: Option<(u64, Vec<Window>)>,
     /// Why the last query gave none.
     failure: Option<Report>,
+    subscription: Subscription,
+    asked: Option<Instant>,
+    busy: bool,
+}
+
+/// What the limits of a client are worth.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Subscription {
+    pub plan: String,
+    pub week_usd: f32,
+    /// The client does not tell the exact plan.
+    pub guessed: bool,
+    /// USD per hour that other computers and programs use.
+    pub elsewhere: f32,
+    /// When the client is asked again after a failure, in unix seconds.
+    pub retry_at: Option<u64>,
+}
+
+#[derive(Default)]
+struct CostEntry {
+    report: Option<CostReport>,
     asked: Option<Instant>,
     busy: bool,
 }
@@ -78,8 +112,27 @@ pub(crate) struct Ranked {
     pub shorter: Vec<Window>,
     /// When a used-up shorter window opens again.
     pub blocked_until: Option<u64>,
-    /// Whether this is the one to use now.
-    pub first: bool,
+    pub subscription: Subscription,
+    /// What is left of the period in USD, where the worth of the group is known.
+    pub usd: Option<f32>,
+    /// Whether this is the one for the next long task, and for a prompt.
+    pub first: [bool; 2],
+}
+
+impl Ranked {
+    /// Whether enough is left for a task that costs `usd` and takes `hours`, after what others
+    /// use meanwhile.
+    fn holds(&self, usd: f32, hours: f32, short_limit: f32) -> bool {
+        let worth = self.subscription.week_usd;
+        let needed = (short_limit * SMALL_PLAN / worth).min(short_limit);
+        self.usd
+            .is_some_and(|left| left - self.subscription.elsewhere * hours >= usd)
+            && left(&self.period) > 0
+            && self
+                .shorter
+                .iter()
+                .all(|w| left(w) > 0 && f32::from(left(w)) >= needed)
+    }
 }
 
 /// The groups of `windows` that a line can stand for.
@@ -99,26 +152,27 @@ fn groups(client: Client, windows: &[Window]) -> Vec<Vec<&Window>> {
 }
 
 /// Which limits to use first: the more of one would be lost at its reset, the earlier it comes.
-/// Used-up ones come last.
-pub(crate) fn rank(usage: &[ClientUsage], now: u64) -> Vec<Ranked> {
+/// Used-up ones come last. The first one that holds a task of `costs` is the one for it.
+pub(crate) fn rank(usage: &[ClientUsage], costs: Option<&Costs>, now: u64) -> Vec<Ranked> {
     let mut ranked = Vec::new();
     for usage in usage {
-        let Some((_, windows)) = &usage.values else {
+        let Some((checked_at, windows)) = &usage.values else {
             continue;
         };
         for mut group in groups(usage.client, windows) {
             group.sort_by_key(|w| w.minutes.unwrap_or(u32::MAX));
-            // Without a reset time the period has not started, so nothing of it can be lost.
-            let Some(at) = group
-                .iter()
-                .rposition(|w| w.minutes.is_some_and(|m| m > 0) && w.resets_at.is_some())
-            else {
+            let Some(at) = group.iter().rposition(|w| w.minutes.is_some_and(|m| m > 0)) else {
                 continue;
             };
             let period = group.remove(at).clone();
             let length = f64::from(period.minutes.unwrap_or_default()) * 60.;
-            let rest = period.resets_at.unwrap_or_default().saturating_sub(now) as f64;
-            let time_left = (rest / length * 100.).clamp(0., 100.);
+            // Without a reset time the period has not started, so all of it is left.
+            let time_left = period.resets_at.map_or(100., |at| {
+                (at.saturating_sub(now) as f64 / length * 100.).clamp(0., 100.)
+            });
+            // Only the worth of the Gemini models of Antigravity has been measured.
+            let measured = usage.client != Client::Agy || period.scope == "Gemini";
+            let fresh = now.saturating_sub(*checked_at) <= EXPIRED;
             ranked.push(Ranked {
                 client: usage.client,
                 scope: period.scope.clone(),
@@ -129,17 +183,25 @@ pub(crate) fn rank(usage: &[ClientUsage], now: u64) -> Vec<Ranked> {
                     .filter_map(|w| w.resets_at)
                     .max(),
                 shorter: group.into_iter().cloned().collect(),
+                usd: (measured && fresh)
+                    .then(|| usage.subscription.week_usd * f32::from(left(&period)) / 100.),
+                subscription: usage.subscription.clone(),
                 period,
-                first: false,
+                first: [false; 2],
             });
         }
     }
     ranked.sort_by_key(|r| (left(&r.period) == 0, -r.surplus));
-    if let Some(first) = ranked
-        .iter_mut()
-        .find(|r| left(&r.period) > 0 && r.blocked_until.is_none() && r.surplus > 0)
-    {
-        first.first = true;
+    if let Some(costs) = costs {
+        let tasks = [(costs.long, costs.hours), (costs.short, 0.)];
+        for (task, (usd, hours)) in tasks.into_iter().enumerate() {
+            if let Some(first) = ranked
+                .iter_mut()
+                .find(|r| r.holds(usd, hours, SHORT_LIMIT[task]))
+            {
+                first.first[task] = true;
+            }
+        }
     }
     ranked
 }
@@ -157,7 +219,16 @@ pub(crate) struct ClientUsage {
     /// Unix seconds of the values, and the windows that have not been reset.
     pub values: Option<(u64, Vec<Window>)>,
     pub failure: Option<Report>,
+    pub subscription: Subscription,
     pub busy: bool,
+}
+
+/// A line of the title bar.
+pub(crate) struct Line {
+    pub client: Client,
+    pub window: Window,
+    /// The values are old.
+    pub stale: bool,
 }
 
 /// A window that the popup has told about.
@@ -278,14 +349,18 @@ impl Workspace {
     }
 
     /// The clients that have a line, in their fixed order, and what each line shows.
-    pub(crate) fn usage_lines(&self) -> Vec<(Client, Window)> {
+    pub(crate) fn usage_lines(&self) -> Vec<Line> {
         let host = self.usage_host();
         Client::ALL
             .into_iter()
             .filter_map(|client| {
                 let entry = self.usage.entries.get(&(host.clone(), client))?;
-                let (_, windows) = Self::entry_values(entry)?;
-                Some((client, shown(client, &windows)?.clone()))
+                let (checked_at, windows) = Self::entry_values(entry)?;
+                Some(Line {
+                    client,
+                    window: shown(client, &windows)?.clone(),
+                    stale: unix_now().saturating_sub(checked_at) > STALE,
+                })
             })
             .collect()
     }
@@ -301,10 +376,38 @@ impl Workspace {
                     client,
                     values: Self::entry_values(entry),
                     failure: entry.failure.clone(),
+                    subscription: entry.subscription.clone(),
                     busy: entry.busy,
                 })
             })
             .collect()
+    }
+
+    /// The start directory of the current terminal, else the one of the current workspace.
+    fn usage_directory(&self) -> Option<String> {
+        let root = match self.current() {
+            Some(tab) => tab.directory.as_str(),
+            None => self.project_root()?,
+        };
+        Some(root::path(root).to_owned())
+    }
+
+    /// What tasks in the directory of the current terminal cost.
+    pub(crate) fn usage_costs(&self) -> Option<CostReport> {
+        let directory = self.usage_directory()?;
+        self.usage
+            .costs
+            .get(&(self.usage_host(), directory))?
+            .report
+    }
+
+    /// The limits in the order to use them, with the ones for the next tasks.
+    pub(crate) fn usage_ranked(&self, details: &[ClientUsage]) -> Vec<Ranked> {
+        let costs = match self.usage_costs() {
+            Some(CostReport::Ready(costs)) => Some(costs),
+            _ => None,
+        };
+        rank(details, costs.as_ref(), unix_now())
     }
 
     /// Whether the pointer has opened the panel and nothing else covers the window.
@@ -382,13 +485,18 @@ impl Workspace {
         if !usage::available(&host) || !self.hosts.get(&host).is_some_and(|h| h.ready()) {
             return;
         }
+        self.ask_costs(&host, cx);
         for client in Client::ALL {
             let entry = self
                 .usage
                 .entries
                 .entry((host.clone(), client))
                 .or_default();
-            let wait = if by_hand { COOLDOWN } else { INTERVAL };
+            let (wait, fresh) = if by_hand {
+                (COOLDOWN, COOLDOWN)
+            } else {
+                (INTERVAL, FRESH)
+            };
             // An old client would read every transcript each time it is asked.
             if entry.busy
                 || entry.asked.is_some_and(|at| at.elapsed() < wait)
@@ -401,21 +509,50 @@ impl Workspace {
             let host = host.clone();
             cx.spawn(async move |view, cx| {
                 let target = host.clone();
-                let report = cx
-                    .background_spawn(async move { usage::query(&target, client, wait) })
+                let answer = cx
+                    .background_spawn(async move { usage::query(&target, client, fresh) })
                     .await;
-                let _ = view.update(cx, |app, cx| app.receive_usage(host, client, report, cx));
+                let _ = view.update(cx, |app, cx| app.receive_usage(host, client, answer, cx));
             })
             .detach();
             cx.notify();
         }
     }
 
+    fn ask_costs(&mut self, host: &Host, cx: &mut Context<Self>) {
+        let Some(directory) = self.usage_directory() else {
+            return;
+        };
+        let key = (host.clone(), directory);
+        let entry = self.usage.costs.entry(key.clone()).or_default();
+        // The first reading of the records takes several calls.
+        let reading = entry.report == Some(CostReport::Reading);
+        if entry.busy || (!reading && entry.asked.is_some_and(|at| at.elapsed() < INTERVAL)) {
+            return;
+        }
+        entry.busy = true;
+        entry.asked = Some(Instant::now());
+        cx.spawn(async move |view, cx| {
+            let (host, directory) = key.clone();
+            let report = cx
+                .background_spawn(async move { usage::costs(&host, &directory) })
+                .await;
+            let _ = view.update(cx, |app, cx| {
+                let entry = app.usage.costs.entry(key).or_default();
+                entry.busy = false;
+                // A failure leaves the old figures, which change slowly.
+                entry.report = report.or(entry.report);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn receive_usage(
         &mut self,
         host: Host,
         client: Client,
-        report: Option<Report>,
+        answer: Option<Answer>,
         cx: &mut Context<Self>,
     ) {
         let entry = self
@@ -425,12 +562,26 @@ impl Workspace {
             .or_default();
         entry.busy = false;
         cx.notify();
-        match report.unwrap_or(Report::Failed) {
+        let report = match answer {
+            Some(answer) => {
+                entry.subscription = Subscription {
+                    plan: answer.plan,
+                    week_usd: answer.week_usd,
+                    guessed: answer.guessed,
+                    elsewhere: answer.elsewhere,
+                    retry_at: answer.retry_at,
+                };
+                answer.report
+            }
+            None => Report::Failed,
+        };
+        match report {
             Report::Ready {
                 checked_at,
                 windows,
             } => {
-                entry.failure = None;
+                // After a failure n2n-server answers with the last values.
+                entry.failure = entry.subscription.retry_at.map(|_| Report::Failed);
                 let low: Vec<_> = low(client, &windows).into_iter().cloned().collect();
                 entry.values = Some((checked_at, windows));
                 if !low.is_empty() {
@@ -514,20 +665,29 @@ mod tests {
             client,
             values: Some((now, windows)),
             failure: None,
+            subscription: Subscription {
+                week_usd: 1000.,
+                ..Default::default()
+            },
             busy: false,
+        };
+        let costs = Costs {
+            long: 400.,
+            short: 1.,
+            hours: 2.,
+            tasks: 30,
+            by_directory: [true; 2],
         };
         let mut session = window(100., 300, "");
         session.resets_at = Some(now + 60);
         let mut unused = window(0., 10080, "B");
         unused.resets_at = None;
-        let ranked = rank(
-            &[
-                usage(Client::Claude, vec![week(70., 6, "")]),
-                usage(Client::Codex, vec![week(90., 1, ""), session]),
-                usage(Client::Agy, vec![week(70., 2, "A"), unused]),
-            ],
-            now,
-        );
+        let mut clients = [
+            usage(Client::Claude, vec![week(70., 6, "")]),
+            usage(Client::Codex, vec![week(90., 1, ""), session]),
+            usage(Client::Agy, vec![week(70., 2, "Gemini"), unused]),
+        ];
+        let ranked = rank(&clients, Some(&costs), now);
         let order: Vec<_> = ranked
             .iter()
             .map(|r| (r.client, r.surplus, r.first))
@@ -536,12 +696,33 @@ mod tests {
         assert_eq!(
             order,
             [
-                (Client::Codex, 76, false),
-                (Client::Agy, 41, true),
-                (Client::Claude, -16, false),
+                (Client::Codex, 76, [false; 2]),
+                (Client::Agy, 41, [true; 2]),
+                (Client::Agy, 0, [false; 2]),
+                (Client::Claude, -16, [false; 2]),
             ]
         );
         assert_eq!(ranked[0].blocked_until, Some(now + 60));
+
+        // Use on other computers leaves 300 of 700 dollars for a task of two hours.
+        clients[2].subscription.elsewhere = 200.;
+        let first = |clients: &[ClientUsage]| -> Vec<_> {
+            let ranked = rank(clients, Some(&costs), now);
+            ranked.iter().map(|r| (r.client, r.first)).collect()
+        };
+        assert_eq!(
+            first(&clients)[1..],
+            [
+                (Client::Agy, [false, true]),
+                (Client::Agy, [false; 2]),
+                (Client::Claude, [true, false]),
+            ]
+        );
+        // Old values recommend nothing, and neither does a small plan.
+        clients[2].values.as_mut().unwrap().0 = now - EXPIRED - 1;
+        clients[0].subscription.week_usd = 100.;
+        assert_eq!(first(&clients)[1].1, [false; 2]);
+        assert_eq!(first(&clients)[3].1, [false, true]);
     }
 
     #[test]

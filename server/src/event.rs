@@ -280,7 +280,11 @@ pub fn run(args: &[String]) -> i32 {
     };
     let handled = match client {
         "claude" => claude(&data, &id),
-        "agy" => agy(&data, &id),
+        "agy" => {
+            #[cfg(unix)]
+            crate::usage::agy_status(&data);
+            agy(&data, &id)
+        }
         #[cfg(unix)]
         "codex" => {
             codex(&data);

@@ -3,31 +3,122 @@
 mod agy;
 mod claude;
 mod codex;
+mod history;
+mod model;
+mod plans;
+mod store;
 mod time;
 
+pub use agy::record as agy_status;
+
+use history::History;
 use n2n_protocol::{
     CLIENT_PATH,
-    usage::{Client, Report, Window},
+    usage::{Answer, Client, CostReport, Report, Window},
 };
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use store::Record;
 
 const MARKER: &[u8] = b"\0n2n-usage\0";
 /// Larger output is not a usage report.
 const MAX_OUTPUT: u64 = 1 << 20;
 const SHELL_LIMIT: Duration = Duration::from_secs(10);
+/// How long one call reads session records. The first reading takes several calls.
+const READ_LIMIT: Duration = Duration::from_secs(15);
+const DAY: u64 = 24 * 60 * 60;
 
-/// `max_age` is how old, in seconds, values that the client has kept may be to need no query.
-pub fn query(client: Client, max_age: u64) -> Report {
+/// The limits of the client, for every window on this host: one of them asks, and the others
+/// wait for its answer. The client is asked only when nothing younger than `max_age` seconds is
+/// known, and not before the wait after a failure is over.
+pub fn query(client: Client, max_age: u64) -> Option<Answer> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let dir = store::dir(&home)?;
+    let _lock = store::lock(&dir, client.name())?;
+    let history = match client {
+        Client::Agy => History::default(),
+        _ => read_history(&home, &dir, false, READ_LIMIT)?,
+    };
+    let mut record = Record::load(&dir, client);
     match client {
-        Client::Claude => claude::query(max_age),
-        Client::Codex => codex::query(),
-        Client::Agy => agy::query(),
+        Client::Claude => {}
+        Client::Codex => {
+            if let Some(recorded) = codex::recorded(&history) {
+                record.recorded(recorded);
+            }
+        }
+        Client::Agy => {
+            if let Some(recorded) = agy::Status::load(&dir).and_then(|s| s.asked()) {
+                record.recorded(recorded);
+            }
+        }
     }
+    if !record.settled(max_age, now()) {
+        let asked = match client {
+            Client::Claude => claude::query(max_age),
+            Client::Codex => codex::query(),
+            Client::Agy => agy::query().into(),
+        };
+        let signed_in = matches!(asked.report, Report::Ready { .. });
+        record.receive(asked, now());
+        if client == Client::Agy && signed_in && now() >= record.plan_at + DAY {
+            let known = agy::Status::load(&dir).is_some_and(|s| now() < s.at + DAY);
+            if !known {
+                let _ = agy::ask_plan(&home, &dir);
+            }
+            // Without an answer the next try is tomorrow too.
+            record.plan_at = now();
+            if let Some(status) = agy::Status::load(&dir) {
+                record.plan = status.plan;
+            }
+        }
+    }
+    record.save(&dir, client)?;
+    Some(record.answer(client, &history, claude::one_account(&home)))
+}
+
+/// The figures of the session records, with what was added to them since the last time. Until
+/// everything has been read once, only a `first` reading goes on with it.
+fn read_history(home: &Path, dir: &Path, first: bool, limit: Duration) -> Option<History> {
+    let _lock = store::lock(dir, "history")?;
+    let mut history = History::load(dir);
+    if (history.complete || first) && now() >= history.read_at + 60 {
+        let claude = history::roots(home, ".claude", &["projects"]);
+        let codex = history::roots(home, ".codex", &["sessions", "archived_sessions"]);
+        history.update(&claude, &codex, now(), limit);
+        if history.complete && history.trust.is_none_or(|t| now() >= t.tested_at + DAY) {
+            history.trust = Some(model::test(&history, now()));
+        }
+        history.save(dir)?;
+    }
+    Some(history)
+}
+
+fn history(limit: Duration) -> Option<History> {
+    // Reading must not slow down the user's work.
+    // SAFETY: no pointers.
+    unsafe { libc::nice(19) };
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    read_history(&home, &store::dir(&home)?, true, limit)
+}
+
+/// What tasks in `directory` are likely to cost.
+pub fn costs(directory: &str) -> Option<CostReport> {
+    let history = history(READ_LIMIT)?;
+    if !history.complete {
+        return Some(CostReport::Reading);
+    }
+    let costs = model::costs(&history, history::directory_id(directory));
+    Some(costs.map_or(CostReport::TooFew, CostReport::Ready))
+}
+
+/// Test the prediction of costs on the records of this computer.
+pub fn backtest() -> Option<String> {
+    Some(model::report(&history(Duration::from_secs(600))?))
 }
 
 fn now() -> u64 {

@@ -57,10 +57,14 @@ pub fn helper(args: &[String]) -> i32 {
         [command, client, max_age] if command == "usage" => {
             let client = n2n_protocol::usage::Client::from_name(client);
             match client.zip(max_age.parse().ok()) {
-                Some((client, max_age)) => print(Some(usage::query(client, max_age).encode())),
+                Some((client, max_age)) => print(usage::query(client, max_age).map(|a| a.encode())),
                 None => 2,
             }
         }
+        [command, directory] if command == "usage-costs" => {
+            print(usage::costs(directory).map(|costs| costs.encode()))
+        }
+        [command] if command == "usage-backtest" => print(usage::backtest()),
         _ => 2,
     }
 }

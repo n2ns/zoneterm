@@ -1,23 +1,38 @@
 //! The app server of Codex, asked for the rate limits of its account.
-use super::{client_dir, now, ready, start};
+use super::{client_dir, history::History, now, ready, start, store::Asked};
 use n2n_protocol::usage::{Report, Window};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 const LIMIT: Duration = Duration::from_secs(20);
 
-pub(super) fn query() -> Report {
+/// What the newest session record says about the limits.
+pub(super) fn recorded(history: &History) -> Option<Asked> {
+    let week = history.weeks.iter().max_by_key(|w| w.seen)?;
+    let windows = week.limits.iter().map(|(used, minutes, resets_at)| Window {
+        used: used.clamp(0., 100.) as f32,
+        minutes: Some(*minutes),
+        resets_at: Some(*resets_at),
+        scope: String::new(),
+    });
+    Some(Asked {
+        report: ready(week.seen, windows.collect()),
+        plan: Some(week.plan.clone()),
+    })
+}
+
+pub(super) fn query() -> Asked {
     let home = match start(&["codex"], super::SHELL_LIMIT) {
         Ok(shell) => shell.codex_home,
-        Err(failure) => return failure.into(),
+        Err(failure) => return Report::from(failure).into(),
     };
     // Only whether the file exists. Without it nothing is started, so no keychain prompts.
     if client_dir(&home, ".codex").is_none_or(|dir| !dir.join("auth.json").exists()) {
-        return Report::SignedOut;
+        return Report::SignedOut.into();
     }
     let mut codex = match start(&["codex", "app-server"], LIMIT) {
         Ok(started) => started.session,
-        Err(failure) => return failure.into(),
+        Err(failure) => return Report::from(failure).into(),
     };
     let response = |codex: &mut super::Session, id: u64| {
         codex.answer(|message| {
@@ -36,8 +51,21 @@ pub(super) fn query() -> Report {
         .and_then(|()| codex.send(&json!({ "id": 2, "method": "account/rateLimits/read" })))
         .and_then(|()| response(&mut codex, 2));
     match answer {
-        Some(answer) => parse(&answer),
-        None => Report::Failed,
+        Some(answer) => Asked {
+            report: parse(&answer),
+            plan: limits(&answer)["planType"].as_str().map(str::to_owned),
+        },
+        None => Report::Failed.into(),
+    }
+}
+
+fn limits(answer: &Value) -> &Value {
+    let result = &answer["result"];
+    let by_id = &result["rateLimitsByLimitId"]["codex"];
+    if by_id.is_object() {
+        by_id
+    } else {
+        &result["rateLimits"]
     }
 }
 
@@ -50,13 +78,7 @@ fn parse(answer: &Value) -> Report {
             Report::Failed
         };
     }
-    let result = &answer["result"];
-    let by_id = &result["rateLimitsByLimitId"]["codex"];
-    let limits = if by_id.is_object() {
-        by_id
-    } else {
-        &result["rateLimits"]
-    };
+    let limits = limits(answer);
     let windows = ["primary", "secondary"]
         .into_iter()
         .filter_map(|key| {

@@ -15,6 +15,8 @@ This file lists all open work and known problems. The other documents describe c
 
 - [ ] Show the usage limits of further accounts. Only the account that the login shell uses is shown (`server/src/usage.rs`).
 - [ ] Check the usage limits on a real SSH host and on a Mac. They have only been checked on Linux in WSL.
+- [ ] Measure the worth of the plans that `server/src/usage/plans.rs` takes from ratios (Claude Max and Ultra, Google AI Ultra) and of the Claude and GPT models of Antigravity CLI, which are not recommended until then.
+- [ ] Tell the accounts of Claude Code apart in its session records. With several accounts on a computer, the worth of a Claude plan is not measured, and the use of one account can hide use elsewhere of another (`server/src/usage/store.rs`).
 
 ## macOS
 

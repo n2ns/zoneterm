@@ -1,10 +1,19 @@
-//! The limit lines in the title bar, the panel below them and the popup about a low one.
+//! The limit lines in the title bar with the clients for the next tasks, the panel below them and
+//! the popup about a low one.
 use super::*;
-use crate::workspace::usage::{CRITICAL, Hovered, Notice, Ranked, WARNING, left, rank, unix_now};
-use engine::host::usage::{Client, Report, Window as Limit};
+use crate::workspace::usage::{CRITICAL, Hovered, Notice, Ranked, WARNING, left, unix_now};
+use engine::host::usage::{Client, CostReport, Report, Window as Limit};
 
 /// The shortest the lines get, and the room on either side of them.
 const MIN_LINE: f32 = 36.;
+/// Longer lines would take the room of the clients for the next tasks.
+const MAX_LINE: f32 = 120.;
+/// The gap between the lines and the tasks, and its parts.
+const TASK_GAP: f32 = 12.;
+const PART_GAP: f32 = 5.;
+const TASK_ICON: f32 = 18.;
+/// Lines of old values.
+const STALE_OPACITY: f32 = 0.4;
 pub(super) const MARGIN: f32 = 16.;
 /// The colored start of a line that is running out.
 const ALERT: f32 = 12.;
@@ -14,6 +23,63 @@ fn name(client: Client) -> &'static str {
         Client::Claude => "Claude",
         Client::Codex => "Codex",
         Client::Agy => "Antigravity",
+    }
+}
+
+/// The name in the title bar. Antigravity is told by its model group.
+fn short_name(ranked: &Ranked) -> String {
+    if ranked.scope.is_empty() {
+        name(ranked.client).into()
+    } else {
+        ranked.scope.clone()
+    }
+}
+
+fn icon(client: Client) -> Agent {
+    match client {
+        Client::Claude => Agent::Claude,
+        Client::Codex => Agent::Codex,
+        Client::Agy => Agent::Antigravity,
+    }
+}
+
+/// A task in the title bar, and the client to use for it if one has enough left.
+struct Task {
+    label: &'static str,
+    client: Option<(Client, String)>,
+}
+
+/// Both tasks, as one when the same client fits them.
+fn next_tasks(ranked: &[Ranked]) -> Vec<Task> {
+    let [long, short] = [0, 1].map(|task| {
+        let first = ranked.iter().find(|r| r.first[task]);
+        first.map(|r| (r.client, short_name(r)))
+    });
+    if long == short {
+        let label = tr!("长/短任务", "Task/Ask");
+        return vec![Task {
+            label,
+            client: long,
+        }];
+    }
+    vec![
+        Task {
+            label: tr!("长任务", "Task"),
+            client: long,
+        },
+        Task {
+            label: tr!("短任务", "Ask"),
+            client: short,
+        },
+    ]
+}
+
+/// A cost or a rest in USD.
+fn usd(amount: f32) -> String {
+    if amount < 10. {
+        format!("${amount:.1}")
+    } else {
+        format!("${amount:.0}")
     }
 }
 
@@ -137,9 +203,9 @@ impl Workspace {
         }
     }
 
-    /// The lines fill the room between the search box and the buttons on the right. Without
-    /// lines, that room moves the window.
-    pub(super) fn usage_bars(&self, cx: &Context<Self>) -> gpui::AnyElement {
+    /// The lines and the next tasks take the room between the search box and the buttons on the
+    /// right. Without lines, that room moves the window.
+    pub(super) fn usage_bars(&self, window: &Window, cx: &Context<Self>) -> gpui::AnyElement {
         let lines = self.usage_lines();
         if lines.is_empty() {
             return window_controls::drag_region().into_any_element();
@@ -155,16 +221,27 @@ impl Workspace {
                 div()
                     .id("usage")
                     .flex()
-                    .flex_col()
                     .flex_1()
+                    .items_center()
                     .min_w(px(MIN_LINE))
                     .h(px(titlebar::SEARCH_HEIGHT))
-                    .justify_center()
-                    .gap(px(gap))
+                    .gap(px(TASK_GAP))
                     .cursor_pointer()
-                    .children(lines.iter().map(|(client, window)| {
-                        bar(ink, *client, left(window)).w_full().h(px(height))
-                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .max_w(px(MAX_LINE))
+                            .gap(px(gap))
+                            .children(lines.iter().map(|line| {
+                                bar(ink, line.client, left(&line.window))
+                                    .w_full()
+                                    .h(px(height))
+                                    .when(line.stale, |s| s.opacity(STALE_OPACITY))
+                            })),
+                    )
+                    .children(self.next_tasks(window))
                     .on_hover(
                         cx.listener(|this, over, _, cx| {
                             this.hover_usage(Hovered::Lines, *over, cx)
@@ -176,13 +253,120 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// The clients for the next tasks. In a narrow window they lose their names, and then give way
+    /// to the lines.
+    fn next_tasks(&self, window: &Window) -> Option<Div> {
+        if !matches!(self.usage_costs(), Some(CostReport::Ready(_))) {
+            return None;
+        }
+        let tasks = next_tasks(&self.usage_ranked(&self.usage_details()));
+        let ink = self.ink();
+        let size = self.settings().ui_px(style::text::SMALL);
+        let none = tr!("暂无", "none");
+        let text_width = |text: &str| {
+            let run = gpui::TextRun {
+                len: text.len(),
+                font: crate::settings::FontTarget::Interface.font(self.settings()),
+                color: ink.rgb(TEXT).into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let text = text.to_owned().into();
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(text, size, &[run], None)
+                    .width,
+            )
+        };
+        let width = |names: bool| {
+            let parts = tasks.iter().map(|task| {
+                text_width(task.label)
+                    + PART_GAP
+                    + match &task.client {
+                        Some((_, name)) if names => TASK_ICON + PART_GAP + text_width(name),
+                        Some(_) => TASK_ICON,
+                        None => text_width(none),
+                    }
+            });
+            parts.sum::<f32>() + TASK_GAP * tasks.len() as f32
+        };
+        let (start, end) = self.usage_span(window);
+        let room = end - start - MIN_LINE;
+        let names = width(true) <= room;
+        (names || width(false) <= room).then(|| {
+            row()
+                .flex_none()
+                .gap(px(TASK_GAP))
+                .text_size(size)
+                .children(tasks.into_iter().map(|task| {
+                    row()
+                        .gap(px(PART_GAP))
+                        .child(div().text_color(ink.rgb(MUTED)).child(task.label))
+                        .map(|s| match task.client {
+                            Some((client, name)) => s
+                                .child(ink.session_icon(Some(icon(client))))
+                                .when(names, |s| {
+                                    s.child(div().text_color(ink.rgb(TEXT)).child(name))
+                                }),
+                            None => s.child(div().text_color(ink.rgb(MUTED)).child(none)),
+                        })
+                }))
+        })
+    }
+
+    /// What tasks cost in the current directory, as the ground for the clients of the next ones.
+    fn usage_basis(&self) -> Option<String> {
+        Some(match self.usage_costs()? {
+            CostReport::Reading => tr!(
+                "正在统计本机会话记录，完成后推荐长短任务用哪个",
+                "Reading the session records to recommend a client for the next tasks"
+            )
+            .to_owned(),
+            CostReport::TooFew => tr!(
+                "本机会话记录太少，还不能推荐",
+                "Too few session records for a recommendation"
+            )
+            .to_owned(),
+            CostReport::Ready(costs) => {
+                let (long, short) = (usd(costs.long), usd(costs.short));
+                let count = costs.tasks;
+                let basis = match costs.by_directory {
+                    [true, true] => tr_fmt!(
+                        "按本目录 {count} 个任务估计",
+                        "from {count} tasks in this folder"
+                    ),
+                    [false, false] => tr!(
+                        "按所有目录估计，按目录区分还不够准",
+                        "from all folders, as telling them apart is not more accurate yet"
+                    )
+                    .to_owned(),
+                    [true, false] => tr_fmt!(
+                        "长任务按本目录 {count} 个任务估计，短任务按所有目录",
+                        "long ones from {count} tasks in this folder, prompts from all folders"
+                    ),
+                    [false, true] => tr!(
+                        "长任务按所有目录估计，短任务按本目录",
+                        "long ones from all folders, prompts from this one"
+                    )
+                    .to_owned(),
+                };
+                tr_fmt!(
+                    "八成长任务不超过 {long}，八成短任务（一次提问）不超过 {short}（API 价）。{basis}",
+                    "80% of long tasks stay below {long} and 80% of prompts below {short} at API prices, {basis}"
+                )
+            }
+        })
+    }
+
     /// The limits of the host, below their lines: what to use first, then the rest.
     pub(super) fn usage_panel(&self, window: &Window, cx: &Context<Self>) -> Div {
         let ink = self.ink();
         let muted = ink.rgb(MUTED);
         let details = self.usage_details();
         let now = unix_now();
-        let ranked = rank(&details, now);
+        let ranked = self.usage_ranked(&details);
 
         let (start, end) = self.usage_span(window);
         let width = (end - start)
@@ -220,11 +404,17 @@ impl Workspace {
                         let text = format!("{} · {} · {percent}%", name(d.client), title(w));
                         (text, reset(w).unwrap_or_default())
                     })
-                    .chain(
-                        d.failure
-                            .as_ref()
-                            .map(|report| (name(d.client).to_owned(), failure(report).to_owned())),
-                    )
+                    .chain(d.failure.as_ref().map(|report| {
+                        let wait = d.subscription.retry_at.and_then(|at| at.checked_sub(now));
+                        let note = match wait {
+                            Some(wait) if *report != Report::Outdated => {
+                                let (why, time) = (failure(report), duration(wait));
+                                tr_fmt!("{why}，{time}后再试", "{why}, next try in {time}")
+                            }
+                            _ => failure(report).to_owned(),
+                        };
+                        (name(d.client).to_owned(), note)
+                    }))
             })
             .collect();
 
@@ -245,6 +435,12 @@ impl Workspace {
                             .child(div().flex_none().text_color(muted).child(note))
                     }))
             })
+            .children(self.usage_basis().map(|text| {
+                div()
+                    .text_size(self.settings().ui_px(style::text::SMALL))
+                    .text_color(muted)
+                    .child(text)
+            }))
             .child(
                 row()
                     .gap(px(8.))
@@ -289,6 +485,10 @@ impl Workspace {
         if !ranked.scope.is_empty() {
             label = format!("{label} · {}", ranked.scope);
         }
+        let Ranked { subscription, .. } = ranked;
+        if !subscription.plan.is_empty() {
+            label = format!("{label} · {}", subscription.plan);
+        }
         let period = length(&ranked.period);
         let surplus = ranked.surplus;
         let behind = -surplus;
@@ -310,14 +510,44 @@ impl Workspace {
                 "比匀速少 {behind}%，省着用",
                 "{behind}% ahead of an even pace, go easy"
             )
+        } else if ranked.period.resets_at.is_none() {
+            tr!("还没开始用", "Not started").to_owned()
         } else {
             tr!("和匀速持平", "On an even pace").to_owned()
         }];
+        if let Some(left) = ranked.usd.filter(|_| percent > 0) {
+            let left = usd(left);
+            let mut worth = if subscription.guessed {
+                tr_fmt!(
+                    "约剩 {left}（API 价，套餐不确定，按最低档估计）",
+                    "About {left} left at API prices, if this is the smallest plan it can be"
+                )
+            } else {
+                tr_fmt!("约剩 {left}（API 价）", "About {left} left at API prices")
+            };
+            // Less is rounding.
+            if subscription.elsewhere >= 1. {
+                let hourly = usd(subscription.elsewhere);
+                worth += &if ranked.client == Client::Agy {
+                    tr_fmt!(
+                        "，最近每小时用 {hourly}",
+                        ", {hourly} an hour used recently"
+                    )
+                } else {
+                    tr_fmt!(
+                        "，别处每小时用 {hourly}",
+                        ", {hourly} an hour used elsewhere"
+                    )
+                };
+            }
+            notes.push(worth);
+        }
         notes.extend(ranked.shorter.iter().map(|w| {
             let (length, percent) = (length(w), left(w));
             let reset = reset(w).map_or_else(String::new, |reset| format!(" · {reset}"));
             format!("{length} {percent}%{reset}")
         }));
+        let tags = [tr!("长任务", "Task"), tr!("短任务", "Ask")];
         div()
             .flex()
             .flex_col()
@@ -325,17 +555,20 @@ impl Workspace {
             .child(
                 row()
                     .gap(px(8.))
-                    .when(ranked.first, |s| {
-                        s.child(
-                            div()
-                                .flex_none()
-                                .px(px(6.))
-                                .rounded(px(style::corner::SMALL))
-                                .bg(ink.rgb(ACTION_BG))
-                                .text_color(ink.rgb(CONFIRM_TEXT))
-                                .child(tr!("先用", "Use first")),
-                        )
-                    })
+                    .children(
+                        tags.into_iter()
+                            .zip(ranked.first)
+                            .filter(|(_, first)| *first)
+                            .map(|(tag, _)| {
+                                div()
+                                    .flex_none()
+                                    .px(px(6.))
+                                    .rounded(px(style::corner::SMALL))
+                                    .bg(ink.rgb(ACTION_BG))
+                                    .text_color(ink.rgb(CONFIRM_TEXT))
+                                    .child(tag)
+                            }),
+                    )
                     .child(
                         div()
                             .flex_1()
