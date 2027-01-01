@@ -22,6 +22,8 @@ pub(super) struct Status {
     report: String,
 }
 
+/// The name of the only group of limits that counts.
+const GEMINI: &str = "Gemini";
 const STATUS: &str = "agy-status.json";
 /// agy reports many times a minute.
 const STATUS_INTERVAL: u64 = 60;
@@ -72,20 +74,18 @@ fn quota(quota: &Value) -> Vec<Window> {
         .flatten()
         .filter_map(|(key, value)| {
             let (group, window) = key.rsplit_once('-')?;
-            let scope = match group {
-                "gemini" => "Gemini",
-                "3p" => "Claude/GPT",
-                _ => return None,
-            };
+            if group != "gemini" {
+                return None;
+            }
             Some(Window {
                 used: ((1. - value["remaining_fraction"].as_f64()?.clamp(0., 1.)) * 100.) as f32,
                 minutes: Some(window_minutes(window)?),
                 resets_at: value["reset_time"].as_str().and_then(super::time::parse),
-                scope: scope.into(),
+                scope: GEMINI.into(),
             })
         })
         .collect();
-    windows.sort_by(|a, b| (&b.scope, a.minutes).cmp(&(&a.scope, b.minutes)));
+    windows.sort_by_key(|w| w.minutes);
     windows
 }
 
@@ -208,12 +208,13 @@ fn signed_out(answer: &Value) -> bool {
         .is_some_and(|error| error.contains("authentication"))
 }
 
-/// The windows of every model group, the shorter one first.
+/// The windows of the Gemini models, the shorter one first.
 fn parse(answer: &Value) -> Option<Vec<Window>> {
     let mut windows = Vec::new();
     for group in answer["command"]["data"]["groups"].as_array()? {
-        let scope = group_name(group["name"].as_str().unwrap_or_default());
-        let start = windows.len();
+        if !is_gemini(group["name"].as_str().unwrap_or_default()) {
+            continue;
+        }
         for bucket in group["buckets"].as_array().into_iter().flatten() {
             let Some(remaining) = bucket["remaining_fraction"].as_f64() else {
                 continue;
@@ -222,25 +223,19 @@ fn parse(answer: &Value) -> Option<Vec<Window>> {
                 used: ((1. - remaining.clamp(0., 1.)) * 100.) as f32,
                 minutes: bucket["window"].as_str().and_then(window_minutes),
                 resets_at: bucket["reset_time"].as_str().and_then(super::time::parse),
-                scope: scope.clone(),
+                scope: GEMINI.into(),
             });
         }
-        windows[start..].sort_by_key(|w| w.minutes.unwrap_or(u32::MAX));
     }
+    windows.sort_by_key(|w| w.minutes.unwrap_or(u32::MAX));
     Some(windows)
 }
 
-fn group_name(name: &str) -> String {
+/// Whether a group of limits is the general one of the Gemini models. Antigravity CLI also has
+/// limits for the models of others, which ZoneTerm leaves out.
+fn is_gemini(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    if lower.contains("argon") {
-        "Argon".into()
-    } else if lower.contains("gemini") {
-        "Gemini".into()
-    } else if lower.contains("claude") || lower.contains("gpt") {
-        "Claude/GPT".into()
-    } else {
-        name.trim_end_matches(" Models").into()
-    }
+    lower.contains("gemini") && !lower.contains("argon")
 }
 
 fn window_minutes(window: &str) -> Option<u32> {
@@ -277,16 +272,12 @@ mod tests {
             .collect();
         assert_eq!(
             order,
-            [
-                ("Gemini", Some(300), 75.),
-                ("Gemini", Some(10080), 50.),
-                ("Claude/GPT", Some(10080), 0.),
-            ]
+            [("Gemini", Some(300), 75.), ("Gemini", Some(10080), 50.),]
         );
     }
 
     #[test]
-    fn reads_the_windows_of_each_group() {
+    fn reads_only_the_windows_of_gemini() {
         let answer = json!({ "command": { "data": { "groups": [
             { "name": "Gemini Models", "buckets": [
                 { "window": "weekly", "remaining_fraction": 0.5 },
@@ -295,10 +286,9 @@ mod tests {
             { "name": "Claude and GPT models", "buckets": [{ "remaining_fraction": 1 }] },
         ]}}});
         let windows = parse(&answer).unwrap();
-        assert_eq!(windows.len(), 3);
+        assert_eq!(windows.len(), 2);
         assert_eq!((windows[0].used, windows[0].minutes), (75., Some(300)));
         assert_eq!(windows[0].resets_at, Some(3600));
-        assert_eq!(windows[2].scope, "Claude/GPT");
         let error = json!({ "status": "ERROR", "error": "authentication failed or timed out" });
         assert_eq!(parse(&error), None);
         assert!(signed_out(&error));

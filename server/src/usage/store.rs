@@ -241,7 +241,7 @@ impl Record {
         else {
             return;
         };
-        // The groups of Antigravity have no records to compare with, so the busiest stands for all.
+        // The limits of Antigravity have a scope, as they are those of its Gemini models.
         let window = longest(windows).or_else(|| {
             windows
                 .iter()

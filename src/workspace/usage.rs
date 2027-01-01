@@ -113,7 +113,7 @@ pub(crate) struct Ranked {
     /// When a used-up shorter window opens again.
     pub blocked_until: Option<u64>,
     pub subscription: Subscription,
-    /// What is left of the period in USD, where the worth of the group is known.
+    /// What is left of the period in USD, unless the values are too old.
     pub usd: Option<f32>,
     /// Whether this is the one for the next long task, and for a prompt.
     pub first: [bool; 2],
@@ -170,8 +170,6 @@ pub(crate) fn rank(usage: &[ClientUsage], costs: Option<&Costs>, now: u64) -> Ve
             let time_left = period.resets_at.map_or(100., |at| {
                 (at.saturating_sub(now) as f64 / length * 100.).clamp(0., 100.)
             });
-            // Only the worth of the Gemini models of Antigravity has been measured.
-            let measured = usage.client != Client::Agy || period.scope == "Gemini";
             let fresh = now.saturating_sub(*checked_at) <= EXPIRED;
             ranked.push(Ranked {
                 client: usage.client,
@@ -183,8 +181,7 @@ pub(crate) fn rank(usage: &[ClientUsage], costs: Option<&Costs>, now: u64) -> Ve
                     .filter_map(|w| w.resets_at)
                     .max(),
                 shorter: group.into_iter().cloned().collect(),
-                usd: (measured && fresh)
-                    .then(|| usage.subscription.week_usd * f32::from(left(&period)) / 100.),
+                usd: fresh.then(|| usage.subscription.week_usd * f32::from(left(&period)) / 100.),
                 subscription: usage.subscription.clone(),
                 period,
                 first: [false; 2],
@@ -267,15 +264,10 @@ fn leading<'a>(windows: impl Iterator<Item = &'a Window> + Clone) -> Option<&'a 
 }
 
 /// The window that the line of `client` shows. A limit of one model of Claude or Codex does
-/// not count. Antigravity has only groups, and the one with the least left is shown.
+/// not count. n2n-server passes only the limits of the Gemini models of Antigravity.
 fn shown(client: Client, windows: &[Window]) -> Option<&Window> {
-    if client != Client::Agy {
-        return leading(windows.iter().filter(|w| w.scope.is_empty()));
-    }
-    windows
-        .iter()
-        .filter_map(|group| leading(windows.iter().filter(move |w| w.scope == group.scope)))
-        .min_by_key(|w| left(w))
+    let general = |w: &&Window| client == Client::Agy || w.scope.is_empty();
+    leading(windows.iter().filter(general))
 }
 
 /// The general windows to tell about, the one with the least left first.
@@ -680,12 +672,10 @@ mod tests {
         };
         let mut session = window(100., 300, "");
         session.resets_at = Some(now + 60);
-        let mut unused = window(0., 10080, "B");
-        unused.resets_at = None;
         let mut clients = [
             usage(Client::Claude, vec![week(70., 6, "")]),
             usage(Client::Codex, vec![week(90., 1, ""), session]),
-            usage(Client::Agy, vec![week(70., 2, "Gemini"), unused]),
+            usage(Client::Agy, vec![week(70., 2, "Gemini")]),
         ];
         let ranked = rank(&clients, Some(&costs), now);
         let order: Vec<_> = ranked
@@ -698,7 +688,6 @@ mod tests {
             [
                 (Client::Codex, 76, [false; 2]),
                 (Client::Agy, 41, [true; 2]),
-                (Client::Agy, 0, [false; 2]),
                 (Client::Claude, -16, [false; 2]),
             ]
         );
@@ -714,7 +703,6 @@ mod tests {
             first(&clients)[1..],
             [
                 (Client::Agy, [false, true]),
-                (Client::Agy, [false; 2]),
                 (Client::Claude, [true, false]),
             ]
         );
@@ -722,7 +710,7 @@ mod tests {
         clients[2].values.as_mut().unwrap().0 = now - EXPIRED - 1;
         clients[0].subscription.week_usd = 100.;
         assert_eq!(first(&clients)[1].1, [false; 2]);
-        assert_eq!(first(&clients)[3].1, [false, true]);
+        assert_eq!(first(&clients)[2].1, [false, true]);
     }
 
     #[test]
@@ -741,9 +729,9 @@ mod tests {
     }
 
     #[test]
-    fn agy_shows_its_lowest_group_and_is_not_announced() {
-        let windows = [window(10., 300, "A"), window(90., 300, "B")];
-        assert_eq!(shown(Client::Agy, &windows).unwrap().scope, "B");
+    fn agy_has_a_line_and_is_not_announced() {
+        let windows = [window(10., 300, "Gemini"), window(90., 10080, "Gemini")];
+        assert_eq!(left(shown(Client::Agy, &windows).unwrap()), 10);
         assert!(low(Client::Agy, &windows).is_empty());
     }
 

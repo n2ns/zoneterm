@@ -228,7 +228,7 @@ mod tests {
                     used: 100.,
                     minutes: None,
                     resets_at: Some(9),
-                    scope: "Claude/GPT".into(),
+                    scope: "Gemini".into(),
                 },
             ],
         };
